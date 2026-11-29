@@ -52,6 +52,7 @@ const AnswerArgs = z.object({
 const RequestId = z.object({ id: z.string(), laptop: Laptop });
 const UpgradeArgs = z.object({ laptop: z.string().min(1), tag: z.string().regex(UPGRADE_TAG, "must be a release tag, v<x.y.z> or v<x.y.z>-rc.<n>"), restart: z.enum(UPGRADE_RESTARTS).optional() });
 const CleanupArgs = z.object({ laptop: Laptop, dry_run: z.boolean().optional(), project: z.string().min(1).max(40).optional() });
+const UsageHoldArgs = z.object({ clear: z.boolean().default(false), laptop: Laptop });
 const AuditArgs = z.object({ limit: z.number().int().positive().max(500).default(50) });
 
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({
@@ -213,6 +214,12 @@ export const TOOLS = [
       },
       ["laptop", "tag"],
     ),
+  },
+  {
+    name: "usage_hold",
+    description:
+      "This laptop's usage-limit hold (BOB-188): the open episode's kind (five_hour, weekly, spend, unknown), resets_at, wake_at, attempt of 2, state (holding: spawns queue until the wake, then what it stopped resumes; waits: on Casper's Waits, spawns refused until resets_at), what it parked and what became of each, and waits_ref. With clear: true (the laptop's orchestrator only), closes it and lifts the hold without resuming anything: Casper raised his limit early, or wants a weekly hold lifted.",
+    inputSchema: obj({ clear: { type: "boolean", description: "Close the episode and lift the hold; nothing parked is resumed." }, ...HERE }),
   },
   {
     name: "cleanup",
@@ -459,6 +466,13 @@ export function handlers(sup: Supervisor, opts: { lead?: string } = {}): Record<
       if (opts.lead) throw new SupervisorError("upgrade_supervisor is the laptop's orchestrator's, never a lead's (ADR 0008 §5)");
       const u = UpgradeArgs.parse(a);
       return sup.upgradeSupervisor(u.laptop, u.tag, u.restart);
+    },
+    usage_hold: (a) => {
+      const u = UsageHoldArgs.parse(a);
+      here(u.laptop, "usage_hold");
+      // The hold is the laptop's, every project's: lifting it is the laptop's orchestrator's (BOB-188 §9).
+      if (u.clear && opts.lead) throw new SupervisorError("Clearing the usage hold is the laptop's orchestrator's (poe), never a lead's; usage_hold without clear shows it");
+      return sup.usageHold(u.clear);
     },
     cleanup: (a) => {
       // Beside upgrade_supervisor (BOB-123): the laptop's orchestrator's, never a lead's.

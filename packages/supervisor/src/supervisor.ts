@@ -61,7 +61,8 @@ import { summarize, tail, type Summary } from "./events.ts";
 import type { Policy } from "./policy.ts";
 import { type Answer, authorOf, Router } from "./router.ts";
 import { holdReader, RunSlots, type SlotEntry } from "./slots.ts";
-import { ACTIVE_STATES, newWorkerId, type RemoteAskRow, type RemoteSentRow, type RemoteWorkerRow, type RequestRow, type Store, type WorkerRow, type WorkerState } from "./store.ts";
+import { type Episode, holds, KIND_NAME, type LimitHit, MAX_ATTEMPTS, onHit, onOk, onTick } from "./limits.ts";
+import { ACTIVE_STATES, type HoldRow, newWorkerId, type ParkedRow, type RemoteAskRow, type RemoteSentRow, type RemoteWorkerRow, type RequestRow, type Store, type WorkerRow, type WorkerState } from "./store.ts";
 import { type Outcome, type QueryFn, sumTokens, type Usage, WorkerRun, type WorkerRunOptions, workerEnv, ZERO_USAGE } from "./worker.ts";
 import { WORKER_SERVER, workerTools } from "./worker-tools.ts";
 import { GitReleases, overdueNotice, UPGRADE_READY_MS, UpgradeRefused, type Releases, upgradeNotice, Upgrades, type WaitingOn } from "./upgrade.ts";
@@ -109,9 +110,18 @@ export interface SpawnOptions {
   /** The session's feature's release, read from the board at the join (BOB-116); kept on the declared session. */
   release?: string;
   spawnReq?: string;
+  /** A usage limit's respawn (BOB-188 §5): the first run of its chain, and a place ahead of its project's queue. */
+  limitRoot?: string;
+  ahead?: boolean;
 }
 
 const STALL_CHECK_MS = 60_000;
+/** How long after a usage limit's first hit poe is told (BOB-188 §7): the runs meeting the same limit park meanwhile. */
+const LIMIT_TELL_MS = 5_000;
+/** The wake's units go one at a time, this far apart (§5). */
+const WAKE_GAP_MS = 5_000;
+/** The longest a timer waits; the stall tick backstops a longer one. */
+const TIMER_MAX_MS = 2 ** 31 - 1;
 /** How long a shutdown waits for its workers' exits to be recorded: past a stop's grace period and kill. */
 const SHUTDOWN_WAIT_MS = 15_000;
 const REGISTER_RETRY_MS = 5_000;
@@ -539,6 +549,16 @@ export class Supervisor {
   private ciTimer: NodeJS.Timeout | null = null;
   private libraryTimer: NodeJS.Timeout | null = null;
   private readonly library: LibrarySync;
+  /** The open usage-limit episode (BOB-188 §2) as the store has it, or null; every change is written through. */
+  private limitHold: HoldRow | null = null;
+  /** Armed for its wake (holding) or its reset (waits). */
+  private limitTimer: NodeJS.Timeout | null = null;
+  /** A wake under way: only its respawns start, ahead of the queue (§5). */
+  private waking = false;
+  /** The episode poe last cleared: a wake under way stops (§9). */
+  private holdCleared: number | null = null;
+  /** The usage limits' clock (§11); tests give their own. */
+  private readonly now: () => number;
 
   constructor(deps: {
     config: SupervisorConfig;
@@ -570,7 +590,10 @@ export class Supervisor {
     restart?: () => void;
     /** The cleanup's clock, free space, commands and waits (BOB-123); tests give their own. */
     cleanup?: Partial<Pick<CleanupDeps, "now" | "freeBytes" | "run" | "commands" | "stepTimeoutMs" | "slotWaitMs" | "config" | "playwrightDir" | "pnpmStorePath" | "processes" | "logsDir">>;
+    /** The usage limits' clock (BOB-188 §11): Date.now unless a test says. */
+    now?: () => number;
   }) {
+    this.now = deps.now ?? Date.now;
     this.detect = deps.detect ?? findSecret;
     this.restartForUpgrade = deps.restart ?? (() => this.log.error("an upgrade switched current, but this supervisor has no restart to run: restart it by hand"));
     const releases = deps.releases !== undefined ? deps.releases : deps.config.upgrade ? new GitReleases(deps.config.upgrade) : null;
@@ -685,6 +708,8 @@ export class Supervisor {
         this.boardReport(this.store.worker(w.id)!, { op: "run_end", project: w.project, id: w.id, ended_at, tokens: ZERO_USAGE.tokens, calls: 0, outcome: "lost", reason: "supervisor restarted" });
       }
     }
+    // An open usage-limit episode survives the restart (BOB-188 §2): read after the orphan pass, armed before schedule().
+    this.limitHold = this.store.openHold();
     const orphanedRequests = this.store.requests(["open"]);
     for (const r of orphanedRequests) {
       this.store.markOrphaned(r.id);
@@ -748,6 +773,8 @@ export class Supervisor {
       this.upgrades.poke();
       if (this.expireOrphans()) this.writeStatus();
       this.flushOutbox();
+      // The usage limit's backstop, should its timer not have fired (§5).
+      void this.limitTick();
     }, STALL_CHECK_MS);
     this.flushCaptures();
     this.captureTimer = setInterval(() => this.flushCaptures(), CAPTURE_FLUSH_MS);
@@ -767,6 +794,8 @@ export class Supervisor {
     // The requester's copies (ADR 0007 §7): reconciled now, and on a timer while any isn't ended.
     void this.reconcile();
     void this.reconcileLoop();
+    // holding: re-armed, and woken now if its wake has passed; waits: held until its reset (§2).
+    this.armLimit();
     this.schedule();
     this.writeStatus();
   }
@@ -779,6 +808,7 @@ export class Supervisor {
     if (this.libraryTimer) clearInterval(this.libraryTimer);
     if (this.stallTimer) clearInterval(this.stallTimer);
     if (this.holdTimer) clearInterval(this.holdTimer);
+    if (this.limitTimer) clearTimeout(this.limitTimer);
     if (this.reportTimer) clearTimeout(this.reportTimer);
     // The heartbeat and the capture flush read the store, which the caller closes next.
     if (this.heartbeat) clearInterval(this.heartbeat);
@@ -815,7 +845,7 @@ export class Supervisor {
       role: role.key,
       task: opts.task,
       handoff: opts.handoff ?? null,
-      priority: project.priority,
+      priority: project.priority - (opts.ahead ? 1 : 0),
       resume_session: opts.resume_session ?? null,
       tasks,
       declared_session: declared,
@@ -823,6 +853,7 @@ export class Supervisor {
       run_as: opts.as ?? "worker",
       remote_by: opts.remoteBy ?? null,
       spawn_req: opts.spawnReq ?? null,
+      limit_root: opts.limitRoot ?? null,
     });
     this.store.audit(opts.spawnedBy ?? "orchestrator", "spawn", w.id, { project: w.project, role: w.role, as: opts.as ?? "worker", tasks, session: declared, resume: w.resume_session, model: w.model, effort: w.effort, ...(opts.spawnReq ? { spawn_req: opts.spawnReq, by: opts.remoteBy } : {}) });
     // A spawn that reserved its role and place starts now, ahead of anything queued meanwhile.
@@ -854,6 +885,7 @@ export class Supervisor {
     const admitted = this.admit(opts);
     const { project, role } = admitted;
     this.refuseWhileRestarting(role.name);
+    this.refuseWhileHeld(`${role.name} isn't spawned`);
     const busy = this.busyBecause(project.key, role.key);
     if (busy) throw new SupervisorError(`${role.name} isn't spawned: ${busy}`);
     const key = `${project.key}/${role.key}`;
@@ -873,6 +905,25 @@ export class Supervisor {
   /** A remote spawn while an upgrade restarts this supervisor (ADR 0008 §4): refused, since it is never queued, and it is no limit. */
   private refuseWhileRestarting(name: string): void {
     if (this.restartingInto) throw new SupervisorError(`${name} isn't spawned: this supervisor is restarting into ${this.restartingInto}; ask again once it is ready`);
+  }
+
+  /**
+   * During a usage limit's hold (BOB-188 §3): a remote spawn and a consult never queue, so they are
+   * refused, saying when the hold ends, so the spawner on the other laptop knows.
+   */
+  private refuseWhileHeld(what: string, after = ""): void {
+    const h = this.limitHold;
+    if (h && holds(h)) throw new SupervisorError(`${what}: usage limit (${KIND_NAME[h.kind]}) on ${this.laptopLabel()} ${this.holdEnd(h)}${after}`);
+  }
+
+  /** When a hold ends, as a refusal or a queue note says it. */
+  private holdEnd(h: HoldRow): string {
+    if (h.state === "holding") return `until ${whenOf(h.wake_at)}; it resumes by itself then`;
+    return h.resets_at ? `until ${whenOf(h.resets_at)}; it is on Casper's Waits, and nothing starts before then unless poe clears it (usage_hold)` : "with no reset time; it is on Casper's Waits until poe clears it (usage_hold)";
+  }
+
+  private laptopLabel(): string {
+    return this.laptop ?? this.config.name;
   }
 
   /** Why a worker of this role can't start now (as a local spawn would queue), or null. */
@@ -922,6 +973,8 @@ export class Supervisor {
     if (role.sandbox && this.sandboxBroken) {
       throw new SupervisorError(`${role.name} runs in Claude Code's sandbox, which can't run on this machine: ${this.sandboxBroken}`);
     }
+    // A limit that isn't resumed refuses a spawn rather than queue it: queued work would start by itself after it (§3, ruling 1).
+    if (this.limitHold?.state === "waits") this.refuseWhileHeld(`${role.name} isn't spawned`);
     // The board shows a worker on the items its spawn names, and guesses none from the brief.
     const board = project.backlog ? "a backlog" : project.board ? "a board" : null;
     if (opts.tasks === undefined && board) {
@@ -958,6 +1011,9 @@ export class Supervisor {
   /** Why a queued worker hasn't started, so a spawn that waits says so. */
   private queuedBecause(w: WorkerRow): string {
     if (this.restartingInto) return `queued: this supervisor is restarting into ${this.restartingInto}; the new process starts it`;
+    const h = this.limitHold;
+    if (h?.state === "holding") return `queued: usage limit (${KIND_NAME[h.kind]}) until ${whenOf(h.wake_at)}; it starts after the reset`;
+    if (this.waking && w.limit_root === null) return "queued: the usage limit's wake is resuming what it stopped; it starts after that";
     const active = this.activeRun(w.project, w.role);
     if (active && isLead(this.store.worker(active))) return `queued: ${this.roleOf(w).name} is running as a lead (${active}), which lives until stopped; it starts after that lead is stopped, or message ${this.roleOf(w).name} instead`;
     if (active) return `queued: ${this.roleOf(w).name} already has a worker running; it starts after that one ends`;
@@ -987,6 +1043,8 @@ export class Supervisor {
   /** Stops a worker and starts its task afresh, on what it ran on unless told otherwise (a retry may need more). */
   async reset(id: string, power: { model?: string; effort?: Effort } = {}, by?: string): Promise<WorkerRow> {
     const w = this.worker(id);
+    // A usage limit's wake skips a run reset after its hit (BOB-188 §5).
+    this.store.audit(by ?? "orchestrator", "reset", id, {});
     if (this.runs.has(id) || w.state === "queued") await this.stop(id, "reset");
     const model = power.model ?? w.model ?? undefined;
     const effort = power.effort ?? (w.effort as Effort | null) ?? undefined;
@@ -1346,6 +1404,16 @@ export class Supervisor {
     const fresh = this.store.addInbox(role.project, role.key, msg);
     ack();
     if (!fresh) return;
+    // During a usage limit's hold a lead's message isn't injected: its turn would fail at once. It waits in
+    // the inbox and goes with the wake turn, and the lead, meant to take a turn, is parked (BOB-188 §3, §4).
+    const h = this.limitHold;
+    if (active && h && holds(h) && isLead(this.store.worker(active[0]))) {
+      this.store.park(h.id, leadUnit(role.project, role.key), active[0]);
+      this.store.audit("broker", "inject:held", active[0], { message: msg.id, from: msg.from, hold: h.id });
+      this.inboxUpdate(role, `message from ${msg.from} waits in my inbox until the usage limit resets ${h.state === "holding" ? `at ${whenOf(h.wake_at)}` : h.resets_at ? `at ${whenOf(h.resets_at)}` : "(no reset time)"}`);
+      this.writeStatus();
+      return;
+    }
     const digest = active ? news?.takeDigest() : undefined;
     // A session whose input has closed (its turn done, a background command keeping it open) can't take
     // a message: it waits in the inbox for the role's next worker, as with no worker running.
@@ -2540,8 +2608,10 @@ export class Supervisor {
 
   // A hold stops neither a spawn nor a slot: only the land command answers "held" (ADR 0093).
   private schedule(): void {
-    // Restarting for an upgrade: what is queued stays queued, and the new process starts it.
-    for (const w of this.restartingInto ? [] : this.store.queued()) {
+    // Restarting for an upgrade: what is queued stays queued, and the new process starts it. During a usage
+    // limit's hold nothing starts, leads included; during its wake only its respawns (BOB-188 §3, §5).
+    for (const w of this.restartingInto || holds(this.limitHold) ? [] : this.store.queued()) {
+      if (this.waking && w.limit_root === null) continue;
       // A lead holds no worker slot, so it never waits behind its own builders.
       // A remote spawn's reservation (spawnNow) holds its role and a place while it joins.
       if (!isLead(w) && this.workersRunning() + this.reserved.size >= this.config.concurrency) continue;
@@ -2646,6 +2716,8 @@ export class Supervisor {
       },
       onToolResult: (toolUseId) => this.releaseCall(toolUseId),
       onInterrupted: () => this.releaseCalls(w.id),
+      onLimit: (hit) => this.onLimitHit(w.id, hit),
+      onModelOk: () => this.onModelOk(),
       onExit: (outcome) => this.onExit(w.id, outcome),
     });
 
@@ -3041,6 +3113,373 @@ export class Supervisor {
     }
   }
 
+  // ---------- Usage limits (BOB-188 design A) ----------
+
+  /**
+   * A run met a usage limit (§1, §6): the laptop's episode opens, joins, holds again or goes to Waits.
+   * A lead's main thread hit parks the lead, its run alive and idle (§4); a worker is parked at its exit.
+   */
+  private onLimitHit(id: string, hit: LimitHit): void {
+    const { episode, change } = onHit(this.limitHold, hit, this.iso());
+    const h = this.saveHold(episode);
+    const w = this.store.worker(id);
+    this.store.audit("supervisor", "limit:hit", id, { kind: hit.kind, limit_type: hit.limitType, resets_at: hit.resetsAt, subagent: hit.subagent, change, hold: h.id, state: h.state, attempt: h.attempt });
+    if (w && isLead(w) && !hit.subagent) this.store.park(h.id, leadUnit(w.project, w.role), id);
+    if (change === "opened" || change === "again") void this.tellPaused(h.id);
+    if (change === "waits") void this.toWaits(h.id);
+    this.writeStatus();
+  }
+
+  /** A model answer got through: after a wake, the limit is over (§5). */
+  private onModelOk(): void {
+    const h = this.limitHold;
+    if (h?.state !== "woken") return;
+    const { episode, closed } = onOk(h, this.iso());
+    if (!closed) return;
+    this.saveHold(episode!);
+    this.store.audit("supervisor", "limit:over", null, { hold: h.id, attempt: h.attempt });
+    this.writeStatus();
+  }
+
+  /** A worker a usage limit ended (§4): parked in the open episode; its exit notice says what follows. */
+  private parkOnExit(w: WorkerRow): string | null {
+    const h = this.limitHold;
+    if (!h || isLead(w) || (h.state !== "holding" && h.state !== "waits")) return null;
+    this.store.park(h.id, `worker:${w.limit_root ?? w.id}`, w.id);
+    const what = `failed: usage limit (${KIND_NAME[h.kind]}), resets ${h.resets_at ? whenOf(h.resets_at) : "at an unknown time"}`;
+    return h.state === "holding" ? `${what}; resumed then (attempt ${h.attempt + 1} of ${MAX_ATTEMPTS})` : `${what}; not resumed: it goes to Casper's Waits`;
+  }
+
+  private iso(): string {
+    return new Date(this.now()).toISOString();
+  }
+
+  /** Writes an episode's change through (§2) and re-arms its timer; a closed one leaves no hold. */
+  private saveHold(e: Episode): HoldRow {
+    const fields: Episode = { kind: e.kind, limit_type: e.limit_type, resets_at: e.resets_at, wake_at: e.wake_at, attempt: e.attempt, state: e.state, hit_at: e.hit_at, closed_at: e.closed_at, first_resets_at: e.first_resets_at, waits_why: e.waits_why };
+    const open = this.limitHold;
+    let row: HoldRow;
+    if (open) {
+      this.store.updateHold(open.id, fields);
+      row = this.store.hold(open.id)!;
+    } else {
+      row = this.store.addHold(fields);
+    }
+    this.limitHold = row.state === "closed" ? null : row;
+    this.armLimit();
+    return row;
+  }
+
+  /** The episode's timer: its wake while holding, its reset in Waits. One already due fires at once. */
+  private armLimit(): void {
+    if (this.limitTimer) clearTimeout(this.limitTimer);
+    this.limitTimer = null;
+    const h = this.limitHold;
+    const at = h?.state === "holding" ? h.wake_at : h?.state === "waits" ? h.resets_at : null;
+    if (!at || this.closing) return;
+    this.limitTimer = setTimeout(() => void this.limitTick(), Math.min(Math.max(0, Date.parse(at) - this.now()), TIMER_MAX_MS));
+    this.limitTimer.unref();
+  }
+
+  /** The units parked in an episode, as a line names them: "Mario (lead), Luigi w_a". */
+  private unitNames(units: ParkedRow[]): string {
+    return units.map((u) => this.unitName(u)).join(", ");
+  }
+
+  private unitName(u: ParkedRow): string {
+    const w = this.store.worker(u.worker_id);
+    const name = w ? this.nameOf(w) : u.unit;
+    return u.unit.startsWith("lead:") ? `${name} (lead)` : `${name} ${u.worker_id}`;
+  }
+
+  /** A worker's role name, or its key once the role has left the config. */
+  private nameOf(w: Pick<WorkerRow, "project" | "role">): string {
+    return this.config.projects.get(w.project)?.roles.get(w.role)?.name ?? w.role;
+  }
+
+  /** poe's paused line, once per hold (§7): a little after the hit, so the runs meeting it too are parked. */
+  private async tellPaused(holdId: number): Promise<void> {
+    await this.sleep(LIMIT_TELL_MS);
+    // Shut down meanwhile: the store may be closed.
+    if (this.closing) return;
+    const h = this.store.hold(holdId);
+    if (!h || h.state !== "holding" || h.told_paused > h.attempt) return;
+    this.store.updateHold(holdId, { told_paused: h.attempt + 1 });
+    if (this.limitHold?.id === holdId) this.limitHold = this.store.hold(holdId);
+    const parked = this.unitNames(this.store.parked(holdId).filter((u) => u.state === "parked"));
+    const hit = h.attempt === 0 ? `hit on ${this.laptopLabel()} at ${whenOf(h.hit_at)}` : `hit again on ${this.laptopLabel()} after resume ${h.attempt} of ${MAX_ATTEMPTS}`;
+    this.notifyTo(this.config.orchestrator, `Usage limit (${KIND_NAME[h.kind]}) ${hit}; paused until ${whenOf(h.wake_at)}. Parked: ${parked || "nothing yet"}. New spawns queue until then.`);
+  }
+
+  /**
+   * A limit that isn't resumed, or one hit again after both resumes (§7): poe's line, and one Waits ask
+   * for the episode, through the board outbox, keyed so a replay or the other laptop makes no second row.
+   */
+  private async toWaits(holdId: number): Promise<void> {
+    await this.sleep(LIMIT_TELL_MS);
+    if (this.closing) return;
+    const h = this.store.hold(holdId);
+    if (!h || h.state !== "waits" || h.waits_key) return;
+    const laptop = this.laptopLabel();
+    const exhausted = h.waits_why === "exhausted";
+    const key = exhausted ? `usage-limit-exhausted:${laptop}:${h.first_resets_at}` : `usage-limit:${h.kind}:${h.resets_at}`;
+    this.store.updateHold(holdId, { waits_key: key });
+    if (this.limitHold?.id === holdId) this.limitHold = this.store.hold(holdId);
+    const resets = h.resets_at ? `resets ${whenOf(h.resets_at)}` : "no reset time given";
+    const units = this.store.parked(holdId);
+    const text = exhausted
+      ? `The 5-hour usage limit was hit again on ${laptop} after ${MAX_ATTEMPTS} resumes (${resets}). Nothing more resumes by itself.`
+      : `${capital(KIND_NAME[h.kind])} usage limit reached (${resets}). Nothing resumes by itself.`;
+    const context = `Laptop ${laptop}; first hit ${whenOf(h.hit_at)}. Stopped by it: ${
+      units.map((u) => {
+        const w = this.store.worker(u.worker_id);
+        return `${this.unitName(u)}${w ? `, handoff ${this.handoffOf(w)}` : ""}`;
+      }).join("; ") || "nothing"
+    }.`;
+    const sessions = new Map<string, SessionRef>();
+    for (const u of units) {
+      const d = this.store.worker(u.worker_id)?.declared_session;
+      const parsed = d ? (JSON.parse(d) as DeclaredSession | null) : null;
+      if (!parsed) continue;
+      const ref = boardSession(parsed);
+      sessions.set(`${ref.feature}/${ref.kind}/${ref.label}`, ref);
+    }
+    const holds_sessions = [...sessions.values()].slice(0, 20);
+    const line = exhausted ? `Usage limit (5-hour) on ${laptop} hit again after ${MAX_ATTEMPTS} resumes: nothing more retries.` : `Usage limit (${KIND_NAME[h.kind]}) hit on ${laptop} at ${whenOf(h.hit_at)}, not resumable (${resets}): nothing retries.`;
+    this.notifyTo(this.config.orchestrator, `${line} Spawns are refused ${h.resets_at ? "until then" : "until usage_hold clear"}. Stopped by it: ${this.unitNames(units) || "nothing"}. Asking for it on Casper's Waits.`);
+    this.store.audit("supervisor", "limit:waits", null, { hold: holdId, key, why: h.waits_why });
+    const ask: WaitsAsk = { op: "supervisor_ask", project: this.waitsProject() ?? "", key, kind: "action", text, context, ...(holds_sessions.length ? { holds_sessions } : {}), hold: holdId };
+    if (!ask.project) return this.askViaPoe(ask, "this supervisor serves no project on the board");
+    const { hold, ...op } = ask;
+    this.store.addOutbox(this.config.name, JSON.stringify({ ctx: null, op, hold }), "board_op");
+    this.flushOutbox();
+  }
+
+  /** Waits' project (§7): bobnet if this supervisor serves it on the board, else its first served project. */
+  private waitsProject(): string | null {
+    const served = this.serviceProjects().map((p) => p.key);
+    return served.includes("bobnet") ? "bobnet" : (served[0] ?? null);
+  }
+
+  /** The board took the ask (build B's broker): its ref is kept, and poe told. Without a ref it goes through poe. */
+  private askedOnWaits(ask: WaitsAsk, ref: unknown): void {
+    if (typeof ref !== "string" || !ref) return this.askViaPoe(ask, "the board answered supervisor_ask without a ref");
+    if (ask.hold !== null) this.recordWaitsRef(ask.hold, ref);
+    this.store.audit("supervisor", "limit:asked", null, { hold: ask.hold, key: ask.key, ref });
+    this.notifyTo(this.config.orchestrator, `Usage limit on ${this.laptopLabel()}: on Casper's Waits as ${ref}.`);
+  }
+
+  /** ADR 0019's fall-back (§7): while the broker refuses the op, poe asks, once, as the board refused it once. */
+  private askViaPoe(ask: WaitsAsk, why: string): void {
+    if (ask.hold !== null) this.recordWaitsRef(ask.hold, "poe");
+    this.store.audit("supervisor", "limit:ask-via-poe", null, { hold: ask.hold, key: ask.key, why });
+    const sessions = ask.holds_sessions?.length ? ` holds_sessions: ${ask.holds_sessions.map((r) => `${r.feature} ${r.kind} ${r.label}`).join(", ")}.` : "";
+    this.notifyTo(
+      this.config.orchestrator,
+      `Please put this on Casper's Waits (board_ask, an action on ${ask.project || "bobnet"}): "${ask.text}" Context: ${ask.context}${sessions} (Key ${ask.key}: once only, though both laptops may ask.)`,
+    );
+  }
+
+  private recordWaitsRef(holdId: number, ref: string): void {
+    this.store.updateHold(holdId, { waits_ref: ref });
+    if (this.limitHold?.id === holdId) this.limitHold = this.store.hold(holdId);
+    this.writeStatus();
+  }
+
+  /**
+   * The usage limit's clock (§5): at the wake, once, everything the episode stopped is resumed; at a
+   * Waits episode's reset the hold lifts with nothing resumed. Its timer runs it, with the stall tick as a backstop.
+   */
+  async limitTick(): Promise<void> {
+    if (this.waking || this.closing) return;
+    const { episode, wake, lifted } = onTick(this.limitHold, this.iso());
+    if (!wake && !lifted) return;
+    const h = this.saveHold(episode!);
+    if (lifted) {
+      this.store.audit("supervisor", "limit:lifted", null, { hold: h.id, kind: h.kind });
+      this.schedule();
+      return;
+    }
+    this.store.audit("supervisor", "limit:wake", null, { hold: h.id, attempt: h.attempt });
+    this.waking = true;
+    try {
+      await this.wake(h);
+    } finally {
+      this.waking = false;
+    }
+    this.schedule();
+  }
+
+  /** Each parked unit in turn, leads first, a few seconds apart (§5); then poe's line. */
+  private async wake(h: HoldRow): Promise<void> {
+    const units = this.store.parked(h.id).filter((u) => u.state === "parked");
+    const ordered = [...units.filter((u) => u.unit.startsWith("lead:")), ...units.filter((u) => !u.unit.startsWith("lead:"))];
+    const woke: string[] = [];
+    const respawned: string[] = [];
+    const skipped: string[] = [];
+    for (const [i, u] of ordered.entries()) {
+      if (i > 0) await this.sleep(WAKE_GAP_MS);
+      // Hit again meanwhile, or cleared: what is left stays parked for the next wake, or for nobody. Closed by a
+      // model answer (the lead's turn) or followed by another limit, it goes on: a respawn then queues behind that hold.
+      if (this.closing) break;
+      const now = this.store.hold(h.id);
+      if (this.holdCleared === h.id || now?.state === "holding" || now?.state === "waits") break;
+      const old = this.store.worker(u.worker_id);
+      const why = old ? this.skipBecause(u, old) : "its run is gone";
+      if (why || !old) {
+        this.store.settleParked(h.id, u.unit, { state: "skipped", note: why });
+        if (old) this.tellSpawner(old, why!);
+        skipped.push(`${this.unitName(u)} (${why})`);
+        continue;
+      }
+      try {
+        if (u.unit.startsWith("lead:")) {
+          const as = this.wakeLead(h, old);
+          this.store.settleParked(h.id, u.unit, { state: "resumed", resumed_as: as, note: as === old.id ? "one turn" : "respawned" });
+          woke.push(as === old.id ? this.roleOf(old).name : `${this.roleOf(old).name} ${old.id}→${as}`);
+        } else {
+          const fresh = this.respawnWorker(h, old);
+          this.store.settleParked(h.id, u.unit, { state: "resumed", resumed_as: fresh.id });
+          respawned.push(`${this.roleOf(old).name} ${old.id}→${fresh.id}`);
+        }
+      } catch (err) {
+        const note = (err as Error).message;
+        this.store.settleParked(h.id, u.unit, { state: "skipped", note });
+        this.tellSpawner(old, note);
+        skipped.push(`${this.unitName(u)} (${note})`);
+      }
+    }
+    const parts = [
+      ...(woke.length ? [`woke ${woke.join(", ")}`] : []),
+      ...(respawned.length ? [`respawned ${respawned.join(", ")}`] : []),
+      ...(skipped.length ? [`not resumed: ${skipped.join(", ")}`] : []),
+    ];
+    this.notifyTo(this.config.orchestrator, `Usage limit reset on ${this.laptopLabel()} (attempt ${h.attempt} of ${MAX_ATTEMPTS}): ${parts.join("; ") || "nothing was parked"}.`);
+  }
+
+  /** Why a parked unit isn't resumed (§5), or null. */
+  private skipBecause(u: ParkedRow, old: WorkerRow): string | null {
+    if (!this.config.projects.get(old.project)?.roles.has(old.role)) return "its role is no longer in the config";
+    if (this.store.stoppedSince(old.id, u.at)) return "stopped or reset after the hit";
+    if (old.session_id && this.store.resumedAfter(old)) return "a later worker resumed its session";
+    const active = this.activeRun(old.project, old.role);
+    if (u.unit.startsWith("lead:") && active && active !== old.id) return `the role already has another run (${active})`;
+    return null;
+  }
+
+  /** A lead (§5): one turn if its run is alive, carrying the messages that waited; else respawned on its session. The id it goes on as. */
+  private wakeLead(h: HoldRow, old: WorkerRow): string {
+    const line = `[BobNet] The ${KIND_NAME[h.kind]} usage limit reset at ${whenOf(h.resets_at)}. Continue from where you stopped.`;
+    const run = this.runs.get(old.id);
+    if (run) {
+      const waiting = this.store.waiting(old.project, old.role);
+      const text = waiting.length ? `${line}\n\nMessages that arrived while the limit held:\n\n${waiting.map(formatInbound).join("\n\n---\n\n")}` : line;
+      if (run.inject(text, waiting.map((m) => m.id))) {
+        this.store.audit("supervisor", "limit:inject", old.id, { messages: waiting.map((m) => m.id) });
+        return old.id;
+      }
+    }
+    // Its run died in a restart (§2), or its input closed: a new run resumes its session, the old task behind the line.
+    const root = (old.limit_root ? this.store.worker(old.limit_root) : undefined) ?? old;
+    const fresh = this.spawn({
+      ...this.carried(old),
+      task: `${line}\n\n${root.task}`,
+      ...(old.session_id ? { resume_session: old.session_id } : {}),
+      as: "lead",
+      limitRoot: root.id,
+      ahead: true,
+    });
+    this.v2Event(fresh, { event: "resumed", previous: old.id });
+    return fresh.id;
+  }
+
+  /**
+   * A worker (§5): respawned on its Claude session, its handoff path kept, ahead of the queue. One with no
+   * session starts afresh from its brief, whose handoff it reads first.
+   */
+  private respawnWorker(h: HoldRow, old: WorkerRow): WorkerRow {
+    const root = (old.limit_root ? this.store.worker(old.limit_root) : undefined) ?? old;
+    const handoff = this.handoffOf(old);
+    const line = `The ${KIND_NAME[h.kind]} usage limit stopped you at ${whenOf(old.ended_at)}; it reset at ${whenOf(h.resets_at)}. Continue your task from where you stopped. Your handoff: ${handoff}.`;
+    const fresh = this.spawn({
+      ...this.carried(old),
+      handoff,
+      task: old.session_id ? line : `${line}\n\n${root.task}`,
+      ...(old.session_id ? { resume_session: old.session_id } : {}),
+      as: "worker",
+      limitRoot: root.id,
+      ahead: true,
+    });
+    // Its spawner's copies follow the session to the new id (ADR 0007 §4, §8).
+    this.v2Event(fresh, { event: "resumed", previous: old.id });
+    return fresh;
+  }
+
+  /** What a respawn carries from the run it follows, as reset() does. */
+  private carried(old: WorkerRow): SpawnOptions {
+    return {
+      project: old.project,
+      role: old.role,
+      task: old.task,
+      tasks: storedTasks(old),
+      carrySession: old.declared_session,
+      ...(old.handoff ? { handoff: old.handoff } : {}),
+      ...(old.model ? { model: old.model } : {}),
+      ...(old.effort ? { effort: old.effort as Effort } : {}),
+      ...(old.spawned_by ? { spawnedBy: old.spawned_by } : {}),
+      ...remoteOf(old),
+    };
+  }
+
+  /**
+   * A unit the wake didn't resume (§5): its spawner is told, the lead behind it when that is a running lead,
+   * else the orchestrator. A v: 2 worker's spawner already had its exit; poe's line names it.
+   */
+  private tellSpawner(old: WorkerRow, why: string): void {
+    if (isV2(old)) return;
+    const text = `${this.nameOf(old)} (${old.id}, ${old.project}/${old.role}) isn't resumed after the usage limit: ${why}. Handoff: ${this.handoffOf(old)}.`;
+    const lead = old.spawned_by?.startsWith("w_") ? this.store.worker(old.spawned_by) : undefined;
+    if (lead && isLead(lead) && this.runs.has(lead.id)) this.notifyTo(this.roleOf(lead).name, text);
+    else this.notify(text, old.project);
+  }
+
+  /** poe's view of the hold (§9), or with `clear`, the hold closed and lifted with nothing resumed. */
+  usageHold(clear = false): Record<string, unknown> {
+    const h = this.limitHold;
+    if (!clear) {
+      if (h) return this.holdView(h);
+      const last = this.store.lastHold();
+      return { hold: null, ...(last ? { last: this.holdView(last) } : {}) };
+    }
+    if (!h) throw new SupervisorError("No usage hold is open on this laptop");
+    this.holdCleared = h.id;
+    this.saveHold({ ...h, state: "closed", closed_at: this.iso() });
+    this.store.audit("orchestrator", "limit:cleared", null, { hold: h.id, state: h.state });
+    this.schedule();
+    return { cleared: true, ...this.holdView(this.store.hold(h.id)!) };
+  }
+
+  private holdView(h: HoldRow): Record<string, unknown> {
+    return {
+      id: h.id,
+      kind: h.kind,
+      limit_type: h.limit_type,
+      state: h.state,
+      resets_at: h.resets_at,
+      wake_at: h.wake_at,
+      attempt: h.attempt,
+      max_attempts: MAX_ATTEMPTS,
+      hit_at: h.hit_at,
+      closed_at: h.closed_at,
+      waits_key: h.waits_key,
+      waits_ref: h.waits_ref,
+      parked: this.store.parked(h.id).map((u) => {
+        const w = this.store.worker(u.worker_id);
+        return { unit: u.unit, name: w ? this.nameOf(w) : null, worker_id: u.worker_id, state: u.state, resumed_as: u.resumed_as, note: u.note };
+      }),
+    };
+  }
+
   // ---------- Consults ----------
 
   /** A worker asks another role a question; resolves with that role's advisory answer. */
@@ -3051,6 +3490,7 @@ export class Supervisor {
     if (!project.consult.includes(roleKey)) throw new SupervisorError(`${roleKey} isn't consultable in ${project.key}; you may consult ${project.consult.join(", ") || "nobody"}`);
     if (roleKey === from.role) throw new SupervisorError("You can't consult your own role");
     const target = this.role(project.key, roleKey);
+    this.refuseWhileHeld(`${target.name} isn't consulted`, ". Put the question under Open questions in your handoff");
     const running = this.activeRun(project.key, roleKey);
     if (running && [...this.consults.values()].some((c) => c.from === running)) {
       throw new SupervisorError(`${target.name} is itself waiting on a consult; put the question under Open questions in your handoff`);
@@ -3187,12 +3627,16 @@ export class Supervisor {
     void this.boards?.refresh();
 
     const role = this.roleOf(w);
+    // A worker a usage limit ended is parked, to be resumed at the wake (BOB-188 §4); a consult never is.
+    const limited = outcome.state === "failed" && outcome.limit && !consultWorker ? this.parkOnExit(w) : null;
     const what =
       outcome.state === "done"
         ? `done${checkpoint ? `: ${checkpoint}` : ""}`
-        : outcome.state === "failed"
-          ? `failed: ${outcome.error}`
-          : `stopped: ${outcome.reason}`;
+        : limited
+          ? limited
+          : outcome.state === "failed"
+            ? `failed: ${outcome.error}`
+            : `stopped: ${outcome.reason}`;
     const lands = this.landResults.get(id) ?? [];
     this.landResults.delete(id);
     this.exitEvent(exitedRow, checkpoint, lands);
@@ -3461,18 +3905,23 @@ export class Supervisor {
     // The roles' reports, and the supervisor's own: the gh adapter's CI runs, which have no worker.
     const names = new Set([...this.roles().map((r) => r.name.toLowerCase()), this.config.name.toLowerCase()]);
     for (const item of this.store.outbox("board_op")) {
-      let report: { ctx: BoardCtx | null; op: BoardOpInput } | null = null;
+      let report: { ctx: BoardCtx | null; op: BoardOpInput; hold?: number } | null = null;
+      let ask: WaitsAsk | null = null;
       try {
-        report = JSON.parse(item.body) as { ctx: BoardCtx | null; op: BoardOpInput };
+        report = JSON.parse(item.body) as { ctx: BoardCtx | null; op: BoardOpInput; hold?: number };
         if (!names.has(item.to_name.toLowerCase())) throw Object.assign(new Error(`${item.to_name} is no longer a role here`), { code: "not_hosted" });
         const op = fitRunName(report.op);
+        // ADR 0019's supervisor_ask (BOB-188 §7) isn't in this protocol until build B: it goes unchecked, and the
+        // broker's refusal is the poe fall-back.
+        if ((op as { op: string }).op === "supervisor_ask") ask = { ...(op as unknown as WaitsAsk), hold: report.hold ?? null };
         // A row the protocol won't take is checked here: sent, the broker's bad_frame would hold up all behind it.
-        const checked = BoardOp.safeParse(op);
-        if (!checked.success) throw Object.assign(new Error(checked.error.issues[0]?.message ?? "not a board operation"), { code: "bad_row" });
+        const checked = ask ? null : BoardOp.safeParse(op);
+        if (checked && !checked.success) throw Object.assign(new Error(checked.error.issues[0]?.message ?? "not a board operation"), { code: "bad_row" });
         // Its ctx too (ADR 0012 §3): then a broker bad_frame means only version skew.
         const ctx = report.ctx ? BoardCtx.safeParse(report.ctx) : null;
         if (ctx && !ctx.success) throw Object.assign(new Error(`ctx: ${ctx.error.issues[0]?.message ?? "not a board ctx"}`), { code: "bad_row" });
-        await this.broker.boardOp(item.to_name, op, report.ctx ?? undefined, 0);
+        const result = await this.broker.boardOp(item.to_name, op, report.ctx ?? undefined, 0);
+        if (ask) this.askedOnWaits(ask, (result as { ref?: unknown } | null)?.ref);
       } catch (err) {
         const code = (err as { code?: string }).code ?? (report ? undefined : "bad_row");
         const final = code !== undefined && (FINAL_BOARD_ERRORS.has(code) || code === "bad_row" || (code === "not_hosted" && !names.has(item.to_name.toLowerCase())));
@@ -3482,7 +3931,8 @@ export class Supervisor {
           this.boardWait = { seq: item.seq, code: code?.slice(0, 40) ?? null };
           return;
         }
-        this.log.error("a board report can't be made; dropped", { op: report?.op.op, worker: report?.ctx?.worker, code, err: (err as Error).message });
+        if (ask) this.askViaPoe(ask, `the board refused supervisor_ask (${code}): ${(err as Error).message}`);
+        else this.log.error("a board report can't be made; dropped", { op: report?.op.op, worker: report?.ctx?.worker, code, err: (err as Error).message });
         this.store.audit("supervisor", "board:refused", report?.ctx?.worker ?? null, { op: report?.op.op ?? null, code, message: (err as Error).message });
       }
       this.store.removeOutbox(item.seq);
@@ -3830,6 +4280,7 @@ export class Supervisor {
       })),
       pending_requests: this.store.requests(["open", "orphaned"]).map((r) => ({ id: r.id, worker_id: r.worker_id, kind: r.kind, tool: r.tool, tier: r.tier })),
       run_slots: this.slots.status(),
+      usage_hold: this.limitHold ? this.holdView(this.limitHold) : null,
     };
     try {
       mkdirSync(this.config.stateDir, { recursive: true });
@@ -4064,6 +4515,29 @@ export function sandboxProblem(platform = process.platform): Promise<string | nu
  */
 /** A worker its spawn started as a lead; one from before spawns said is a worker. */
 const isLead = (w: WorkerRow | undefined): boolean => w?.run_as === "lead";
+/** A lead's parked unit (BOB-188 §2): by its role, so the wake finds it whatever run it is on. */
+const leadUnit = (project: string, role: string) => `lead:${project}/${role}`;
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** ADR 0019's ask, as the board outbox keeps it until build B's broker takes it (BOB-188 §7). */
+interface WaitsAsk {
+  op: "supervisor_ask";
+  project: string;
+  key: string;
+  kind: "action";
+  text: string;
+  context: string;
+  holds_sessions?: SessionRef[];
+  hold: number | null;
+}
+
+/** A time as people read it here: local, with the zone (BOB-188 §8). */
+export function whenOf(iso: string | null): string {
+  if (!iso) return "an unknown time";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false, timeZoneName: "short" }).format(d);
+}
 
 function leadAppend(role: RoleConfig, orchestrator: string): string {
   return [

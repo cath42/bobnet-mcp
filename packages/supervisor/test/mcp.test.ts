@@ -93,6 +93,7 @@ describe("orchestrator MCP server", () => {
         "stop_worker",
         "tail_worker",
         "upgrade_supervisor",
+        "usage_hold",
         "worker_status",
         "worker_summary",
       ].sort(),
