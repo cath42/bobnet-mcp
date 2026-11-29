@@ -227,6 +227,6 @@ leaves Waits. Peach can make that BOB-253's acceptance criterion.
 - **`edit` of a gated criterion's text** still needs only `criteria`. A PO can reword what Casper
   accepts without his words. That gap was there before BOB-253, and this build doesn't make it worse. Closing it
   (owner or ruling for an edit of a gated criterion) is one line in task 3. I left it out because a typo fix would
-  then need his words. It is captured for Peach to rule on.
+  then need his words. It is captured as BOB-255 for Peach to rule on.
 - There is no undo of an act done on his words. The owner can re-add a gated criterion or re-gate one
   (`gate` true needs nothing more), and the ruling row stays.
