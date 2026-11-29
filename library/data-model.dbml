@@ -240,11 +240,33 @@ Table criteria {
   state text [not null, default: 'open', note: 'open or checked']
   checked_by text
   checked_at text [note: 'Set exactly when checked']
-  casper_gate integer [not null, default: 0, note: 'Only Casper checks it']
+  casper_gate integer [not null, default: 0, note: 'Casper\'s acceptance: checked by him, or on his ruling (ADR 0018)']
+  dropped_at text [note: 'Set when dropped or moved away; it stays, and counts nowhere']
+  dropped_by text
+  drop_reason text
+  moved_to integer [ref: > criteria.pk, note: 'The criterion it became on another item']
+  moved_from integer [ref: > criteria.pk, note: 'The criterion it was moved from']
   indexes {
     (item, section, ord) [unique]
   }
-  Note: 'An item\'s acceptance criterion or definition-of-done line, checked with its evidence.'
+  Note: 'An item\'s acceptance criterion or definition-of-done line, checked with its evidence. Never deleted: dropped, its number stays taken.'
+}
+
+Table criterion_rulings {
+  pk integer [pk]
+  criterion integer [not null, ref: > criteria.pk]
+  act text [not null, note: 'check, uncheck, ungate, drop or move']
+  question integer [ref: > questions.pk, note: 'The answered question or done action cited']
+  words text [note: 'Or his words, verbatim; one of the two']
+  said_where text [note: 'Where he said them, with words']
+  said_when text [note: 'When he said them, with words']
+  by text [not null, note: 'Who acted on them']
+  at text [not null]
+  event integer [not null, ref: > events.seq]
+  indexes {
+    criterion
+  }
+  Note: 'One act on a Casper-gated criterion on his recorded ruling (ADR 0018); never changed or deleted.'
 }
 
 // ---------- The Board object: sessions and questions ----------
@@ -641,6 +663,7 @@ DiagramView board {
     item_labels
     item_deps
     criteria
+    criterion_rulings
   }
 }
 

@@ -527,4 +527,32 @@ export const BOARD_MIGRATIONS: readonly string[] = [
     problems_json TEXT NOT NULL
   );
   `,
+  // 10: a criterion is dropped or moved, never deleted, and a Casper gate is carried out on his recorded ruling
+  // (ADR 0018). Columns, not a state: a criterion checked before it moved stays checked, as history. Every
+  // count reads live criteria only (`dropped_at IS NULL`). A ruling is written once, as events are.
+  `
+  ALTER TABLE criteria ADD COLUMN dropped_at  TEXT;
+  ALTER TABLE criteria ADD COLUMN dropped_by  TEXT;
+  ALTER TABLE criteria ADD COLUMN drop_reason TEXT CHECK (length(drop_reason) <= 500);
+  ALTER TABLE criteria ADD COLUMN moved_to    INTEGER REFERENCES criteria (pk);
+  ALTER TABLE criteria ADD COLUMN moved_from  INTEGER REFERENCES criteria (pk);
+
+  CREATE TABLE criterion_rulings (
+    pk         INTEGER PRIMARY KEY,
+    criterion  INTEGER NOT NULL REFERENCES criteria (pk),
+    act        TEXT NOT NULL CHECK (act IN ('check', 'uncheck', 'ungate', 'drop', 'move')),
+    question   INTEGER REFERENCES questions (pk),   -- the answered question or done action cited
+    words      TEXT CHECK (length(words) <= 4000),  -- or his words, verbatim
+    said_where TEXT,
+    said_when  TEXT,
+    by         TEXT NOT NULL,
+    at         TEXT NOT NULL,
+    event      INTEGER NOT NULL REFERENCES events (seq),
+    CHECK ((question IS NULL) != (words IS NULL)),
+    CHECK ((words IS NULL) = (said_where IS NULL) AND (words IS NULL) = (said_when IS NULL))
+  );
+  CREATE INDEX criterion_rulings_criterion ON criterion_rulings (criterion);
+  CREATE TRIGGER criterion_rulings_no_update BEFORE UPDATE ON criterion_rulings BEGIN SELECT RAISE (ABORT, 'rulings are never changed'); END;
+  CREATE TRIGGER criterion_rulings_no_delete BEFORE DELETE ON criterion_rulings BEGIN SELECT RAISE (ABORT, 'rulings are never deleted'); END;
+  `,
 ];
