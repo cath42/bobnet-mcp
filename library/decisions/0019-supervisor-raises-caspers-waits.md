@@ -1,13 +1,13 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-29
 decision-makers: [Toad]
 feature: BOB-188
 ---
 # The supervisor puts a usage limit on Casper's Waits itself, once, by key
 
-- **Status:** proposed (Toad, 2026-11-29), for BOB-188 (session `BOB-188 design A`). Casper accepts
-  or declines it. Extends ADR 0001 §7 (questions and actions) and the supervisor's own ops (§6, §9,
+- **Status:** accepted (Casper, Q-28 a, 2026-11-29; proposed by Toad), for BOB-188 (session `BOB-188 design A`).
+  Extends ADR 0001 §7 (questions and actions) and the supervisor's own ops (§6, §9,
   §10). The build is in `architecture/bob188/design-A.md` §7 and its build B. Line numbers are at
   3269f6d.
 
