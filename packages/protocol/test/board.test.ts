@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
-import { BOARD_READS, BoardOp, downsample, ClientFrame, ItemRef, PeerAddress, SUPERVISOR_OPS, type WaitRecord } from "../src/index.ts";
+import { BOARD_READS, BoardOp, downsample, ClientFrame, ItemRef, PeerAddress, SUPERVISOR_OPS, type CriterionRecord, type WaitRecord } from "../src/index.ts";
 
 describe("BoardOp", () => {
   it("parses an item's create with its criteria, defaulting each to an acceptance criterion", () => {
@@ -208,5 +208,62 @@ describe("update_release and reopen_release (BOB-189)", () => {
     expect(BoardOp.safeParse({ op: "reopen_release", project: "helix", ref: "R0", reason: "closed too soon" }).success).toBe(true);
     expect(BoardOp.safeParse({ op: "reopen_release", project: "helix", ref: "LAND-3" }).success).toBe(false);
     expect(BoardOp.safeParse({ op: "reopen_release", project: "helix" }).success).toBe(false);
+  });
+});
+
+describe("acting on Casper's ruling (ADR 0018; BOB-256)", () => {
+  const change = (c: Record<string, unknown>) => BoardOp.safeParse({ op: "criteria", project: "helix", ref: "LAND-232", change: c });
+  const words = { words: "Why, I already said so", where: "Riker's session, relayed by poe", when: "2026-11-28 19:56" };
+
+  it("parses check, uncheck, gate, drop and move, each with or without a ruling", () => {
+    const acts = [
+      { action: "check", n: 7, evidence: "On his words" },
+      { action: "uncheck", n: 7, reason: "He took it back" },
+      { action: "gate", n: 7, casper_gate: false, reason: "He accepted it" },
+      { action: "drop", n: 7, reason: "Not wanted" },
+      { action: "move", n: 7, to: "LAND-258", reason: "It belongs there" },
+    ];
+    for (const a of acts) {
+      expect(change(a).success).toBe(true);
+      expect(change({ ...a, ruling: { ref: "Q-31" } }).success).toBe(true);
+      expect(change({ ...a, ruling: { ref: "A-9" } }).success).toBe(true);
+      expect(change({ ...a, ruling: words }).success).toBe(true);
+    }
+    expect(BoardOp.parse({ op: "criteria", project: "helix", ref: "LAND-232", change: { action: "move", n: 7, to: "LAND-258", reason: "r", ruling: words } })).toMatchObject({
+      change: { action: "move", section: "ac", n: 7, to: "LAND-258", ruling: words },
+    });
+  });
+
+  it("refuses a ruling with both forms, neither, or half of his words", () => {
+    const drop = (ruling: unknown) => change({ action: "drop", n: 7, reason: "r", ruling });
+    expect(drop({ ref: "Q-31", ...words }).success).toBe(false);
+    expect(drop({}).success).toBe(false);
+    expect(drop({ words: "Yes" }).success).toBe(false);
+    expect(drop({ words: "Yes", where: "here" }).success).toBe(false);
+    expect(drop({ ...words, words: " " }).success).toBe(false);
+    expect(drop({ ...words, words: "x".repeat(4001) }).success).toBe(false);
+    expect(drop({ ...words, where: "x".repeat(201) }).success).toBe(false);
+    expect(drop({ ...words, when: "x".repeat(101) }).success).toBe(false);
+    expect(drop({ ref: "LAND-3" }).success).toBe(false);
+  });
+
+  it("asks what each new action needs", () => {
+    expect(change({ action: "gate", n: 7, reason: "r" }).success).toBe(false);
+    expect(change({ action: "gate", n: 7, casper_gate: true }).success).toBe(false);
+    expect(change({ action: "drop", n: 7 }).success).toBe(false);
+    expect(change({ action: "move", n: 7, reason: "r" }).success).toBe(false);
+    expect(change({ action: "move", n: 7, to: "R3", reason: "r" }).success).toBe(false);
+  });
+
+  it("reads a criterion an older broker sent, without dropped, moved_from or rulings", () => {
+    const old: CriterionRecord = { section: "ac", n: 7, text: "Casper accepts", evidence: null, state: "open", checked_by: null, checked_at: null, casper_gate: true };
+    const now: CriterionRecord = {
+      ...old,
+      dropped: { at: "2026-11-30T10:00:00.000Z", by: "Riker@mbp-1", reason: "His ruling", moved_to: "LAND-258 ac #3" },
+      moved_from: null,
+      rulings: [{ act: "move", ref: null, words: words.words, where: words.where, when: words.when, by: "Riker@mbp-1", at: "2026-11-30T10:00:00.000Z" }],
+    };
+    expect([old, now].map((c) => c.dropped?.moved_to ?? null)).toEqual([null, "LAND-258 ac #3"]);
+    expect(JSON.parse(JSON.stringify(old)) as CriterionRecord).toEqual(old);
   });
 });

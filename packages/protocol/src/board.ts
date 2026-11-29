@@ -112,6 +112,19 @@ const NewCriterion = z.object({
   casper_gate: z.boolean().default(false),
 });
 
+/**
+ * Casper's ruling, as an agent cites it to carry out one of his gates (ADR 0018): a question he answered
+ * or an action he marked done, or his words verbatim with where and when he said them (these need the
+ * questions right, as `record_answer` does). One form or the other, never both.
+ */
+export const Ruling = z.union([
+  z.object({ ref: QuestionRef }).strict(),
+  z
+    .object({ words: z.string().trim().min(1).max(4000), where: z.string().trim().min(1).max(200), when: z.string().trim().min(1).max(100) })
+    .strict(),
+]);
+export type Ruling = z.infer<typeof Ruling>;
+
 /** Fields an item's create or update may set. A task's release is its feature's: set a feature's with `set_release`. */
 const ItemFields = z.object({
   type: ItemType,
@@ -175,6 +188,8 @@ const NeededBefore = z.union([z.object({ item: ItemRef }), z.object({ release: R
 
 const project = { project: ProjectKey };
 const item = { project: ProjectKey, ref: ItemRef };
+/** One of an item's criteria, by section and number. */
+const criterion = { section: CriterionSection.default("ac"), n: z.number().int().positive() };
 
 // ---------- Operations (§8) ----------
 
@@ -279,9 +294,15 @@ export const BoardOp = z.discriminatedUnion("op", [
     ...item,
     change: z.discriminatedUnion("action", [
       z.object({ action: z.literal("add"), ...NewCriterion.shape }),
-      z.object({ action: z.literal("edit"), section: CriterionSection.default("ac"), n: z.number().int().positive(), text: NewCriterion.shape.text }),
-      z.object({ action: z.literal("check"), section: CriterionSection.default("ac"), n: z.number().int().positive(), evidence: z.string().trim().min(1).max(1000) }),
-      z.object({ action: z.literal("uncheck"), section: CriterionSection.default("ac"), n: z.number().int().positive(), reason }),
+      z.object({ action: z.literal("edit"), ...criterion, text: NewCriterion.shape.text }),
+      z.object({ action: z.literal("check"), ...criterion, evidence: z.string().trim().min(1).max(1000), ruling: Ruling.optional() }),
+      z.object({ action: z.literal("uncheck"), ...criterion, reason, ruling: Ruling.optional() }),
+      /** Gating needs only the criteria right; ungating a gated one is Casper's, or on his ruling (ADR 0018). */
+      z.object({ action: z.literal("gate"), ...criterion, casper_gate: z.boolean(), reason, ruling: Ruling.optional() }),
+      /** A criterion is never deleted: dropped, it keeps its number, its state and its reason. */
+      z.object({ action: z.literal("drop"), ...criterion, reason, ruling: Ruling.optional() }),
+      /** Dropped here and added to `to`, an item of the same project, pointing both ways. */
+      z.object({ action: z.literal("move"), ...criterion, to: ItemRef, reason, ruling: Ruling.optional() }),
     ]),
   }),
   /** A backlog item into a feature: it becomes a task. */
@@ -780,6 +801,26 @@ export interface CriterionRecord {
   checked_by: string | null;
   checked_at: string | null;
   casper_gate: boolean;
+  /** Set once it was dropped or moved away (ADR 0018); it stays, as history, and counts nowhere. An older broker sends none. */
+  dropped?: { at: string; by: string; reason: string; moved_to: string | null } | null;
+  /** Where it was moved from, "LAND-232 ac #7". */
+  moved_from?: string | null;
+  /** The acts done on Casper's ruling, oldest first. */
+  rulings?: CriterionRuling[];
+}
+
+/**
+ * One act on a criterion on Casper's ruling (ADR 0018). `words` is his: the words cited, or a cited
+ * question's answer, or a done action's note ("done" without one). `where` and `when` are a quote's.
+ */
+export interface CriterionRuling {
+  act: "check" | "uncheck" | "ungate" | "drop" | "move";
+  ref: string | null;
+  words: string;
+  where: string | null;
+  when: string | null;
+  by: string;
+  at: string;
 }
 
 export interface SessionSummary {
