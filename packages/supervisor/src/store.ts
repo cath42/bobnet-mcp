@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import type { Envelope } from "@bobnet/protocol";
+import type { Episode } from "./limits.ts";
 import type { Tier } from "./policy.ts";
 
 // Everything the supervisor must not lose across a restart: workers, open
@@ -47,6 +48,33 @@ export interface WorkerRow {
   remote_by: string | null;
   /** A `v: 2` remote spawn's: the message id of the spawn that made it (ADR 0007 §2). */
   spawn_req: string | null;
+  /** A usage limit's respawn (BOB-188 §5): the first run of its chain, which names its parked unit. */
+  limit_root: string | null;
+}
+
+/**
+ * One usage-limit episode on this laptop (BOB-188 design A §2): the episode as limits.ts moves it,
+ * and what was told. `told_paused` is the attempt the paused line was last sent for, plus one;
+ * `waits_key` is set once its Waits ask is made, `waits_ref` once the board, or poe, has it.
+ */
+export interface HoldRow extends Episode {
+  id: number;
+  told_paused: number;
+  waits_key: string | null;
+  waits_ref: string | null;
+}
+
+export type ParkedState = "parked" | "resumed" | "told" | "skipped";
+
+/** What an episode interrupted: `lead:<project>/<role>` or `worker:<root id>`, the run that hit it, and what became of it. */
+export interface ParkedRow {
+  hold_id: number;
+  unit: string;
+  worker_id: string;
+  state: ParkedState;
+  resumed_as: string | null;
+  note: string | null;
+  at: string;
 }
 
 export type RequestKind = "approval" | "question";
@@ -127,6 +155,15 @@ CREATE TABLE IF NOT EXISTS remote_asks (
 CREATE TABLE IF NOT EXISTS upgrades (
   req TEXT PRIMARY KEY, requester TEXT NOT NULL, from_version TEXT, to_version TEXT NOT NULL, tag TEXT NOT NULL,
   stage TEXT NOT NULL, at TEXT NOT NULL, done_at TEXT
+);
+CREATE TABLE IF NOT EXISTS usage_holds (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, limit_type TEXT, resets_at TEXT, wake_at TEXT,
+  attempt INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL, hit_at TEXT NOT NULL, closed_at TEXT,
+  told_paused INTEGER NOT NULL DEFAULT 0, waits_key TEXT, waits_ref TEXT, first_resets_at TEXT, waits_why TEXT
+);
+CREATE TABLE IF NOT EXISTS limit_parked (
+  hold_id INTEGER NOT NULL, unit TEXT NOT NULL, worker_id TEXT NOT NULL, state TEXT NOT NULL,
+  resumed_as TEXT, note TEXT, at TEXT NOT NULL, PRIMARY KEY (hold_id, unit)
 );
 CREATE TABLE IF NOT EXISTS remote_upgrades (
   req TEXT PRIMARY KEY, laptop TEXT NOT NULL, to_name TEXT NOT NULL, to_version TEXT NOT NULL, told TEXT NOT NULL,
@@ -279,6 +316,7 @@ export class Store {
     if (!cols.has("run_as")) this.db.exec("ALTER TABLE workers ADD COLUMN run_as TEXT");
     if (!cols.has("remote_by")) this.db.exec("ALTER TABLE workers ADD COLUMN remote_by TEXT");
     if (!cols.has("spawn_req")) this.db.exec("ALTER TABLE workers ADD COLUMN spawn_req TEXT");
+    if (!cols.has("limit_root")) this.db.exec("ALTER TABLE workers ADD COLUMN limit_root TEXT");
     const requestCols = new Set((this.db.prepare("PRAGMA table_info(requests)").all() as Array<{ name: string }>).map((c) => c.name));
     if (!requestCols.has("via")) this.db.exec("ALTER TABLE requests ADD COLUMN via TEXT");
     this.db.exec("CREATE INDEX IF NOT EXISTS requests_via ON requests (via, decided_at)");
@@ -345,14 +383,15 @@ export class Store {
     run_as?: "lead" | "worker";
     remote_by?: string | null;
     spawn_req?: string | null;
+    limit_root?: string | null;
     /** Made beforehand when the board needs it before the row exists (a session join). */
     id?: string;
   }): WorkerRow {
     const id = w.id ?? newWorkerId();
     this.run(
-      `INSERT INTO workers (id, project, role, task, handoff, state, priority, resume_session, model, effort, tasks, declared_session, spawned_by, run_as, remote_by, spawn_req, created_at)
-       VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      id, w.project, w.role, w.task, w.handoff, w.priority, w.resume_session, w.model ?? null, w.effort ?? null, w.tasks ? JSON.stringify(w.tasks) : null, w.declared_session ?? null, w.spawned_by ?? null, w.run_as ?? "worker", w.remote_by ?? null, w.spawn_req ?? null, now(),
+      `INSERT INTO workers (id, project, role, task, handoff, state, priority, resume_session, model, effort, tasks, declared_session, spawned_by, run_as, remote_by, spawn_req, limit_root, created_at)
+       VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, w.project, w.role, w.task, w.handoff, w.priority, w.resume_session, w.model ?? null, w.effort ?? null, w.tasks ? JSON.stringify(w.tasks) : null, w.declared_session ?? null, w.spawned_by ?? null, w.run_as ?? "worker", w.remote_by ?? null, w.spawn_req ?? null, w.limit_root ?? null, now(),
     );
     return this.worker(id)!;
   }
@@ -721,6 +760,61 @@ export class Store {
       "SELECT * FROM remote_upgrades WHERE restarting_at IS NOT NULL AND restarting_at < ? AND overdue_told = 0 AND told NOT LIKE '%\"ready\"%' AND told NOT LIKE '%\"failed\"%' ORDER BY restarting_at",
       since,
     );
+  }
+
+  // ---------- Usage limits (BOB-188 design A §2) ----------
+
+  /** The episode not closed, if any: one per laptop. */
+  openHold(): HoldRow | null {
+    return this.one<HoldRow>("SELECT * FROM usage_holds WHERE state != 'closed' ORDER BY id DESC LIMIT 1") ?? null;
+  }
+
+  hold(id: number): HoldRow | null {
+    return this.one<HoldRow>("SELECT * FROM usage_holds WHERE id = ?", id) ?? null;
+  }
+
+  /** The newest episode, closed or not. */
+  lastHold(): HoldRow | null {
+    return this.one<HoldRow>("SELECT * FROM usage_holds ORDER BY id DESC LIMIT 1") ?? null;
+  }
+
+  addHold(e: Episode): HoldRow {
+    const r = this.db
+      .prepare(
+        `INSERT INTO usage_holds (kind, limit_type, resets_at, wake_at, attempt, state, hit_at, closed_at, first_resets_at, waits_why)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(e.kind, e.limit_type, e.resets_at, e.wake_at, e.attempt, e.state, e.hit_at, e.closed_at, e.first_resets_at, e.waits_why);
+    return this.hold(Number(r.lastInsertRowid))!;
+  }
+
+  updateHold(id: number, patch: Partial<Omit<HoldRow, "id">>): void {
+    const keys = Object.keys(patch);
+    if (keys.length === 0) return;
+    this.run(`UPDATE usage_holds SET ${keys.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`, ...keys.map((k) => (patch as Record<string, SQLInputValue>)[k] ?? null), id);
+  }
+
+  /** Parks a unit, or parks it again after a resume that met the limit too: its place in the order is kept. */
+  park(holdId: number, unit: string, workerId: string): void {
+    this.run(
+      `INSERT INTO limit_parked (hold_id, unit, worker_id, state, at) VALUES (?, ?, ?, 'parked', ?)
+       ON CONFLICT (hold_id, unit) DO UPDATE SET worker_id = excluded.worker_id, state = 'parked', resumed_as = NULL, note = NULL, at = excluded.at`,
+      holdId, unit, workerId, now(),
+    );
+  }
+
+  /** An episode's units, in the order first parked. */
+  parked(holdId: number): ParkedRow[] {
+    return this.all("SELECT * FROM limit_parked WHERE hold_id = ? ORDER BY rowid", holdId);
+  }
+
+  settleParked(holdId: number, unit: string, set: { state: Exclude<ParkedState, "parked">; resumed_as?: string | null; note?: string | null }): void {
+    this.run("UPDATE limit_parked SET state = ?, resumed_as = ?, note = ? WHERE hold_id = ? AND unit = ?", set.state, set.resumed_as ?? null, set.note ?? null, holdId, unit);
+  }
+
+  /** Whether a worker was stopped or reset since `since` (BOB-188 §5's skip rule): audit rows of either. */
+  stoppedSince(workerId: string, since: string): boolean {
+    return !!this.one("SELECT 1 AS x FROM audit WHERE worker_id = ? AND action IN ('stop', 'reset') AND ts >= ?", workerId, since);
   }
 
   audit(actor: string, action: string, workerId: string | null, detail: Record<string, unknown> = {}): void {
