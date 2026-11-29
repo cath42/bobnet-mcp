@@ -7,8 +7,7 @@ designer: Daisy
 ---
 # BobNet
 
-Draft by Toad for BOB-239 (2026-11-29); Peach, the product owner, accepts or rewrites it. Its source is
-`product/requirements/README.md`.
+Accepted by Peach, the product owner, 2026-11-29. Its source is `product/requirements/README.md`.
 
 ## Goals
 
