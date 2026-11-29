@@ -194,6 +194,30 @@ describe("Waits is never stale (ADR 0011; BOB-49)", () => {
   });
 });
 
+describe("supervisor_ask (ADR 0019; BOB-271)", () => {
+  const ask = { op: "supervisor_ask", project: "bobnet", key: "usage-limit:weekly:2026-12-05T09:00:00.000Z", text: "Weekly usage limit reached. Nothing resumes by itself." };
+
+  it("is a supervisor op, an action by default, keyed 1 to 200 characters, with ask's fields and limits", () => {
+    expect(SUPERVISOR_OPS).toContain("supervisor_ask");
+    expect(BoardOp.parse(ask)).toEqual({ ...ask, kind: "action", holds: [], holds_sessions: [] });
+    const full = { ...ask, kind: "question", context: "Laptop ubu1", holds: ["BOB-188"], holds_sessions: [{ feature: "BOB-188", kind: "build", label: "B" }] };
+    expect(BoardOp.parse(full)).toEqual(full);
+    for (const bad of [{ key: "" }, { key: " " }, { key: "k".repeat(201) }, { text: "" }, { text: "x".repeat(4001) }, { kind: "bug" }, { project: undefined }]) {
+      expect(BoardOp.safeParse({ ...ask, ...bad }).success, JSON.stringify(bad)).toBe(false);
+    }
+    expect(BoardOp.safeParse({ ...ask, key: "k".repeat(200) }).success).toBe(true);
+    // The frame a supervisor sends it in.
+    expect(ClientFrame.safeParse({ t: "board_op", rid: "r1", as: "supervisor", op: ask }).success).toBe(true);
+  });
+
+  it("is additive: ask, and an older client's ops, parse as before", () => {
+    const old = { op: "ask", project: "bobnet", text: "Accept ADR 0019?" };
+    expect(BoardOp.parse(old)).toEqual({ ...old, kind: "question", options: [], holds: [], holds_sessions: [] });
+    expect(BoardOp.parse({ op: "session_join", project: "bobnet", session: { feature: "BOB-188", kind: "build", label: "B" } })).toMatchObject({ op: "session_join" });
+    expect(SUPERVISOR_OPS).not.toContain("ask");
+  });
+});
+
 describe("update_release and reopen_release (BOB-189)", () => {
   it("edits a release's title, goal or spec_url, at least one, and reopens one by its ref", () => {
     const update = (set: Record<string, unknown>, ref = "R3") => BoardOp.safeParse({ op: "update_release", project: "helix", ref, set, reason: "README's outcome" });

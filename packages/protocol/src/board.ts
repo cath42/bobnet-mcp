@@ -570,6 +570,21 @@ export const BoardOp = z.discriminatedUnion("op", [
     index: LibraryIndex.nullable(),
     problems: z.array(LibraryProblem).max(LIBRARY_PROBLEMS_MAX).default([]),
   }),
+  /**
+   * A question or action the supervisor raises on Casper's Waits itself (ADR 0019), such as a usage limit nothing
+   * retries: for a project it serves, asked by its address, once per (project, key). A repeated key writes nothing and
+   * answers the first row's ref with `existing: true`, whatever its state. Ctx-less, as a CI run is.
+   */
+  z.object({
+    op: z.literal("supervisor_ask"),
+    ...project,
+    key: z.string().trim().min(1).max(200),
+    kind: z.enum(["question", "action"]).default("action"),
+    text: z.string().trim().min(1).max(4000),
+    context: text.nullable().optional(),
+    holds: QuestionHolds.default([]),
+    holds_sessions: QuestionHoldsSessions.default([]),
+  }),
   /** A run-slot run (§10), reported at its grant and again at its release; external_id is unique to the laptop's run. */
   z.object({
     op: z.literal("slot_run"),
@@ -588,7 +603,7 @@ export type BoardOpName = BoardOp["op"];
 export type BoardReadName = "projects" | "list" | "get" | "grants" | "waits" | "overview" | "status" | "usage" | "usage_day" | "project" | "library" | "library_page";
 export const BOARD_READS: readonly BoardOpName[] = ["projects", "list", "get", "grants", "waits", "overview", "status", "usage", "usage_day", "project", "library", "library_page"] satisfies BoardReadName[];
 /** The supervisor's own operations, which only its connection makes (§8). */
-export const SUPERVISOR_OPS: readonly BoardOpName[] = ["session_join", "run_start", "run_remote", "run_end", "push", "slot_run", "ci_run", "release_tag", "library_blob", "library_sync"];
+export const SUPERVISOR_OPS: readonly BoardOpName[] = ["session_join", "run_start", "run_remote", "run_end", "push", "slot_run", "ci_run", "release_tag", "library_blob", "library_sync", "supervisor_ask"];
 /** Ops whose frame may reach `boardFrameBytes` (ADR 0015 §2): a library's blobs, and its index. */
 export const LARGE_BOARD_OPS: readonly BoardOpName[] = ["library_blob", "library_sync"];
 
@@ -1236,6 +1251,8 @@ export interface BoardResults {
   capture: BoardWritten & { duplicate: boolean; dropped: string[] };
   close_session: BoardWritten & { tasks_moved: SessionRecord["tasks_moved"]; tokens: TokenTotals };
   ask: BoardWritten;
+  /** `existing`: the key was asked before, and `ref` is that row's. */
+  supervisor_ask: BoardWritten & { existing: boolean };
   edit_question: BoardWritten;
   record_answer: BoardWritten & BoardTold;
   answer_question: BoardWritten & BoardTold;
