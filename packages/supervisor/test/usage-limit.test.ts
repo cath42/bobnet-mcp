@@ -458,6 +458,75 @@ describe("telling poe and Casper's Waits (BOB-188 §7)", () => {
   });
 });
 
+describe("a wake's respawn still queued when the episode goes to Waits (BOB-188 review A M1)", () => {
+  const concurrency = (s: Setup, n: number) => ((s.sup as unknown as { config: { concurrency: number } }).config.concurrency = n);
+
+  /** Luigi and Toad parked by the 5-hour limit, the laptop down to one worker, and the wake: Luigi's respawn runs, Toad's queues. */
+  async function wakeWithOneQueued(s: Setup) {
+    const luigi = await startWorker(s, "luigi");
+    const toad = await startWorker(s, "toad");
+    await hit(s, luigi);
+    await hit(s, toad);
+    concurrency(s, 1);
+    clock = WAKE;
+    await s.sup.limitTick();
+    await until(() => s.sessions.length === 3);
+    const queued = store.workers({ project: "bobnet" }).find((r) => r.limit_root === toad.w.id)!;
+    expect(queued.state).toBe("queued");
+    expect(s.view().parked!.find((u) => u.unit === `worker:${toad.w.id}`)).toMatchObject({ state: "resumed", resumed_as: queued.id });
+    return { luigi: luigi.w, toad: toad.w, queued };
+  }
+
+  it("stops it when a weekly limit follows the wake, parks its unit again, and starts nothing at the lift", async () => {
+    const s = await setup();
+    const { luigi, toad, queued } = await wakeWithOneQueued(s);
+    play(s.sessions[2]!, limit("seven-day", WEEKLY_RESET));
+    await until(() => s.view().state === "waits");
+    expect(store.worker(queued.id)).toMatchObject({ state: "stopped", error: "usage limit went to Casper's Waits" });
+    await until(() => s.view().parked!.every((u) => u.state === "parked"));
+    expect(s.view().parked!.map((u) => [u.unit, u.state])).toEqual([[`worker:${luigi.id}`, "parked"], [`worker:${toad.id}`, "parked"]]);
+    const holdId = store.openHold()!.id;
+    clock = WEEKLY_RESET + 1000;
+    await s.sup.limitTick();
+    await tick(40);
+    expect(s.view().state).toBeUndefined();
+    expect(s.sessions.length).toBe(3);
+    expect(store.workers({ project: "bobnet" }).filter((r) => r.state === "running" || r.state === "queued")).toEqual([]);
+    expect(store.parked(holdId).map((u) => u.state)).toEqual(["parked", "parked"]);
+  });
+
+  it("stops it when the third 5-hour hit goes to Waits after the second wake: no third start at its reset", async () => {
+    const s = await setup();
+    const { luigi, toad, queued } = await wakeWithOneQueued(s);
+    // Luigi's respawn meets it again. The second wake respawns Luigi behind Toad's older respawn: Toad's runs, Luigi's queues.
+    const reset2 = RESET + 5 * 3_600_000;
+    play(s.sessions[2]!, limit("five-hour", reset2));
+    await until(() => s.view().state === "holding" && s.view().parked?.[0]?.state === "parked");
+    clock = reset2 + 60_000;
+    await s.sup.limitTick();
+    await until(() => s.sessions.length === 4);
+    expect(store.worker(queued.id)!.state).toBe("running");
+    const luigi2 = store.workers({ project: "bobnet" }).filter((r) => r.limit_root === luigi.id).at(-1)!;
+    expect(luigi2.state).toBe("queued");
+    // The third hit, on Toad's respawn: Waits.
+    const reset3 = reset2 + 5 * 3_600_000;
+    play(s.sessions[3]!, limit("five-hour", reset3));
+    await until(() => s.view().state === "waits");
+    expect(store.worker(luigi2.id)).toMatchObject({ state: "stopped", error: "usage limit went to Casper's Waits" });
+    await until(() => s.view().parked!.every((u) => u.state === "parked"));
+    expect(s.view().parked!.map((u) => u.unit)).toEqual([`worker:${luigi.id}`, `worker:${toad.id}`]);
+    const holdId = store.openHold()!.id;
+    clock = reset3 + 60_000;
+    await s.sup.limitTick();
+    await tick(40);
+    expect(s.view().state).toBeUndefined();
+    expect(s.sessions.length).toBe(4);
+    expect(store.workers({ project: "bobnet" }).filter((r) => r.limit_root === luigi.id).map((r) => r.state)).toEqual(["failed", "stopped"]);
+    expect(store.workers({ project: "bobnet" }).filter((r) => r.limit_root === toad.id).map((r) => r.state)).toEqual(["failed"]);
+    expect(store.parked(holdId).map((u) => u.state)).toEqual(["parked", "parked"]);
+  });
+});
+
 describe("usage_hold and a restart (BOB-188 §2, §9)", () => {
   const call = async (h: ReturnType<typeof handlers>, args: Record<string, unknown> = {}) => {
     const r = await callTool(h, "usage_hold", args);

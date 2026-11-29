@@ -3129,8 +3129,30 @@ export class Supervisor {
     if (w && isLead(w) && !hit.subagent) this.store.park(h.id, leadUnit(w.project, w.role), id);
     else if (w && !hit.subagent) this.limitHitRuns.add(id);
     if (change === "opened" || change === "again") void this.tellPaused(h.id);
-    if (change === "waits") void this.toWaits(h.id);
+    if (change === "waits") {
+      this.unqueueRespawns(h);
+      void this.toWaits(h.id);
+    }
     this.writeStatus();
+  }
+
+  /**
+   * The episode went to Waits (§7): a respawn its wake left queued behind the laptop's concurrency would
+   * start at the lift, a week later for a weekly limit. It is stopped instead, and its unit parked again.
+   */
+  private unqueueRespawns(h: HoldRow): void {
+    const units = new Map<string, ParkedRow>();
+    for (const u of this.store.parked(h.id)) units.set(this.store.worker(u.worker_id)?.limit_root ?? u.worker_id, u);
+    const reason = "usage limit went to Casper's Waits";
+    for (const q of this.store.queued()) {
+      const u = q.limit_root ? units.get(q.limit_root) : undefined;
+      if (!u) continue;
+      this.store.updateWorker(q.id, { state: "stopped", error: reason, ended_at: this.iso() });
+      this.store.audit("supervisor", "stop", q.id, { reason, hold: h.id });
+      this.store.park(h.id, u.unit, u.worker_id);
+      // Its spawner was told it resumed as this run (§5): it hears the run ended.
+      this.exitEvent(this.store.worker(q.id)!, null, []);
+    }
   }
 
   /** A model answer got through: after a wake, the limit is over (§5). */
