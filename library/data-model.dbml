@@ -1,0 +1,690 @@
+// BobNet's data model: the broker's two Durable Objects' SQLite stores, as their migrations leave them
+// (packages/broker/src/schema.ts, packages/broker/src/board/schema.ts). The BobNet library standard (ADR 0017).
+// Each supervisor's own SQLite on a laptop is not here: it is the laptop's (ADR 0004 §1).
+
+Project bobnet {
+  database_type: 'SQLite'
+  Note: '''What the broker keeps: in the Broker object, who is online and the messages between them; in the Board object, every project's board (items, releases, sessions, questions, runs, CI, grants and the history) and a cache of each project's library. SQLite in Cloudflare Durable Objects: a column typed as an enum is TEXT with a CHECK, a flag is an INTEGER 0 or 1, and times are ISO 8601 TEXT. A link between two records of one project is a foreign key on (project, pk), so the store refuses one that crosses projects; each ref here draws it as the one column.'''
+}
+
+// ---------- Shared ----------
+
+Table meta {
+  key text [pk]
+  value text [not null]
+  Note: 'One per object, in both the Broker and the Board: the schema version the migrations reached (key schema_version).'
+}
+
+// ---------- The Broker object: the network ----------
+
+Table peers {
+  key text [pk, note: 'lower(name)@lower(laptop)']
+  name text [not null]
+  laptop text [not null]
+  team text [note: 'Scopes presence events, never permission (ADR 0004 §5)']
+  purpose text
+  expertise text [not null, default: '[]', note: 'JSON array']
+  status text
+  conn_id text [note: 'The hosting socket; null when offline']
+  last_seen text [not null]
+  instance text
+  client text [note: 'JSON {package, version, protocol}; null for older clients']
+  Note: 'An agent on the network: a name on a laptop, online while a socket hosts it.'
+}
+
+Table messages {
+  id text [pk]
+  envelope text [not null, note: 'JSON Envelope (packages/protocol)']
+  created_at text [not null]
+  expires_at text [not null]
+  Note: 'A message an agent sent. It outlives its deliveries until it expires, so a reply can still cite it.'
+}
+
+Table deliveries {
+  message_id text [not null, ref: > messages.id]
+  to_key text [not null, ref: > peers.key]
+  indexes {
+    (message_id, to_key) [pk]
+  }
+  Note: 'A message waiting for one recipient, until it acks.'
+}
+
+Table audit {
+  seq integer [pk, increment]
+  ts text [not null]
+  actor text [not null]
+  action text [not null]
+  detail text [not null]
+  Note: 'Who did what on the broker; never a message body.'
+}
+
+Table laptop_reports {
+  laptop text [pk]
+  snapshot text [not null, note: 'JSON LaptopSnapshot']
+  at text [not null]
+  reporter text [note: 'The supervisor peer that sent it']
+  Note: 'The latest snapshot a laptop\'s supervisor reported: its workers, runs and requests. A copy, stale after 3 minutes (ADR 0012).'
+}
+
+Table updates {
+  seq integer [pk, increment]
+  laptop text [not null]
+  from_addr text [not null]
+  text text [not null]
+  at text [not null]
+  Note: 'A short session update for the dashboard\'s feed.'
+}
+
+Table owner_tokens {
+  conn_id text [pk]
+  token text [not null]
+  Note: 'An owner socket\'s Access JWT, forwarded with its actions; deleted when the socket closes (ADR 0003 §4).'
+}
+
+Table project_boards {
+  laptop text [not null]
+  project text [not null]
+  board text [not null, note: 'JSON ProjectBoard']
+  at text [not null]
+  indexes {
+    (laptop, project) [pk]
+  }
+  Note: 'A project\'s board as its laptop\'s supervisor last sent it from git (Backlog.md). Legacy: for projects not yet on the Board.'
+}
+
+Table laptop_supervisors {
+  laptop text [pk]
+  name text [not null]
+  projects text [note: 'JSON [key], as it last registered them; null for older supervisors']
+  Note: 'A laptop\'s supervisor, by the name it registered: the only peer whose reports the laptop takes, and whom dashboard actions go to.'
+}
+
+// ---------- The Board object: projects, items and releases ----------
+
+Enum item_kind {
+  feature
+  task [note: 'Part of a feature']
+  backlog [note: 'In triage, not yet slotted']
+}
+
+Enum item_type {
+  increment [note: 'A feature\'s, and only a feature\'s']
+  task
+  spike
+  bug
+  chore
+}
+
+Enum item_status {
+  "Draft"
+  "Ready"
+  "In Progress"
+  "In Review"
+  "Done"
+}
+
+Enum release_status {
+  planned
+  open
+  closed
+}
+
+Table projects {
+  pk integer [pk]
+  key text [not null, unique, note: 'helix, bobnet']
+  name text [not null]
+  prefix text [not null, unique, note: 'The item ids\' prefix: BOB, LAND']
+  draft_prefix text [note: 'For ids imported from Backlog.md\'s drafts (ADR 0006)']
+  lead text [note: 'A BobNet address: who gets answers']
+  po text [note: 'A BobNet address: the product owner']
+  next_item integer [not null, default: 1]
+  next_release integer [not null, default: 1]
+  next_question integer [not null, default: 1]
+  next_action integer [not null, default: 1]
+  created_at text [not null]
+  Note: 'A project whose board is on BobNet, with its id counters.'
+}
+
+Table project_repos {
+  project integer [not null, ref: > projects.pk]
+  repo text [not null]
+  indexes {
+    (project, repo) [pk]
+  }
+  Note: 'A git repo of a project, which ties its pushes and CI runs to it.'
+}
+
+Table releases {
+  pk integer [pk]
+  project integer [not null, ref: > projects.pk]
+  ref text [not null, note: 'R1']
+  title text [not null]
+  goal text
+  status release_status [not null, default: 'planned']
+  ord integer [note: 'Its place among the project\'s releases; null after the ordered ones']
+  spec_url text
+  closed_at text [note: 'Set exactly when closed']
+  closed_by text
+  indexes {
+    (project, ref) [unique]
+  }
+  Note: 'A release: features slotted into it, opened and closed at Casper\'s gate.'
+}
+
+Table items {
+  pk integer [pk]
+  project integer [not null, ref: > projects.pk]
+  kind item_kind [not null]
+  type item_type [not null]
+  status item_status [not null, default: 'Draft']
+  title text [not null]
+  description text
+  notes text
+  plan text [note: 'Backlog.md\'s Implementation Plan, imported']
+  parent integer [ref: > items.pk, note: 'A task\'s feature']
+  release integer [ref: > releases.pk, note: 'A feature\'s or a backlog item\'s; a task\'s is its feature\'s']
+  ord integer [note: 'Features in a release, backlog items in triage']
+  open_since text [note: 'A feature\'s: set and cleared by sessions only']
+  archived_at text
+  archive_reason text [note: 'Set with archived_at']
+  captured_by text
+  captured_session integer [ref: > sessions.pk]
+  casper_words text [note: 'What Casper said, verbatim']
+  capture_id text [unique, note: 'The offline capture queue\'s dedupe']
+  parent_hint integer [ref: > items.pk, note: 'A backlog item\'s hint at its feature']
+  bug_where text [note: 'A bug\'s: staging or production']
+  blocks_use integer [not null, default: 0, note: 'A bug\'s: it stops Casper using the feature']
+  found_in integer [ref: > items.pk, note: 'A bug\'s feature']
+  created_at text [not null]
+  updated_at text [not null]
+  Note: 'A feature, a task or a backlog item: one table, so an item keeps its id when its kind changes.'
+}
+
+Table item_refs {
+  project integer [not null, ref: > projects.pk]
+  ref text [not null, note: 'BOB-239']
+  item integer [not null, ref: > items.pk]
+  is_primary integer [not null, note: 'The one the item shows; the others are old ids']
+  indexes {
+    (project, ref) [pk]
+  }
+  Note: 'Every id an item has had. Never deleted, so an id is never reused.'
+}
+
+Table item_labels {
+  item integer [not null, ref: > items.pk]
+  label text [not null]
+  indexes {
+    (item, label) [pk]
+  }
+  Note: 'A label on an item.'
+}
+
+Table item_deps {
+  project integer [not null, ref: > projects.pk]
+  item integer [not null, ref: > items.pk]
+  dep integer [not null, ref: > items.pk, note: 'The item it waits for; never itself']
+  indexes {
+    (item, dep) [pk]
+  }
+  Note: 'An item that depends on another.'
+}
+
+Table criteria {
+  pk integer [pk]
+  item integer [not null, ref: > items.pk]
+  section text [not null, note: 'ac (acceptance) or dod (definition of done)']
+  ord integer [not null, note: '#1, #2 within the item\'s section']
+  text text [not null]
+  evidence text
+  state text [not null, default: 'open', note: 'open or checked']
+  checked_by text
+  checked_at text [note: 'Set exactly when checked']
+  casper_gate integer [not null, default: 0, note: 'Only Casper checks it']
+  indexes {
+    (item, section, ord) [unique]
+  }
+  Note: 'An item\'s acceptance criterion or definition-of-done line, checked with its evidence.'
+}
+
+// ---------- The Board object: sessions and questions ----------
+
+Enum session_kind {
+  design
+  build
+  review
+  retro
+}
+
+Enum question_state {
+  open
+  answered
+  done [note: 'An action Casper did']
+  withdrawn
+}
+
+Table sessions {
+  pk integer [pk]
+  project integer [not null, ref: > projects.pk]
+  feature integer [not null, ref: > items.pk]
+  kind session_kind [not null]
+  label text [not null, note: 'A, B: design A, build B']
+  started_at text [not null]
+  ended_at text
+  imported integer [not null, default: 0]
+  need text [note: 'The close: none, answer or casper; set with ended_at']
+  minors_fixed integer
+  summary text [note: 'Up to 300 characters']
+  handoff_path text
+  handoff_text text [note: 'The handoff file\'s text, up to 64 KB']
+  commit_sha text
+  closed_by text
+  indexes {
+    (feature, kind, label) [unique]
+  }
+  Note: 'One sitting of work on a feature (design, build, review, retro), opened by a spawn and closed with its moves, findings and handoff.'
+}
+
+Table session_tasks {
+  project integer [not null, ref: > projects.pk]
+  session integer [not null, ref: > sessions.pk]
+  item integer [not null, ref: > items.pk]
+  role text [not null, note: 'blocker, major or sent_back']
+  indexes {
+    (session, item, role) [pk]
+  }
+  Note: 'A session close\'s blockers, majors and tasks sent back.'
+}
+
+Table questions {
+  pk integer [pk]
+  project integer [not null, ref: > projects.pk]
+  ref text [not null, note: 'Q-26, A-17']
+  kind text [not null, note: 'question or action']
+  text text [not null]
+  context text
+  asked_by text [not null]
+  session integer [ref: > sessions.pk]
+  needed_before_item integer [ref: > items.pk]
+  needed_before_release integer [ref: > releases.pk]
+  needed_before_text text [note: 'When it is neither: "the demo". At most one of the three']
+  state question_state [not null, default: 'open']
+  answer_key text [note: 'The option chosen']
+  answer_words text [note: 'Casper\'s words verbatim, or the done note']
+  answered_by text
+  answered_at text
+  answered_via text [note: 'dashboard or conversation']
+  created_at text [not null]
+  indexes {
+    (project, ref) [unique]
+  }
+  Note: 'A question only Casper can answer, or an action only he can do. It shows on Waits until answered (ADR 0011).'
+}
+
+Table question_options {
+  question integer [not null, ref: > questions.pk]
+  ord integer [not null]
+  key text [not null]
+  text text [not null]
+  recommended integer [not null, default: 0]
+  indexes {
+    (question, key) [pk]
+    (question, ord) [unique]
+  }
+  Note: 'One answer offered to Casper.'
+}
+
+Table question_holds {
+  project integer [not null, ref: > projects.pk]
+  question integer [not null, ref: > questions.pk]
+  item integer [ref: > items.pk]
+  session integer [ref: > sessions.pk, note: 'Either an item or a session, never both']
+  indexes {
+    (question, item, session) [unique]
+  }
+  Note: 'What a question holds up: an item or a session.'
+}
+
+Table session_waits_on {
+  project integer [not null, ref: > projects.pk]
+  session integer [not null, ref: > sessions.pk]
+  question integer [not null, ref: > questions.pk]
+  indexes {
+    (session, question) [pk]
+  }
+  Note: 'A session closed with need casper, and the questions it waits on.'
+}
+
+Table wait_flags {
+  project integer [not null, ref: > projects.pk]
+  ref text [not null, note: 'The waiting item\'s or question\'s ref']
+  owner text
+  changed_at text [not null]
+  flagged_at text [not null]
+  indexes {
+    (project, ref) [pk]
+  }
+  Note: 'A Waits row a day unchanged, flagged to its owner once a day (ADR 0011). Not board data: never exported.'
+}
+
+// ---------- The Board object: runs, pushes and CI ----------
+
+Enum run_outcome {
+  done
+  failed
+  stopped
+  lost [note: 'Its supervisor lost track of it']
+}
+
+Enum ci_status {
+  queued
+  running
+  passed
+  failed
+  cancelled
+}
+
+Table runs {
+  pk integer [pk]
+  id text [not null, unique, note: 'Worker id and run number']
+  project integer [not null, ref: > projects.pk]
+  session integer [ref: > sessions.pk, note: 'Null is other work']
+  agent text [not null]
+  role text [not null]
+  laptop text [not null]
+  model text
+  effort text
+  started_at text [not null]
+  ended_at text
+  resumed integer [not null, default: 0]
+  input integer [not null, default: 0, note: 'Tokens, as all four counts: never money']
+  output integer [not null, default: 0]
+  cache_read integer [not null, default: 0]
+  cache_write integer [not null, default: 0]
+  calls integer [not null, default: 0]
+  ctx blob [note: 'Context per call: little-endian uint32s, up to 2000']
+  remote_url text
+  outcome run_outcome [note: 'Null for runs before ADR 0005: unknown']
+  outcome_reason text [note: 'Up to 300 characters']
+  Note: 'One agent run of a worker, finished: who, on what, and its tokens. A live run is its supervisor\'s until it ends (ADR 0004 §1).'
+}
+
+Table run_tasks {
+  project integer [not null, ref: > projects.pk]
+  run integer [not null, ref: > runs.pk]
+  item integer [not null, ref: > items.pk]
+  indexes {
+    (run, item) [pk]
+  }
+  Note: 'A task the run\'s spawn declared.'
+}
+
+Table run_models {
+  project integer [not null, ref: > projects.pk]
+  run integer [not null, ref: > runs.pk]
+  model text [not null]
+  input integer [not null]
+  output integer [not null]
+  cache_read integer [not null]
+  cache_write integer [not null]
+  indexes {
+    (run, model) [pk]
+  }
+  Note: 'A run\'s tokens by the model that used them; they add up to the run\'s own (ADR 0014 §2).'
+}
+
+Table pushes {
+  pk integer [pk]
+  project integer [not null, ref: > projects.pk]
+  repo text [not null]
+  branch text [not null]
+  sha text [not null]
+  worker text [not null]
+  run integer [ref: > runs.pk]
+  at text [not null]
+  indexes {
+    (repo, sha) [unique]
+  }
+  Note: 'What a supervisor pushed after a land; it ties a CI run to its worker.'
+}
+
+Table ci_runs {
+  pk integer [pk]
+  source text [not null, note: 'The CI system, or slot for a run-slot run']
+  external_id text [not null]
+  project integer [not null, ref: > projects.pk]
+  name text [not null]
+  url text
+  repo text
+  branch text
+  sha text
+  laptop text
+  status ci_status [not null]
+  started_at text
+  ended_at text
+  worker text
+  session integer [ref: > sessions.pk]
+  indexes {
+    (source, external_id) [unique]
+  }
+  Note: 'A CI run from anywhere, or a land\'s run in the run slot.'
+}
+
+Table ci_run_tasks {
+  project integer [not null, ref: > projects.pk]
+  ci_run integer [not null, ref: > ci_runs.pk]
+  item integer [not null, ref: > items.pk]
+  indexes {
+    (ci_run, item) [pk]
+  }
+  Note: 'A task a CI run is for.'
+}
+
+Table release_tags {
+  pk integer [pk]
+  project integer [not null, ref: > projects.pk]
+  repo text [not null]
+  tag text [not null]
+  sha text [not null]
+  push integer [ref: > pushes.pk, note: 'The tag\'s own push; null: never pushed, marks nothing']
+  at text [not null]
+  indexes {
+    (repo, tag) [unique]
+  }
+  Note: 'A release tag an upgrade verified (ADR 0011).'
+}
+
+Table bug_fixes {
+  pk integer [pk]
+  project integer [not null, ref: > projects.pk]
+  item integer [not null, ref: > items.pk, note: 'The bug']
+  sha text [not null]
+  subject text [not null]
+  push integer [not null, ref: > pushes.pk]
+  release text [note: 'The first release tag at or after its push']
+  at text [not null]
+  indexes {
+    (item, sha) [unique]
+  }
+  Note: 'A landed commit with the trailer Fixes: BOB-n: the bug shows "fix landed" on Waits (ADR 0011).'
+}
+
+// ---------- The Board object: rules, history and notices ----------
+
+Table grants {
+  pk integer [pk, increment, note: 'Never reused, so a revoked rule\'s history stays its own']
+  project integer [ref: > projects.pk, note: 'Null: every project']
+  agent text [not null]
+  laptop text [not null, default: '*']
+  role text [not null]
+  read integer [not null]
+  items text [not null, note: 'all, open_feature, not_open_feature or none']
+  sessions integer [not null, default: 0]
+  questions integer [not null, default: 0]
+  admin integer [not null, default: 0]
+  Note: 'Who may write what: one rule per project and agent (ADR 0001 §5).'
+}
+
+Table grant_fields {
+  grant_pk integer [not null, ref: > grants.pk]
+  field text [not null, note: 'status, order, content, criteria, triage, create or release']
+  indexes {
+    (grant_pk, field) [pk]
+  }
+  Note: 'A field group a grant may write.'
+}
+
+Enum actor_kind {
+  owner [note: 'Casper, on the dashboard']
+  agent
+  ci
+  board [note: 'The board itself, e.g. a migration']
+}
+
+Table events {
+  seq integer [pk, increment]
+  at text [not null]
+  project integer [ref: > projects.pk, note: 'Null: a rule for every project']
+  actor_kind actor_kind [not null]
+  actor text [not null, note: 'An address or the owner\'s email']
+  role text
+  worker text
+  session integer [ref: > sessions.pk]
+  op text [not null]
+  tbl text [not null, note: 'The changed record\'s table']
+  pk integer [not null, note: 'The changed record\'s pk']
+  ref text
+  reason text
+  undo_of integer [ref: > events.seq]
+  Note: 'The history: one per change, written in its transaction, never updated or deleted.'
+}
+
+Table event_changes {
+  event integer [not null, ref: > events.seq]
+  field text [not null]
+  old text
+  new text
+  Note: 'One field an event changed, from old to new.'
+}
+
+Table op_keys {
+  key text [pk]
+  actor text [not null]
+  op text [not null]
+  at text [not null]
+  reply text [not null, note: 'The cached wire reply']
+  Note: 'A write\'s operation key, so a resent write gets its first reply and writes nothing (ADR 0001 §12). Not board data.'
+}
+
+Table notices {
+  seq integer [pk, note: 'The event that caused it']
+  project text [not null, note: 'The project\'s key']
+  kind text [not null, note: 'answer, fix or stale']
+  subject text [not null, note: 'The question\'s or the item\'s ref']
+  state text [not null, note: 'answered, done, withdrawn, fix_landed, fix_released or stale']
+  to_json text [not null, note: 'The agents it goes to: the lead and the asker, minus the writer']
+  "except" text [note: 'The writer\'s address; null for the owner']
+  text text [not null, note: 'The agents\' message']
+  notice text [not null, note: 'The supervisor\'s JSON']
+  taken_at text [note: 'When the broker sent it']
+  Note: 'A notice for the broker to deliver: an answer, a landed fix or a stale wait (ADR 0009, 0011). Written in its change\'s transaction. Not board data.'
+}
+
+// ---------- The Board object: the library cache ----------
+
+Table library_blobs {
+  project integer [not null, ref: > projects.pk]
+  blob text [not null, note: 'Git\'s blob id for the text, checked on the way in']
+  text text [not null]
+  bytes integer [not null]
+  indexes {
+    (project, blob) [pk]
+  }
+  Note: 'One file of a project\'s library, by git\'s id, written once (ADR 0015 §2). A cache of main, never exported.'
+}
+
+Table libraries {
+  project integer [pk, ref: - projects.pk]
+  ref text [not null, note: 'The ref the supervisor read: origin/main or the rebase target']
+  commit_sha text [not null]
+  committed_at text [not null]
+  github text
+  index_json text [note: 'The files and their blobs; null: no library/ (ADR 0017 §4)']
+  laptop text [not null]
+  checked_at text [not null, note: 'The last sync that found this commit, by the Board\'s clock']
+  problems_json text [not null]
+  Note: 'A project\'s library at its newest commit: the index of its files and its problems.'
+}
+
+// ---------- The diagrams. Liam ERD draws all tables (ADR 0017 §7); each DiagramView is one area. ----------
+
+DiagramView network {
+  Tables {
+    peers
+    messages
+    deliveries
+    audit
+    laptop_reports
+    updates
+    laptop_supervisors
+    owner_tokens
+  }
+}
+
+DiagramView board {
+  Tables {
+    projects
+    project_repos
+    releases
+    items
+    item_refs
+    item_labels
+    item_deps
+    criteria
+  }
+}
+
+DiagramView sessions_and_questions {
+  Tables {
+    items
+    sessions
+    session_tasks
+    questions
+    question_options
+    question_holds
+    session_waits_on
+    wait_flags
+  }
+}
+
+DiagramView runs_and_ci {
+  Tables {
+    runs
+    run_tasks
+    run_models
+    pushes
+    ci_runs
+    ci_run_tasks
+    release_tags
+    bug_fixes
+  }
+}
+
+DiagramView rules_and_history {
+  Tables {
+    grants
+    grant_fields
+    events
+    event_changes
+    op_keys
+    notices
+  }
+}
+
+DiagramView library {
+  Tables {
+    projects
+    libraries
+    library_blobs
+  }
+}

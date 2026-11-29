@@ -1,4 +1,10 @@
-# 0003. Owner authority for dashboard actions: device keys, not a travelling token
+---
+status: accepted
+date: 2026-11-14
+decision-makers: [Casper, Toad]
+feature: BOB-12
+---
+# Owner authority for dashboard actions: device keys, not a travelling token
 
 - **Status:** accepted (Casper, 2026-11-14, lead/2026-11-14-board-adr-and-review-decisions.md, "Later the same day").
 - **For:** review finding 2 (`architecture/reviews/2026-11-14-system-review.md`): the owner's JWT is a
@@ -33,6 +39,25 @@ Access JWT is the application session's token (the `CF_Authorization` cookie): i
 sign-in, hours before most actions, and a reconnect sends the same cookie and so the same token. A
 few-minutes window would refuse almost every action. An Access session of a few minutes would make
 the dashboard sign in again all day.
+
+## Options
+
+The decision below, and the other options it was weighed against:
+
+- **A short `iat` window on every action:** doesn't work. Access's `iat` is the sign-in (Context).
+- **A short Access session for the dashboard:** it narrows the window and changes nothing else. It
+  stays available to Casper as a setting, and step 1's README says so. It isn't the fix.
+- **A challenge per action from the supervisor:** the broker relays both the challenge and the
+  answer, and the answer is still the bearer JWT. Rejected.
+- **A passkey (WebAuthn) assertion per action**, with the action's hash as the challenge: it adds
+  user presence, but asks for Face ID or a touch on every allow and deny, and the authenticator
+  doesn't show what it signs, so a malicious deploy gets the same signature. Kept in reserve for
+  enrolment if a stronger proof is ever wanted there.
+- **Keys entered in each supervisor's config by Casper:** no fresh sign-in needed and no enrolment
+  action, but a config edit per device per laptop, and the config is Casper's to edit by hand.
+  Rejected for §3. The supervisor command can still revoke on the laptop.
+- **Laptop-verified board gates:** each gate signed and checked by... nobody: the board lives in
+  the broker, so the broker is the only checker. Rejected (§1).
 
 ## Decision
 
@@ -142,23 +167,6 @@ Steps 2 and 3 are one board item for Peach, size M, after BOB-2's core.
 - Board gates stay broker-held (ADR 0001 §4 stands): a broker that is taken over can change the board.
   That is recoverable from the event log and the nightly export (ADR 0001 §3, §11), which is why the
   board doesn't need device signatures.
-
-## Alternatives considered
-
-- **A short `iat` window on every action:** doesn't work. Access's `iat` is the sign-in (Context).
-- **A short Access session for the dashboard:** it narrows the window and changes nothing else. It
-  stays available to Casper as a setting, and step 1's README says so. It isn't the fix.
-- **A challenge per action from the supervisor:** the broker relays both the challenge and the
-  answer, and the answer is still the bearer JWT. Rejected.
-- **A passkey (WebAuthn) assertion per action**, with the action's hash as the challenge: it adds
-  user presence, but asks for Face ID or a touch on every allow and deny, and the authenticator
-  doesn't show what it signs, so a malicious deploy gets the same signature. Kept in reserve for
-  enrolment if a stronger proof is ever wanted there.
-- **Keys entered in each supervisor's config by Casper:** no fresh sign-in needed and no enrolment
-  action, but a config edit per device per laptop, and the config is Casper's to edit by hand.
-  Rejected for §3. The supervisor command can still revoke on the laptop.
-- **Laptop-verified board gates:** each gate signed and checked by... nobody: the board lives in
-  the broker, so the broker is the only checker. Rejected (§1).
 
 ## Addendum (2026-11-21, BOB-122): a feature's release is a grant, not a name
 

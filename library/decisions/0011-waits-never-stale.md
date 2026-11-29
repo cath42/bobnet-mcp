@@ -1,4 +1,10 @@
-# 0011. Waits on you is never stale: a landed fix marks its bug, a day unchanged flags its owner, a lead asks on the board
+---
+status: accepted
+date: 2026-11-22
+decision-makers: [Toad]
+feature: BOB-49
+---
+# Waits on you is never stale: a landed fix marks its bug, a day unchanged flags its owner, a lead asks on the board
 
 - **Status:** accepted (Toad, 2026-11-22), for BOB-49 (session `BOB-49 design A`), which groups BOB-34 and
   BOB-45. Builds on ADR 0001 §7 and §10 (questions; pushes and CI), ADR 0008 (the upgrade's verified
@@ -24,6 +30,25 @@ Casper: "we don't have stale items in that list, that's important" (BOB-34). Two
   Every lead works on a project whose board is the service (BOB-9 is Done, so Helix since 2026-11-17;
   Vitals since BOB-115). So every lead has `board_ask` (`supervisor.ts:2494`) as long as its grant has
   `questions` (`board/rules.ts:39`).
+
+## Options
+
+The decision below, and the other options it was weighed against:
+
+- **Match any ref in the message:** `v2: BOB-122: plan` would mark a feature, and a bug's plan or
+  review commit would mark it fixed. A trailer is explicit and git parses it.
+- **The broker reads commits from GitHub:** this needs a token per repo, and the broker would be
+  reading other projects' repos. The supervisor already has the clone.
+- **Release containment by `git tag --contains` on the broker's demand:** the broker can't ask a
+  supervisor a question that is answered later, and the laptop that holds the clone may be off. Push
+  order on a slot-serialised branch is exact enough, and it errs towards "not in a release yet".
+- **Hide a fixed bug from Waits:** AC1 wants it marked on Waits, and Casper sees that it is on its
+  way, not gone silently.
+- **Flag every tick, or only once ever:** every tick is noise. Once ever leaves a row that is stale
+  for a week looking handled. Once a day, cleared by any change or a `keep`, sits between them.
+- **Router turns `AskUserQuestion` into a `board_ask` itself:** it doesn't know what the question
+  holds, so the question would never block, and the lead might ask again. The lead knows its
+  session.
 
 ## Decision
 
@@ -245,20 +270,3 @@ Build B landed as d07137e. Where it went past the text above, this is what stand
   `release_tag`. A refused `release_tag` is `bad_frame`, final and audited since BOB-27's own fix.
 - The convention binds every project's committers: a fix commit carries `Fixes: <REF>`. That line
   goes into the lead prompt lines and each project's commit rules.
-
-## Alternatives considered
-
-- **Match any ref in the message:** `v2: BOB-122: plan` would mark a feature, and a bug's plan or
-  review commit would mark it fixed. A trailer is explicit and git parses it.
-- **The broker reads commits from GitHub:** this needs a token per repo, and the broker would be
-  reading other projects' repos. The supervisor already has the clone.
-- **Release containment by `git tag --contains` on the broker's demand:** the broker can't ask a
-  supervisor a question that is answered later, and the laptop that holds the clone may be off. Push
-  order on a slot-serialised branch is exact enough, and it errs towards "not in a release yet".
-- **Hide a fixed bug from Waits:** AC1 wants it marked on Waits, and Casper sees that it is on its
-  way, not gone silently.
-- **Flag every tick, or only once ever:** every tick is noise. Once ever leaves a row that is stale
-  for a week looking handled. Once a day, cleared by any change or a `keep`, sits between them.
-- **Router turns `AskUserQuestion` into a `board_ask` itself:** it doesn't know what the question
-  holds, so the question would never block, and the lead might ask again. The lead knows its
-  session.

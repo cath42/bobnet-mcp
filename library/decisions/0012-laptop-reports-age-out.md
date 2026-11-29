@@ -1,4 +1,10 @@
-# 0012. Laptop reports age out: a request lives a day, a report is stale at 3 min and gone at 30 days, the outbox shows
+---
+status: accepted
+date: 2026-11-22
+decision-makers: [Toad]
+feature: BOB-48
+---
+# Laptop reports age out: a request lives a day, a report is stale at 3 min and gone at 30 days, the outbox shows
 
 - **Status:** accepted (Toad, 2026-11-22), for BOB-48 (session `BOB-48 design A`), which groups BOB-26,
   BOB-17, BOB-23 and BOB-28. Line numbers are at 6eb560c. The build brief is
@@ -25,6 +31,19 @@ behind:
 - **The broker is silent on its own errors.** A handler's unexpected exception is rethrown
   (`broker.ts:154`), so the client times out after 15 s with no code. The broker's audit table is
   kept for 90 days, but nothing can read it (system review 2026-11-14, finding 12).
+
+## Options
+
+The decision below, and the other options it was weighed against:
+
+- **The broker drops old pending rows when it stores a report.** Rejected: the broker would rewrite a
+  laptop's own account and gain nothing. The dashboard ships with the broker, so the guard there
+  reaches every viewer just as soon.
+- **A shorter request bound (for example 6 h).** Rejected: a human-tier request asked late in the day
+  should still be answerable the next morning. The restart notice already goes out at once.
+- **The broker computes `stale`.** Rejected: the dashboard needs a clock-corrected age anyway, and has
+  one.
+- **Sweep boards by their own `at`.** Rejected: an unchanged board on a live laptop would vanish (§2).
 
 ## Decision
 
@@ -140,14 +159,3 @@ Every change is additive:
 - A retired laptop leaves the dashboard 30 days after its last report, and its boards go with it.
 - A stall like BOB-27 shows on the Laptops card within 5 min plus a heartbeat.
 - The owner can read why the broker refused or failed something without `wrangler tail`.
-
-## Alternatives
-
-- **The broker drops old pending rows when it stores a report.** Rejected: the broker would rewrite a
-  laptop's own account and gain nothing. The dashboard ships with the broker, so the guard there
-  reaches every viewer just as soon.
-- **A shorter request bound (for example 6 h).** Rejected: a human-tier request asked late in the day
-  should still be answerable the next morning. The restart notice already goes out at once.
-- **The broker computes `stale`.** Rejected: the dashboard needs a clock-corrected age anyway, and has
-  one.
-- **Sweep boards by their own `at`.** Rejected: an unchanged board on a live laptop would vanish (§2).

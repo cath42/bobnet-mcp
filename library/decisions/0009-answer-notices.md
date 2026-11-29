@@ -1,4 +1,10 @@
-# 0009. An answer is a notice row; the broker delivers it, to the project's supervisor too
+---
+status: accepted
+date: 2026-11-21
+decision-makers: [Toad]
+feature: BOB-111
+---
+# An answer is a notice row; the broker delivers it, to the project's supervisor too
 
 - **Status:** accepted (Toad, 2026-11-21), for BOB-111 (session `BOB-111 design A`). Builds on ADR 0001
   §7 (questions and answers, and its 2026-11-14 amendment) and §12 (operation keys), ADR 0007 §1 and §2
@@ -28,6 +34,23 @@ poe@mbp-1 heard nothing. The code does today:
      `board_ask answer`, never resends.
   4. *The dashboard can't say "waiting".* `told` lists the addresses written to (`app.js:1424`, the
      toast at `:1490`). It doesn't say which of them were offline.
+
+## Options
+
+The decision below, and the other options it was weighed against:
+
+- **Keep `tx.messages` and lean on §12 replay:** this loses the message whenever nobody resends,
+  which is exactly an agent's `board_ask answer` or a closed tab.
+- **Consume `events` directly with a cursor:** events are the history, and they carry neither
+  recipients nor rendered text. Recipients would then be decided at read time, and the `lead` could
+  have changed by then. A small notice table is clearer, and it can be pruned.
+- **The broker messages the orchestrator itself:** the broker doesn't know who the orchestrator is,
+  because that is in `supervisor.yaml`. Registering an orchestrator per project would add data to
+  keep in sync. The supervisor already knows.
+- **Tell every supervisor that serves the project:** this wakes several orchestrators for one
+  session (ADR 0007).
+- **The supervisor spawns the held session:** it lacks the spawn's arguments and the judgement, and
+  BOB-111's notes (Toad's advice, which Peach agreed to) keep spawning with the orchestrator.
 
 ## Decision
 
@@ -183,21 +206,6 @@ The MCP tool `board_ask answer` returns the same `told` and `waiting`, so a reco
   the next board message. Either way, every board message goes the notice way from now on.
 - This amends ADR 0001 §7's "How the lead gets the answer": the message no longer comes back in
   the reply. It comes from a notice row, in the same transaction, consumed by `Broker`.
-
-## Alternatives considered
-
-- **Keep `tx.messages` and lean on §12 replay:** this loses the message whenever nobody resends,
-  which is exactly an agent's `board_ask answer` or a closed tab.
-- **Consume `events` directly with a cursor:** events are the history, and they carry neither
-  recipients nor rendered text. Recipients would then be decided at read time, and the `lead` could
-  have changed by then. A small notice table is clearer, and it can be pruned.
-- **The broker messages the orchestrator itself:** the broker doesn't know who the orchestrator is,
-  because that is in `supervisor.yaml`. Registering an orchestrator per project would add data to
-  keep in sync. The supervisor already knows.
-- **Tell every supervisor that serves the project:** this wakes several orchestrators for one
-  session (ADR 0007).
-- **The supervisor spawns the held session:** it lacks the spawn's arguments and the judgement, and
-  BOB-111's notes (Toad's advice, which Peach agreed to) keep spawning with the orchestrator.
 
 ## Not in this decision
 

@@ -1,4 +1,10 @@
-# 0016. A project's library: a fixed skeleton of sections, and zoomable diagrams drawn from main in sandboxed viewers
+---
+status: accepted
+date: 2026-11-26
+decision-makers: [Casper, Toad]
+feature: BOB-212
+---
+# A project's library: a fixed skeleton of sections, and zoomable diagrams drawn from main in sandboxed viewers
 
 - **Status:** accepted (Toad, 2026-11-26), for BOB-212 (R9), after Casper's go in Mario's session
   (`lead/bob212/frameworks-decision.md`, "Yes agreee go ahead").
@@ -53,6 +59,29 @@
   - Main stays the source, and the cache is byte-for-byte main's (0015 §2).
   - The broker has no GitHub access.
   - The dashboard has its own look, and works on a phone.
+
+## Options
+
+The decision below, and the other options it was weighed against:
+
+- **The supervisor builds the layouts and the schema JSON at sync time** (`likec4 export json`,
+  Liam's CLI) and sends them as derived blobs.
+  - For: smaller viewers, and no wasm or eval in any browser.
+  - Against:
+    - The cache would no longer be main's bytes.
+    - The supervisor would take about 100 MB of dependencies, Liam's with native swc and Prisma.
+    - A renderer fix would need an rc on every laptop.
+    - Laptops on different rcs would send dumps in formats the one vendored renderer may not read.
+  - Rejected. It is the fallback for `erd` only, if Liam's parser won't build for the browser (build
+    B, task 3).
+- **Loosen the dashboard's own CSP** (`'unsafe-eval'`, inline styles) and draw in the page. Rejected:
+  `eval` beside the owner socket.
+- **A full LikeC4 site per project** (`likec4 build`, 6.8 MB each) in a frame. It needs a Node build
+  per change, so the same objections as the supervisor build apply, plus the size. Rejected.
+- **Projects commit the built output to main.** That puts generated files on main, which drift from
+  their sources, and needs tooling in every repo. Rejected.
+- **Mermaid's C4 and ER diagrams.** No drill-down and no focus. They stay for small diagrams.
+  Structurizr and IcePanel were ruled out by Mario's recommendation: a server, and SaaS.
 
 ## Decision
 
@@ -326,27 +355,6 @@ blob id (0015 §2).
 - **The parsers are the viewers'.** A model that LikeC4 1.61 parses but a later version doesn't
   shows its errors after a bump. The page lists them by file and line.
 - **The content is each project's own item.** The skeleton shows them what is missing.
-
-## Alternatives
-
-- **The supervisor builds the layouts and the schema JSON at sync time** (`likec4 export json`,
-  Liam's CLI) and sends them as derived blobs.
-  - For: smaller viewers, and no wasm or eval in any browser.
-  - Against:
-    - The cache would no longer be main's bytes.
-    - The supervisor would take about 100 MB of dependencies, Liam's with native swc and Prisma.
-    - A renderer fix would need an rc on every laptop.
-    - Laptops on different rcs would send dumps in formats the one vendored renderer may not read.
-  - Rejected. It is the fallback for `erd` only, if Liam's parser won't build for the browser (build
-    B, task 3).
-- **Loosen the dashboard's own CSP** (`'unsafe-eval'`, inline styles) and draw in the page. Rejected:
-  `eval` beside the owner socket.
-- **A full LikeC4 site per project** (`likec4 build`, 6.8 MB each) in a frame. It needs a Node build
-  per change, so the same objections as the supervisor build apply, plus the size. Rejected.
-- **Projects commit the built output to main.** That puts generated files on main, which drift from
-  their sources, and needs tooling in every repo. Rejected.
-- **Mermaid's C4 and ER diagrams.** No drill-down and no focus. They stay for small diagrams.
-  Structurizr and IcePanel were ruled out by Mario's recommendation: a server, and SaaS.
 
 ## Build tasks
 

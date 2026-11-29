@@ -1,4 +1,10 @@
-# 0015. A project's library: read from main by its supervisor, cached by blob in the Board, drawn by the page
+---
+status: accepted
+date: 2026-11-26
+decision-makers: [Toad]
+feature: BOB-212
+---
+# A project's library: read from main by its supervisor, cached by blob in the Board, drawn by the page
 
 - **Status:** accepted (Toad, 2026-11-26), for BOB-212 (R9, session `BOB-212 design A`), ACs 1, 2, 4
   and 5. Line numbers are at `6a2b96b` (origin/v2). Daisy designs the screens and the project menu
@@ -48,6 +54,32 @@
   - It has no build step and no vendored code today.
   - Frames are 64 KB. Only `board` and `report` frames may reach 900 KB (`broker/src/broker.ts:148`,
     `protocol/src/frames.ts:18-24`).
+
+## Options
+
+The decision below, and the other options it was weighed against:
+
+- **The broker reads GitHub** (a token, the contents API, on demand or by webhook). It is the
+  freshest, and needs no laptop awake. But it needs a GitHub credential in the broker, which is
+  Casper's call, and it makes GitHub a dependency of every read. Not recommended.
+- **A GitHub Action in each repo posts the library on push to main**, with a CI token (the `ci`
+  identity exists, `broker/src/auth.ts:36-75`, `docs/ci-reporting.md`). It shows within seconds,
+  with no laptop needed. But each repo needs a new Access service token as a secret, which is
+  Casper's call, plus a workflow to keep in each repo.
+  - The broker side is the same as §2 and §4, so this can be added later without redoing anything.
+  - Recommended only if laptop-asleep staleness turns out to matter. Not now.
+- **No cache: the page asks a supervisor live.** That needs a broker-to-supervisor request path, and
+  the library would be dark whenever the laptop sleeps. Rejected.
+- **The supervisor renders HTML.** Renderer fixes would need an rc on every laptop, and the dashboard
+  would show laptop-made HTML. Rejected.
+- **The Worker renders HTML.** It would add an npm dependency to the broker and CPU on every read, for
+  nothing the page can't do. Rejected.
+- **A whole-library frame each time.** Simpler, but Helix's grows past 900 KB in time, and it resends
+  what hasn't changed. Rejected for per-blob sends.
+- **The manifest in the supervisor config, or on the board.** The config is Casper's, and the board
+  would make the broker a record. Rejected (§3).
+- **Mermaid as code only.** It is the fallback, not the plan: Vitals' data model is a diagram, and the
+  artifact draws it today.
 
 ## Decision
 
@@ -243,30 +275,6 @@ It cannot know whether main has moved since: only that same fetch could tell it.
   clone has it as a service project is poe's to check.
 - `library.json` is a second file a project's team keeps in step with its docs. A page that has gone
   shows as `missing`, which is what BOB-120's weekly sync looks at.
-
-## Alternatives
-
-- **The broker reads GitHub** (a token, the contents API, on demand or by webhook). It is the
-  freshest, and needs no laptop awake. But it needs a GitHub credential in the broker, which is
-  Casper's call, and it makes GitHub a dependency of every read. Not recommended.
-- **A GitHub Action in each repo posts the library on push to main**, with a CI token (the `ci`
-  identity exists, `broker/src/auth.ts:36-75`, `docs/ci-reporting.md`). It shows within seconds,
-  with no laptop needed. But each repo needs a new Access service token as a secret, which is
-  Casper's call, plus a workflow to keep in each repo.
-  - The broker side is the same as §2 and §4, so this can be added later without redoing anything.
-  - Recommended only if laptop-asleep staleness turns out to matter. Not now.
-- **No cache: the page asks a supervisor live.** That needs a broker-to-supervisor request path, and
-  the library would be dark whenever the laptop sleeps. Rejected.
-- **The supervisor renders HTML.** Renderer fixes would need an rc on every laptop, and the dashboard
-  would show laptop-made HTML. Rejected.
-- **The Worker renders HTML.** It would add an npm dependency to the broker and CPU on every read, for
-  nothing the page can't do. Rejected.
-- **A whole-library frame each time.** Simpler, but Helix's grows past 900 KB in time, and it resends
-  what hasn't changed. Rejected for per-blob sends.
-- **The manifest in the supervisor config, or on the board.** The config is Casper's, and the board
-  would make the broker a record. Rejected (§3).
-- **Mermaid as code only.** It is the fallback, not the plan: Vitals' data model is a diagram, and the
-  artifact draws it today.
 
 ## Build tasks (build A, Luigi): replaced by ADR 0016's
 

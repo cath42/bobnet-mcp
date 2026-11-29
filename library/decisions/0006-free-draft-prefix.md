@@ -1,4 +1,10 @@
-# 0006. BobNet's own project frees draft prefix DRAFT
+---
+status: accepted
+date: 2026-11-16
+decision-makers: [Toad]
+feature: BOB-9
+---
+# BobNet's own project frees draft prefix DRAFT
 
 - **Status:** accepted (Toad, 2026-11-16) for BOB-9, ruled in consult c_7b45b8c1. Built in 8b0a842.
 
@@ -7,6 +13,13 @@
 BOB-14's import gave project `bobnet` draft prefix `DRAFT`, but no id of bobnet's is a `DRAFT-` one.
 Draft prefixes are unique across projects (create_project/import check), so Helix's import, which
 brings its `DRAFT-n` ids, is refused. No board op edits a project.
+
+## Options
+
+The decision below, and the other options it was weighed against:
+
+- An `update_project` op: more surface for a one-off; not needed until a project's settings are edited.
+- Helix renaming its drafts on import: breaks its ids, which its repo is the source of.
 
 ## Decision
 
@@ -23,8 +36,3 @@ is `DRAFT-%`. The change is written to the history as the board's: an `events` r
 - bobnet has no draft prefix; giving it one later is an op that doesn't exist yet.
 - A one-off data fix as a migration is allowed when it is guarded to be a no-op where it doesn't apply,
   and leaves an event.
-
-## Alternatives
-
-- An `update_project` op: more surface for a one-off; not needed until a project's settings are edited.
-- Helix renaming its drafts on import: breaks its ids, which its repo is the source of.

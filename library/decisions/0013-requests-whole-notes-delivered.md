@@ -1,4 +1,10 @@
-# 0013. A request reaches the dashboard whole, a decision's note is the agent's next message, and the report says what Casper decided
+---
+status: accepted
+date: 2026-11-22
+decision-makers: [Toad]
+feature: BOB-51
+---
+# A request reaches the dashboard whole, a decision's note is the agent's next message, and the report says what Casper decided
 
 - **Status:** accepted (Toad, 2026-11-22), for BOB-51 (session `BOB-51 design A`), which groups BOB-32 and
   BOB-29. Line numbers are at `4dd8cd9` (origin/v2). The build brief is `architecture/bob51/build-brief.md`.
@@ -31,6 +37,21 @@
 - A running worker already takes a message mid-run: `WorkerRun.inject` pushes a user turn with
   priority `next` (`supervisor/src/worker.ts:253`, `InputQueue.push` `:66`). That is how inbox messages
   reach it (`supervisor.ts:1280`).
+
+## Options
+
+The decision below, and the other options it was weighed against:
+
+- **Raise `preview` past 400.** An older broker would then refuse the whole report (`max(400)`), and
+  every laptop on an old rc would drop off the dashboard. Rejected.
+- **Put the note in the tool result with a PostToolUse hook's `additionalContext`.** It would be tied
+  to the call it was about. But it isn't "the agent's next message" (AC3), and a hook can't reach an
+  orphan's resume. Rejected.
+- **Report every request decided today.** Orchestrator answers run to dozens a day, and "Answered from
+  here" needs only Casper's. Rejected.
+- **The dashboard fetches a request's detail on demand.** That needs a new owner→supervisor request
+  and reply frame, and only works while the laptop is connected. The report already goes every 3 s.
+  Rejected for now.
 
 ## Decision
 
@@ -148,16 +169,3 @@ its orchestrator the note wasn't delivered.
 - A note now reaches an agent that was allowed to go on. An agent's next turn may start with Casper's
   words rather than the tool's result. That is what he asked for.
 - `via` is the first record of where a decision came from. `decided_by` stays who decided it.
-
-## Alternatives
-
-- **Raise `preview` past 400.** An older broker would then refuse the whole report (`max(400)`), and
-  every laptop on an old rc would drop off the dashboard. Rejected.
-- **Put the note in the tool result with a PostToolUse hook's `additionalContext`.** It would be tied
-  to the call it was about. But it isn't "the agent's next message" (AC3), and a hook can't reach an
-  orphan's resume. Rejected.
-- **Report every request decided today.** Orchestrator answers run to dozens a day, and "Answered from
-  here" needs only Casper's. Rejected.
-- **The dashboard fetches a request's detail on demand.** That needs a new owner→supervisor request
-  and reply frame, and only works while the laptop is connected. The report already goes every 3 s.
-  Rejected for now.

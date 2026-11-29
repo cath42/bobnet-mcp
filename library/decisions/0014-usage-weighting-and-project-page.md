@@ -1,4 +1,10 @@
-# 0014. Usage weighted by model and the project page's read
+---
+status: accepted
+date: 2026-11-22
+decision-makers: [Toad]
+feature: BOB-121
+---
+# Usage weighted by model and the project page's read
 
 - **Status:** accepted (Toad, 2026-11-22), for BOB-121 (session `BOB-121 design A`), ACs 5, 6, 11, 12
   and 13. Line numbers are at `89c5f58` (origin/v2). The build brief is `architecture/bob121/build-brief.md`.
@@ -33,6 +39,22 @@
 - **The Sessions tab goes** (AC13). The tab read laptop board reports. Every session's runs, tokens and
   close are already on the board (`SessionRecord`, `protocol/src/board.ts:690`), but no read lists a
   project's recent sessions.
+
+## Options
+
+The decision below, and the other options it was weighed against:
+
+- **A factor per effort level.** Rejected. It would count thinking twice: once as the output tokens
+  already reported, and again as a multiplier.
+- **Weighting kinds against each other** (output ×5, cache read ×0.05), i.e. cost-weighted tokens.
+  Rejected for this toggle. It is a money proxy in all but name, and it changes every number Casper
+  knows. It can be its own toggle if he asks.
+- **One factor per model, from the output price only.** Rejected. Fable's and the older models'
+  cache-read ratios differ from their other ratios, and cache reads are most of the raw count.
+- **Weighting in the dashboard only.** Rejected. It is untestable in the broker's suite, and every
+  reader would need its own copy of the table.
+- **Bucketing a run on the day it ended.** Rejected. A long-lived lead would appear as a spike on the
+  day it stops.
 
 ## Decision
 
@@ -302,17 +324,3 @@ already uses (`store.ts:998`). A Done feature's unticked criteria are `get`'s `c
   The unknown line says how much.
 - The laptop reports' `usage` rows are no longer the Usage page's source. They stay on the wire
   unchanged.
-
-## Alternatives considered
-
-- **A factor per effort level.** Rejected. It would count thinking twice: once as the output tokens
-  already reported, and again as a multiplier.
-- **Weighting kinds against each other** (output ×5, cache read ×0.05), i.e. cost-weighted tokens.
-  Rejected for this toggle. It is a money proxy in all but name, and it changes every number Casper
-  knows. It can be its own toggle if he asks.
-- **One factor per model, from the output price only.** Rejected. Fable's and the older models'
-  cache-read ratios differ from their other ratios, and cache reads are most of the raw count.
-- **Weighting in the dashboard only.** Rejected. It is untestable in the broker's suite, and every
-  reader would need its own copy of the table.
-- **Bucketing a run on the day it ended.** Rejected. A long-lived lead would appear as a spike on the
-  day it stops.

@@ -1,4 +1,10 @@
-# 0005. Project status: the status read, run outcomes, theme tags and the lead's note
+---
+status: accepted
+date: 2026-11-15
+decision-makers: [Toad]
+feature: BOB-33
+---
+# Project status: the status read, run outcomes, theme tags and the lead's note
 
 - **Status:** accepted (Toad, 2026-11-15) for BOB-33 (tasks BOB-37 status read, BOB-38 run outcome),
   BOB-35 (theme tags) and BOB-36 (the lead's note). The rulings, one per item:
@@ -23,6 +29,24 @@ closes, pushes, CI and slot runs, runs with tokens, items with criteria. Four th
 read that puts them together over a span; how a run ended; a theme on review findings and retro
 findings; and a lead's short note. The Board object serves reads in one call each (ADR 0001 §8), and
 the dashboard reads them; nothing typed in except the note.
+
+## Options
+
+The decision below, and the other options it was weighed against:
+
+- **One read per project.** Requirement 7 asks for one read; the digest needs every project anyway,
+  and the per-project page is a slice of the same reply.
+- **Store the status, or keep counters.** Derived on read is the board's pattern (ADR 0001 §8):
+  nothing to keep in step, and a settled item leaves by itself.
+- **The last visit on the broker.** It would need a per-device record or the owner's account for a
+  view preference. Kept on the device, as requirement 1 says.
+- **Free theme labels, or per-project lists.** See §4.
+- **Inferring themes for old closes from their text.** The board never parses free text (ADR 0001 §2).
+- **The note as a feature's notes field or a session summary.** It belongs to the project and a span
+  of work, not to a feature, and its writer is the lead, not whoever holds `content`.
+- **A `board_note` tool.** One more tool's schema in every agent's context for one lead's write.
+- **Using the `sessions` grant for the note.** Session POs hold it too; requirement 6 says only a
+  lead.
 
 ## Decision
 
@@ -341,19 +365,3 @@ shows under done when it passed and under stuck when it failed. Captured for Pea
 - Agents closing a review or retro pick a theme from sixteen. A badly picked theme groups wrongly;
   `other` and `untagged` stay visible so a gap in the list shows.
 - One more grant flag and one more `board_write` operation; no new MCP tool.
-
-## Alternatives considered
-
-- **One read per project.** Requirement 7 asks for one read; the digest needs every project anyway,
-  and the per-project page is a slice of the same reply.
-- **Store the status, or keep counters.** Derived on read is the board's pattern (ADR 0001 §8):
-  nothing to keep in step, and a settled item leaves by itself.
-- **The last visit on the broker.** It would need a per-device record or the owner's account for a
-  view preference. Kept on the device, as requirement 1 says.
-- **Free theme labels, or per-project lists.** See §4.
-- **Inferring themes for old closes from their text.** The board never parses free text (ADR 0001 §2).
-- **The note as a feature's notes field or a session summary.** It belongs to the project and a span
-  of work, not to a feature, and its writer is the lead, not whoever holds `content`.
-- **A `board_note` tool.** One more tool's schema in every agent's context for one lead's write.
-- **Using the `sessions` grant for the note.** Session POs hold it too; requirement 6 says only a
-  lead.

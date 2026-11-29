@@ -1,4 +1,10 @@
-# 0007. One orchestrator across laptops
+---
+status: accepted
+date: 2026-11-17
+decision-makers: [Casper, Toad]
+feature: BOB-44
+---
+# One orchestrator across laptops
 
 - **Status:** accepted (Casper, 2026-11-17, on Q-9 option "accept", dashboard 2026-11-17T23:48Z; to poe@mbp-1: "Accepted lets go"); proposed (Toad, 2026-11-17), for BOB-44 (session `BOB-44 design A`). Revised the same
   day after two reviews: Luigi's as its builder (`architecture/reviews/2026-11-17-adr0007-luigi.md`)
@@ -46,6 +52,34 @@ What exists, from the code:
   the first failed row for good (`:1665-1673`); the broker refuses an `in_reply_to` naming a message
   its hourly sweep has deleted (`broker.ts:302-304, 739-742`); a message is acked only after
   `onRemote` ends (`:726`), so a reconnect during a slow spawn redelivers it.
+
+## Options
+
+The decision below, and the other options it was weighed against:
+
+- **A new `worker_cmd` frame** (my consult c_b8bd33df, from memory). It needs a broker change and a
+  deploy, its own delivery and auth, and duplicates what messages already give: sender stamping,
+  `in_reply_to`, queueing with `ttl_seconds`, delivery receipts, redelivery deduplication. Rejected:
+  the message ops exist and work.
+- **poe sends the requests itself** (sender `poe@mbp-1`). Its tools are the supervisor's, not the
+  channel client's, so the client would need its own tools; and the open requests, copies and
+  notices would live in poe's session and die with it. Rejected (§1).
+- **Requests answered by whoever is on the target,** today's behaviour. With one poe there is nobody.
+  Rejected by Q-6.
+- **Point the target's orchestrator at the one poe** (`orchestrator: poe@mbp-1` in ubu1's config;
+  Bill). Config only, and every notice from ubu1 would reach poe@mbp-1. But poe@mbp-1 can't answer
+  what it is told: its `answer_request` acts on mbp-1, and a worker ubu1 spawned locally isn't its own
+  to answer remotely, so those requests would time out unseen by anyone who could. Notices as text
+  give no `pending_requests` either. Rejected as the mechanism; once poe@ubu1 is retired every ubu1
+  worker comes from a `v: 2` spawn and nothing goes to ubu1's orchestrator (§4).
+- **A per-worker `seq` on events** (Luigi), applied only in order. Copies that change only forward
+  (§7) need no sequence and survive a resend; rejected as more state for the same result.
+- **An idempotency `key` on `spawn`** (Bill). One worker per role per laptop already refuses a retry
+  of a running worker, and the requester's `list` after a timeout shows the first (§3). Rejected.
+- **No copies: `pending_requests` asks every laptop live.** One round trip per laptop per call, and an
+  offline laptop's requests vanish from the view instead of showing as last known. The `request` event
+  has to reach the requester anyway to wake poe. Rejected.
+- **A broker-side lease on the line** (§10). Split out, with its reasons.
 
 ## Decision
 
@@ -504,32 +538,6 @@ After B, Casper may retire poe@ubu1.
   refused `in_reply_to` to a swept message, and the order of pending delivery. The spike (§13) showed
   what today's code does on the real broker across two laptops; what it couldn't show is either in
   the fake or in a build's acceptance (§12).
-
-## Alternatives considered
-
-- **A new `worker_cmd` frame** (my consult c_b8bd33df, from memory). It needs a broker change and a
-  deploy, its own delivery and auth, and duplicates what messages already give: sender stamping,
-  `in_reply_to`, queueing with `ttl_seconds`, delivery receipts, redelivery deduplication. Rejected:
-  the message ops exist and work.
-- **poe sends the requests itself** (sender `poe@mbp-1`). Its tools are the supervisor's, not the
-  channel client's, so the client would need its own tools; and the open requests, copies and
-  notices would live in poe's session and die with it. Rejected (§1).
-- **Requests answered by whoever is on the target,** today's behaviour. With one poe there is nobody.
-  Rejected by Q-6.
-- **Point the target's orchestrator at the one poe** (`orchestrator: poe@mbp-1` in ubu1's config;
-  Bill). Config only, and every notice from ubu1 would reach poe@mbp-1. But poe@mbp-1 can't answer
-  what it is told: its `answer_request` acts on mbp-1, and a worker ubu1 spawned locally isn't its own
-  to answer remotely, so those requests would time out unseen by anyone who could. Notices as text
-  give no `pending_requests` either. Rejected as the mechanism; once poe@ubu1 is retired every ubu1
-  worker comes from a `v: 2` spawn and nothing goes to ubu1's orchestrator (§4).
-- **A per-worker `seq` on events** (Luigi), applied only in order. Copies that change only forward
-  (§7) need no sequence and survive a resend; rejected as more state for the same result.
-- **An idempotency `key` on `spawn`** (Bill). One worker per role per laptop already refuses a retry
-  of a running worker, and the requester's `list` after a timeout shows the first (§3). Rejected.
-- **No copies: `pending_requests` asks every laptop live.** One round trip per laptop per call, and an
-  offline laptop's requests vanish from the view instead of showing as last known. The `request` event
-  has to reach the requester anyway to wake poe. Rejected.
-- **A broker-side lease on the line** (§10). Split out, with its reasons.
 
 ## 13. The spike: what it showed
 

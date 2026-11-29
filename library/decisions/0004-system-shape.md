@@ -1,4 +1,9 @@
-# 0004. System shape: the parts, who owns which state, principals and trust boundaries
+---
+status: accepted
+date: 2026-11-14
+decision-makers: [Casper, Toad]
+---
+# System shape: the parts, who owns which state, principals and trust boundaries
 
 - **Status:** accepted (Casper, 2026-11-14, lead/2026-11-14-board-adr-and-review-decisions.md, "Later the same day").
 - **For:** review findings 4 (the laptop token is the laptop's whole identity), 13 (teams scope
@@ -13,6 +18,19 @@ ADR 0001. Nothing says in one place which part owns which fact, who may do what,
 defends against. The review found the cost: a README claim that holds only with the sandbox
 (`README.md:111`), a laptop token that any unsandboxed process can read and use as any name on that
 laptop, and team boundaries whose meaning nobody wrote down.
+
+## Options
+
+The decision below, and the other options it was weighed against:
+
+- **A hostile laptop process as the threat:** it needs per-peer credentials, OS-level isolation of
+  every worker and a key store workers can't reach. That is large, and it doesn't match how the team
+  works (unsandboxed roles by choice). Rejected for now; §4 says what that leaves open.
+- **Teams as a permission boundary:** it would need `peers` and `send` filtered by team, and
+  cross-team work (Mario to Helix's Bob, poe to every lead) to be granted case by case. Rejected:
+  grants and the `remote` list already cover what needs a permission.
+- **Leave the billing rule in Helix's ADR:** BobNet's code would follow a rule another project owns.
+  Rejected (§6).
 
 ## Decision
 
@@ -129,14 +147,3 @@ only; its code, docs and decisions stay in its repo.
 - `README.md:47` (BOB-12) and `README.md:111` (BOB-15) are corrected to match §4.
 - `worker.ts:56` cites 0004 §6 instead of Helix's 0094 §3 (review chore 8).
 - Nothing here changes code by itself. The fixes it names are BOB-12, BOB-15 and chores 8 and 15.
-
-## Alternatives considered
-
-- **A hostile laptop process as the threat:** it needs per-peer credentials, OS-level isolation of
-  every worker and a key store workers can't reach. That is large, and it doesn't match how the team
-  works (unsandboxed roles by choice). Rejected for now; §4 says what that leaves open.
-- **Teams as a permission boundary:** it would need `peers` and `send` filtered by team, and
-  cross-team work (Mario to Helix's Bob, poe to every lead) to be granted case by case. Rejected:
-  grants and the `remote` list already cover what needs a permission.
-- **Leave the billing rule in Helix's ADR:** BobNet's code would follow a rule another project owns.
-  Rejected (§6).

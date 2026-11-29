@@ -1,4 +1,10 @@
-# 0010. Starting a session from the UI: declared gates, a start request, the supervisor decides
+---
+status: accepted
+date: 2026-11-22
+decision-makers: [Toad]
+feature: BOB-6
+---
+# Starting a session from the UI: declared gates, a start request, the supervisor decides
 
 - **Status:** accepted (Toad, 2026-11-22), for BOB-6 (session `BOB-6 design A`). Builds on ADR 0001 §2,
   §5 and §6 (records, rules, sessions), ADR 0003 §1 (which owner authority), ADR 0007 (one orchestrator)
@@ -25,6 +31,30 @@ rules that say when a session may start can be the project's data too. Nothing l
   from `laptop_supervisors` (`broker.ts:501`). That supervisor forwards it to its orchestrator
   (`supervisor.ts:1386`). This works when the supervisor is on another laptop, or offline, because the
   message waits in its queue.
+
+## Options
+
+The decision below, and the other options it was weighed against:
+
+- **Gates as a JSON column on `projects`:** this is shorter, but ADR 0001 §2 keeps structure out of JSON,
+  and a CHECK can't guard it.
+- **Gates enforced in `session_join` too:** every spawn would obey the declaration, but poe's fix-loops,
+  carried sessions and Casper's in-conversation asks would start failing on a declaration the PO wrote for
+  the button. That can be added later as a declared flag, if Casper wants the board to bind poe as well.
+- **Writing the declaration as `admin`:** an admin is whoever changes the rules, often not the PO. A flag of
+  its own lets the PO keep the gates without rewriting the rules (C1, C2).
+- **The dashboard assembles the brief:** then the test, the phone and any other client could disagree. The
+  store has every source.
+- **Copying the handoff text into the brief:** up to 64 KB, which can't be edited on a phone. It is one
+  `board_get` away.
+- **A device-key signature on the request (ADR 0003 §2), verified by the supervisor:** this would protect
+  against a broker that forges a request. But a forged request still only asks poe, who judges it, and an
+  answer that releases a held session is already broker-held. It can be added later as an optional `signed`
+  field on the event. That is Casper's call (the build brief lists it).
+- **A message straight to the orchestrator:** the broker doesn't know the orchestrator (ADR 0009,
+  alternatives). The supervisor does.
+- **A spawn argument naming the request:** this would be explicit, but it is a new field on every spawn path
+  (local, remote, queued). Matching on the session is exact enough, because one request is pending per feature.
 
 ## Decision
 
@@ -335,25 +365,3 @@ harmless, and §7 keeps it from happening.
 - The PO gains a board-level declaration to keep up. A stale one shows as offers that poe declines.
 - `notices` now carries two kinds. Every board-originated message still goes the notice way (ADR 0009's
   addendum).
-
-## Alternatives considered
-
-- **Gates as a JSON column on `projects`:** this is shorter, but ADR 0001 §2 keeps structure out of JSON,
-  and a CHECK can't guard it.
-- **Gates enforced in `session_join` too:** every spawn would obey the declaration, but poe's fix-loops,
-  carried sessions and Casper's in-conversation asks would start failing on a declaration the PO wrote for
-  the button. That can be added later as a declared flag, if Casper wants the board to bind poe as well.
-- **Writing the declaration as `admin`:** an admin is whoever changes the rules, often not the PO. A flag of
-  its own lets the PO keep the gates without rewriting the rules (C1, C2).
-- **The dashboard assembles the brief:** then the test, the phone and any other client could disagree. The
-  store has every source.
-- **Copying the handoff text into the brief:** up to 64 KB, which can't be edited on a phone. It is one
-  `board_get` away.
-- **A device-key signature on the request (ADR 0003 §2), verified by the supervisor:** this would protect
-  against a broker that forges a request. But a forged request still only asks poe, who judges it, and an
-  answer that releases a held session is already broker-held. It can be added later as an optional `signed`
-  field on the event. That is Casper's call (the build brief lists it).
-- **A message straight to the orchestrator:** the broker doesn't know the orchestrator (ADR 0009,
-  alternatives). The supervisor does.
-- **A spawn argument naming the request:** this would be explicit, but it is a new field on every spawn path
-  (local, remote, queued). Matching on the session is exact enough, because one request is pending per feature.

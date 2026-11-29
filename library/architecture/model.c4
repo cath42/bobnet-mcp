@@ -1,0 +1,169 @@
+// BobNet's architecture: who uses it, what it is made of, and where it runs (ADR 0004 is the map in words).
+
+model {
+  casper = person 'Casper' {
+    description 'The owner: follows every team on the dashboard, answers questions, gates releases'
+  }
+  agent = person 'Role agent' {
+    description 'A Claude Code agent in a role (lead, product owner, architect, designer, engineer): headless under a supervisor, or interactive with the channel client'
+  }
+
+  claude = external 'Claude Code' {
+    technology 'Anthropic\'s CLI, on Casper\'s subscription'
+    description 'Runs each agent; the supervisor starts it headless for a role, and the channel client is its MCP server'
+  }
+  github = external 'GitHub' {
+    technology 'git, Actions'
+    description 'Each project\'s repo: code, docs and the library on main; its CI runs'
+  }
+  access = external 'Cloudflare Access' {
+    technology 'Zero Trust'
+    description 'Who is calling: Casper\'s user JWT, a service token per laptop and per CI'
+  }
+
+  bobnet = system 'BobNet' {
+    description 'Connects Claude Code agents across Casper\'s laptops, runs their teams, and keeps each project\'s board'
+
+    dashboard = container 'Dashboard' {
+      technology 'HTML, JavaScript, style.css; served by the broker'
+      description 'Casper\'s view: the network, each project\'s board and Waits, runs and tokens, the library; on a laptop, a tablet or a phone'
+      style {
+        shape browser
+      }
+    }
+
+    broker = container 'Broker' {
+      technology 'Cloudflare Worker, two Durable Objects, TypeScript'
+      description 'The hub: authenticates every socket, routes messages, keeps the boards, serves the dashboard'
+
+      edge = component 'Worker' {
+        technology 'index.ts, auth.ts, csp.ts'
+        description 'Checks Access on every request, routes to the objects, serves the dashboard and the vendored viewers with their CSP'
+      }
+      network = component 'Broker object' {
+        technology 'Durable Object, broker.ts'
+        description 'The roster and presence, messages and deliveries, laptop reports, owner actions to supervisors'
+      }
+      board = component 'Board object' {
+        technology 'Durable Object, board/'
+        description 'Every project\'s board: items, releases, sessions, questions, runs, CI, grants, the history, notices and the library cache (ADR 0001)'
+      }
+    }
+
+    store = store 'Broker store' {
+      technology 'SQLite in each Durable Object'
+      description 'The data model: the Broker object\'s network tables and the Board object\'s board tables'
+    }
+
+    supervisor = container 'Supervisor' {
+      technology 'Node.js, launchd or systemd, one per laptop'
+      description 'Runs the role agents headless for each project on its laptop, gives them their tools, and speaks for them on BobNet'
+
+      workers = component 'Workers' {
+        technology 'worker.ts, config.ts, policy.ts'
+        description 'Starts, resumes and stops Claude Code per role, without billing variables or credentials; counts each run\'s tokens'
+      }
+      tools = component 'Agent tools' {
+        technology 'mcp.ts, worker-tools.ts, lead-tools.ts'
+        description 'The MCP tools a worker gets: messages, consults, the board, land, rebase; the lead\'s spawn and stop'
+      }
+      router = component 'Router' {
+        technology 'router.ts, remote.ts, owner.ts'
+        description 'Delivers messages to its workers; takes dashboard actions and other laptops\' spawn requests, and checks who sent them'
+      }
+      slots = component 'Run slot' {
+        technology 'slots.ts'
+        description 'One heavy run at a time on the laptop: a land\'s typecheck, tests and push, a rebase'
+      }
+      boardClient = component 'Board client' {
+        technology 'board.ts, ci-poll.ts, events.ts'
+        description 'Board operations as its workers, runs and pushes at their end, CI runs, and notices to its lead'
+      }
+      librarySync = component 'Library sync' {
+        technology 'library-sync.ts'
+        description 'Reads each project\'s library/ from main with git and sends what changed (ADR 0015, 0017)'
+      }
+      upgrade = component 'Upgrade' {
+        technology 'upgrade.ts'
+        description 'Installs a verified release tag and restarts itself on a remote request (ADR 0008)'
+      }
+    }
+
+    supervisorStore = store 'Supervisor store' {
+      technology 'SQLite, per laptop'
+      description 'Its workers and live runs, permission requests, inbox and outbox, audit, remote requests, owner keys'
+    }
+
+    client = container 'Channel client' {
+      technology 'Node.js, MCP server over stdio'
+      description 'Puts an interactive Claude Code session on BobNet: its name, messages as channel turns, the board tools, an offline capture queue'
+    }
+
+    protocol = container 'Protocol' {
+      technology 'TypeScript, zod; a package linked into the others'
+      description 'The wire: every frame, operation and read as a schema, and the library standard as code. Changes additively'
+    }
+  }
+
+  casper -> bobnet.dashboard 'follows the teams, answers, gates releases'
+  casper -> access 'signs in with'
+  agent -> claude 'runs in'
+  claude -> bobnet.supervisor 'calls the tools of' {
+    technology 'MCP, in-process'
+  }
+  claude -> bobnet.client 'calls the tools of' {
+    technology 'MCP, stdio'
+  }
+  bobnet.supervisor.workers -> claude 'starts a session per role, headless'
+
+  bobnet.dashboard -> bobnet.broker.edge 'reads, board writes, actions' {
+    technology 'WebSocket'
+  }
+  bobnet.supervisor -> bobnet.broker.edge 'one socket per laptop, for every agent on it' {
+    technology 'WebSocket, Access service token'
+  }
+  bobnet.client -> bobnet.broker.edge 'one socket per session' {
+    technology 'WebSocket, Access service token'
+  }
+  bobnet.broker.edge -> access 'checks every request with'
+  bobnet.broker.edge -> bobnet.broker.network 'routes sockets to'
+  bobnet.broker.network -> bobnet.broker.board 'board operations and reads, with the caller'
+  bobnet.broker.network -> bobnet.store 'roster, messages, deliveries, reports'
+  bobnet.broker.board -> bobnet.store 'boards, history, library cache'
+  bobnet.broker.network -> bobnet.supervisor.router 'delivers messages, owner actions, notices'
+
+  bobnet.supervisor.tools -> bobnet.supervisor.boardClient 'board tools'
+  bobnet.supervisor.tools -> bobnet.supervisor.slots 'land, rebase'
+  bobnet.supervisor.tools -> bobnet.supervisor.workers 'spawn and stop (the lead\'s)'
+  bobnet.supervisor.router -> bobnet.supervisor.workers 'delivers a message as a user turn'
+  bobnet.supervisor.workers -> bobnet.supervisorStore 'workers, runs, requests'
+  bobnet.supervisor.slots -> github 'pushes to the line' {
+    technology 'git'
+  }
+  bobnet.supervisor.librarySync -> github 'fetches main' {
+    technology 'git'
+  }
+  bobnet.supervisor.boardClient -> github 'polls CI runs'
+  bobnet.supervisor.upgrade -> github 'fetches and verifies the release tag'
+
+  bobnet.broker -> bobnet.protocol 'checks every frame with'
+  bobnet.supervisor -> bobnet.protocol 'checks every frame with'
+  bobnet.client -> bobnet.protocol 'checks every frame with'
+}
+
+deployment {
+  environment prod 'Production' {
+    node cloudflare 'Cloudflare' {
+      description 'One Worker and its two Durable Objects, behind Access'
+      instanceOf bobnet.broker
+      instanceOf bobnet.dashboard
+      instanceOf bobnet.store
+    }
+    node laptop 'Each of Casper\'s laptops' {
+      description 'macOS or Linux; the supervisor runs an installed release (~/.local/share/bobnet/<tag>)'
+      instanceOf bobnet.supervisor
+      instanceOf bobnet.supervisorStore
+      instanceOf bobnet.client
+    }
+  }
+}

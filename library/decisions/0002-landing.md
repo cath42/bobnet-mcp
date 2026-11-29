@@ -1,4 +1,10 @@
-# 0002. Landing: the line, the run slot, preconditions, outcomes, rebase and holds
+---
+status: accepted
+date: 2026-11-14
+decision-makers: [Casper, Toad]
+feature: BOB-11
+---
+# Landing: the line, the run slot, preconditions, outcomes, rebase and holds
 
 - **Status:** accepted (Casper, 2026-11-14, lead/2026-11-14-board-adr-and-review-decisions.md, "Later the same day").
 - **For:** review finding 1 (a stale tip fails late) and finding 6 (BobNet's rules live in Helix's
@@ -27,6 +33,24 @@ current tip. A land that queued behind another runs its whole check on the old b
 is refused as non-fast-forward and reported as `could not land (exit 1)`, the words of a red test,
 and that HEAD is recorded as refused. It happened to this ADR's own predecessor today: ADR 0001's
 land ran typecheck and every test, then was rejected at the push because Peach had landed meanwhile.
+
+## Options
+
+The decision below, and the other options it was weighed against:
+
+- **Refuse a behind HEAD as stale, and leave the rebase to the worker:** the worker sees its tree
+  change only when it asks. Rejected: the worker's tools already wait for the land, the rebase is the
+  one it would call next, and a round trip per race costs a worker turn each time. A conflict still
+  goes back to the worker.
+- **Classify stale by the push's output** (`[rejected]`, `non-fast-forward`): parsing a tool's text,
+  which differs by git version, hook and remote. Rejected for §5's fetch.
+- **Make every land a direct land by default:** Helix's integrated lands would be refused as stale
+  for no reason. The stale check is per project.
+- **A lock on the remote** (a ref or a lease that every lander takes): would close the race with
+  pushes from outside the slot, at the cost of a second mechanism that every interactive agent and
+  Casper must honour. Not worth it at one laptop per project.
+- **Keep citing Helix's ADRs:** the rules would change when Helix's change, by people who aren't
+  deciding for BobNet, and BobNet already diverges from them (rebase, holds). Rejected.
 
 ## Decision
 
@@ -176,19 +200,3 @@ Helix strings into config.
 - BOB-11's tests are this ADR's: a behind HEAD rebased in the slot and landed; a conflicting one
   stale with the command never run and the HEAD landable again; a line that moves during the run
   reported as stale; the existing held and flaky tests unchanged.
-
-## Alternatives considered
-
-- **Refuse a behind HEAD as stale, and leave the rebase to the worker:** the worker sees its tree
-  change only when it asks. Rejected: the worker's tools already wait for the land, the rebase is the
-  one it would call next, and a round trip per race costs a worker turn each time. A conflict still
-  goes back to the worker.
-- **Classify stale by the push's output** (`[rejected]`, `non-fast-forward`): parsing a tool's text,
-  which differs by git version, hook and remote. Rejected for §5's fetch.
-- **Make every land a direct land by default:** Helix's integrated lands would be refused as stale
-  for no reason. The stale check is per project.
-- **A lock on the remote** (a ref or a lease that every lander takes): would close the race with
-  pushes from outside the slot, at the cost of a second mechanism that every interactive agent and
-  Casper must honour. Not worth it at one laptop per project.
-- **Keep citing Helix's ADRs:** the rules would change when Helix's change, by people who aren't
-  deciding for BobNet, and BobNet already diverges from them (rebase, holds). Rejected.

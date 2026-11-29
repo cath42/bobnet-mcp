@@ -1,4 +1,10 @@
-# ADR 0008: A supervisor upgrades and restarts itself on a remote request
+---
+status: accepted
+date: 2026-11-20
+decision-makers: [Toad]
+feature: BOB-83
+---
+# A supervisor upgrades and restarts itself on a remote request
 
 Status: accepted (Toad, 2026-11-20); rulings for the BOB-83 build added 2026-11-21. Item: BOB-83 (Casper via poe, 22:14 CST, "3"). Builds on ADR 0007 §2 (the
 `v: 2` wire) and §7 (who owns what). Line numbers are at dd9279e.
@@ -27,6 +33,25 @@ What the code does today:
   or role".
 - **A release, as cut today:** a tag `v2.0.0-rc.N` on `origin/v2`, `git archive` into
   `~/.local/share/bobnet/<tag>`, then `pnpm install --frozen-lockfile` (`lead/CLAUDE.md`, Releases).
+
+## Options
+
+The decision below, and the other options it was weighed against:
+
+- **An archive or a path in the request.** It puts code on the wire, and the target would have to trust
+  whatever comes. The tag on `origin/<line>` is the trust root a hand install already uses.
+- **The op rewrites the unit or plist and reloads it** (`systemctl --user daemon-reload`, `launchctl
+  bootout`/`bootstrap`).
+  - `bootout` kills the caller, so the supervisor would need a detached helper to finish.
+  - It needs two code paths, one per service manager.
+  - The symlink needs neither: an exit and the existing restart rule do it.
+- **A watchdog launcher for automatic rollback**, a small script outside releases that switches `current`
+  back after N failed starts.
+  - It is more machinery outside every release, and it would need its own upgrade path.
+  - The preflight, together with the missing-`ready` notice, covers the likely failures.
+  - Revisit if a crash-at-start ever reaches a laptop.
+- **Wait for idle by holding new spawns.** It would block poe's work for as long as a worker runs. `when_idle`
+  waits without holding anything, and `now` exists for when poe decides.
 
 ## Decision
 
@@ -168,6 +193,20 @@ What the code does today:
 - poe does the restarts. The config is Casper's (CLAUDE.md, Ground rules).
 - After that, a release reaches a laptop as `upgrade_supervisor`. Mario cuts and tags; poe asks.
 
+## Consequences
+
+- A release is one request per laptop. ubu1 needs no poe of its own and no ssh.
+- **The workers' guard covers the release tree.** The supervisor writes under `<root>`, and workers must not.
+  `policy.ts`'s guard on the supervisor's folder must cover `<root>` too, if it doesn't today. That is a
+  criterion for the build.
+- **A wrong grant is a large one.** An address with `upgrade: true` can restart the supervisor with any
+  tagged release on the line, at any time it is idle, or at once with `"now"`. It is Casper's to give, by
+  address, and the audit records each request (`remote:upgrade`) and each stage.
+- **Neither the protocol nor the broker changes beyond additive fields.**
+  - The op is new, and an older target refuses it.
+  - The event is new, and an older requester drops it.
+  - The broker carries bodies as before.
+
 ## Rulings, BOB-83 build
 
 Toad, 2026-11-21. These are my answers to Luigi's consults during the build (c_97c7a90a, c_9e8b6d19), as
@@ -298,34 +337,3 @@ adds to "As built, build C" 4. None of it is on the wire.
      requester.
    - The row moves to `waiting` before `installed` is sent. So a restart after the build says "restarted before
      the switch", not "restarted while installing".
-
-## Consequences
-
-- A release is one request per laptop. ubu1 needs no poe of its own and no ssh.
-- **The workers' guard covers the release tree.** The supervisor writes under `<root>`, and workers must not.
-  `policy.ts`'s guard on the supervisor's folder must cover `<root>` too, if it doesn't today. That is a
-  criterion for the build.
-- **A wrong grant is a large one.** An address with `upgrade: true` can restart the supervisor with any
-  tagged release on the line, at any time it is idle, or at once with `"now"`. It is Casper's to give, by
-  address, and the audit records each request (`remote:upgrade`) and each stage.
-- **Neither the protocol nor the broker changes beyond additive fields.**
-  - The op is new, and an older target refuses it.
-  - The event is new, and an older requester drops it.
-  - The broker carries bodies as before.
-
-## Alternatives considered
-
-- **An archive or a path in the request.** It puts code on the wire, and the target would have to trust
-  whatever comes. The tag on `origin/<line>` is the trust root a hand install already uses.
-- **The op rewrites the unit or plist and reloads it** (`systemctl --user daemon-reload`, `launchctl
-  bootout`/`bootstrap`).
-  - `bootout` kills the caller, so the supervisor would need a detached helper to finish.
-  - It needs two code paths, one per service manager.
-  - The symlink needs neither: an exit and the existing restart rule do it.
-- **A watchdog launcher for automatic rollback**, a small script outside releases that switches `current`
-  back after N failed starts.
-  - It is more machinery outside every release, and it would need its own upgrade path.
-  - The preflight, together with the missing-`ready` notice, covers the likely failures.
-  - Revisit if a crash-at-start ever reaches a laptop.
-- **Wait for idle by holding new spawns.** It would block poe's work for as long as a worker runs. `when_idle`
-  waits without holding anything, and `now` exists for when poe decides.

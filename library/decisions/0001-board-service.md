@@ -1,4 +1,10 @@
-# 0001. The board service: records, operations, who writes, events, runs and CI
+---
+status: accepted
+date: 2026-11-14
+decision-makers: [Casper, Toad]
+feature: BOB-2
+---
+# The board service: records, operations, who writes, events, runs and CI
 
 - **Status:** accepted (Casper, 2026-11-14: `lead/2026-11-14-board-adr-and-review-decisions.md`, "1. Yes,
   2. Yes"). Proposed by Toad the same day; amended on acceptance with the four points from the system
@@ -43,6 +49,38 @@ SQLite migrations in `schema.ts`. Laptops authenticate with Access service token
 id, the owner with an Access user JWT (`auth.ts`). A supervisor registers every role it runs as a peer
 and speaks for its workers over its one connection (`worker-tools.ts`: "a worker can't speak as
 anyone else"); interactive agents register through the channel client (`packages/client/src/server.ts`).
+
+## Options
+
+The decision below, and the other options it was weighed against:
+
+- **Tables in the `Broker` object** (my advice T1): simpler, with no RPC, and frame handling would keep
+  running to completion. Rejected because point-in-time recovery would tie the board's mistakes to
+  the message store's (§1). The cost is the await rule in §1.
+- **Run ends sent straight to the socket, lost when the broker is down:** rejected. A run's tokens
+  would vanish from the board's record. They go through the outbox (§9).
+- **One Durable Object per project:** isolation. Rejected because Overview and Waits read across
+  every project, and cross-object reads for one screen cost more than the isolation is worth at five
+  projects.
+- **D1:** a separate service and binding, for a load one object handles. Rejected.
+- **An event-sourced store, with state rebuilt from the log:** rejected (§3).
+- **A table per kind:** rejected because ids would have to move between tables when a backlog item
+  becomes a task or a feature (§2).
+- **A second MCP server for the board:** rejected. Agents already have the BobNet server, with
+  identity stamped (README T1).
+- **CI only via `gh` on the laptop:** it covers GitHub only, and only repos checked out on a laptop.
+  Kept as an adapter beside the HTTP route (§10).
+- **Tying CI runs to agents through checkpoints or briefs:** that is parsing. Rejected for the push
+  record (§10).
+- **Writing Casper's answers into Helix's `lead/questions.md`:** BobNet would become a writer of a
+  project's files. Rejected (§7).
+- **Renumbering every dotted id on import, the old one kept as an alias** (the import as first
+  built): every id stays findable, but the names people use change. Casper chose dotted
+  (2026-11-15).
+- **New tasks dotted under their feature (`LAND-49.20`):** it needs a counter per feature and a rule
+  for what a move does to the id. Either the id is renamed on every move, or the label lies after
+  one. Both tie the id to the parent again, and that tie is what Helix's "Was LAND-n.m"
+  re-creations came from. Rejected; new items are flat (§2).
 
 ## Decision
 
@@ -663,6 +701,23 @@ can fail up to that long after the 60 s. Rollout: the broker carrying migration 
 client that resends. An old broker strips the key, so a resend there would write twice
 (`reviews/2026-11-14-bob5-followups-review.md`).
 
+## Consequences
+
+- The board is one more Durable Object in the same deploy, with its own SQLite and its own recovery.
+  Deploying a change to it drops every agent's connection, as any broker deploy does (C7).
+- Agents need the broker for board work, as they do for messages (C4). Capture alone queues.
+- Authorisation is data. A project's rules change without a deploy, and every change is in the
+  history.
+- The supervisor stops computing sessions, baselines and boards for projects on the service. It
+  reports runs, pushes, slot runs and session joins instead. `board.ts` keeps only the Backlog.md
+  reader for the import and for projects not yet moved.
+- The protocol grows additively: a new frame, a new server frame, new error codes, new optional
+  fields on `WorkerSnapshot`, `LaptopSnapshot` and `Action`, and a new `Identity` kind on the HTTP
+  routes. Old clients ignore what they don't know; an old supervisor keeps sending `board` frames,
+  which still work.
+- Release 2's question of how a project declares its gates and session kinds (start-session.md) gets
+  a home: project rules beside `grants`. It is a separate ADR, then.
+
 ## What Luigi builds first
 
 1. **BOB-2's core, no UI, in this order:**
@@ -731,53 +786,6 @@ supervisor on a release that has it. BobNet's own board has one dotted id, `BOB-
 posts before this change is live, `BOB-1.1` becomes a flat ref for good, with `BOB-1.1` as its alias.
 Whether to hold BOB-14 for that or accept it is Mario's call. Helix (BOB-9) needs this change live
 before its post.
-
-## Consequences
-
-- The board is one more Durable Object in the same deploy, with its own SQLite and its own recovery.
-  Deploying a change to it drops every agent's connection, as any broker deploy does (C7).
-- Agents need the broker for board work, as they do for messages (C4). Capture alone queues.
-- Authorisation is data. A project's rules change without a deploy, and every change is in the
-  history.
-- The supervisor stops computing sessions, baselines and boards for projects on the service. It
-  reports runs, pushes, slot runs and session joins instead. `board.ts` keeps only the Backlog.md
-  reader for the import and for projects not yet moved.
-- The protocol grows additively: a new frame, a new server frame, new error codes, new optional
-  fields on `WorkerSnapshot`, `LaptopSnapshot` and `Action`, and a new `Identity` kind on the HTTP
-  routes. Old clients ignore what they don't know; an old supervisor keeps sending `board` frames,
-  which still work.
-- Release 2's question of how a project declares its gates and session kinds (start-session.md) gets
-  a home: project rules beside `grants`. It is a separate ADR, then.
-
-## Alternatives considered
-
-- **Tables in the `Broker` object** (my advice T1): simpler, with no RPC, and frame handling would keep
-  running to completion. Rejected because point-in-time recovery would tie the board's mistakes to
-  the message store's (§1). The cost is the await rule in §1.
-- **Run ends sent straight to the socket, lost when the broker is down:** rejected. A run's tokens
-  would vanish from the board's record. They go through the outbox (§9).
-- **One Durable Object per project:** isolation. Rejected because Overview and Waits read across
-  every project, and cross-object reads for one screen cost more than the isolation is worth at five
-  projects.
-- **D1:** a separate service and binding, for a load one object handles. Rejected.
-- **An event-sourced store, with state rebuilt from the log:** rejected (§3).
-- **A table per kind:** rejected because ids would have to move between tables when a backlog item
-  becomes a task or a feature (§2).
-- **A second MCP server for the board:** rejected. Agents already have the BobNet server, with
-  identity stamped (README T1).
-- **CI only via `gh` on the laptop:** it covers GitHub only, and only repos checked out on a laptop.
-  Kept as an adapter beside the HTTP route (§10).
-- **Tying CI runs to agents through checkpoints or briefs:** that is parsing. Rejected for the push
-  record (§10).
-- **Writing Casper's answers into Helix's `lead/questions.md`:** BobNet would become a writer of a
-  project's files. Rejected (§7).
-- **Renumbering every dotted id on import, the old one kept as an alias** (the import as first
-  built): every id stays findable, but the names people use change. Casper chose dotted
-  (2026-11-15).
-- **New tasks dotted under their feature (`LAND-49.20`):** it needs a counter per feature and a rule
-  for what a move does to the id. Either the id is renamed on every move, or the label lies after
-  one. Both tie the id to the parent again, and that tie is what Helix's "Was LAND-n.m"
-  re-creations came from. Rejected; new items are flat (§2).
 
 ## Where I differ from the criteria, or sharpen them (for Peach)
 

@@ -1,4 +1,10 @@
-# 0017. The library standard: one source format and one place per section, the same in every repo
+---
+status: accepted
+date: 2026-11-26
+decision-makers: [Casper, Toad]
+feature: BOB-212
+---
+# The library standard: one source format and one place per section, the same in every repo
 
 - **Status:** accepted (Toad, 2026-11-26), for BOB-212 (R9), after Casper's Q-21 answer
   (`lead/bob212/frameworks-decision.md`, last section, at `52d8509`): "make it consistent for all and prototype using a
@@ -36,6 +42,35 @@
     descriptions on tables and columns, which the entity card shows. Named diagrams, each with its own toggle.
   - Everything: written by agents from a template, readable as plain text on GitHub, and parsed in the browser
     under the viewers' CSP (0016 §6).
+
+## Options
+
+The decision below, and the other options it was weighed against:
+
+- **Keep the manifest, with defaults** (fixed paths unless `library.json` says otherwise). Rejected: that is the
+  per-repo mapping again, which Casper said no to.
+- **Postgres SQL, tbls, Prisma or our own YAML for the data model.** Rejected in §3.
+- **LikeC4 for the data model too**, one tool for both. Rejected: LikeC4 has no attributes, types, keys or
+  cardinality, and no ER notation.
+- **Mermaid `erDiagram`.** Rejected as the format: it has no named views and no focus, and no notes on a table. It
+  stays for small diagrams inside Markdown.
+- **`docs/` instead of `library/`.** Rejected: `docs/` is often a site generator's folder, and `library/` says what
+  it is.
+- **BobNet's own ERD viewer** (Q-22's: React Flow, dagre and `@dbml/parse`, about 230 lines, each table opened on its
+  own, and the entity card). Rejected by Casper (Q-23): a framework with its limits, not a custom build. It is in git
+  at `6f27396` if a later release wants it back.
+- **Per-entity expand by patching Liam's node component** (Q-22). Rejected: Liam ships a minified, prebuilt app
+  whose show mode is global. A patch would be on hashed code, re-checked on every Liam release. And Q-23 is Liam
+  unpatched.
+- **Our own DBML to Liam JSON converter** (`spikes/bob212/dbml-to-liam.mjs`, v3). Rejected: custom code where
+  DBML's own exporter and Liam's own parser do the job.
+- **The supervisor converts the DBML** (to DDL, or on to Liam's JSON) and sends it as a derived blob. That would take
+  `'unsafe-eval'` out of every browser. Rejected, as in 0016's alternatives: Liam's dependencies on every laptop, an
+  rc for every parser fix, and the parser and the app on two release trains.
+- **Off-the-shelf viewers other than Liam** (drawDB, ChartDB, Azimutt, dbml-view, erd-editor). Rejected in
+  `spikes/bob212/viewer-check.md`: none embeds as it is.
+- **Card numbers per project prefix** (`ADR-0003`, `UC-0003` in the file name). Rejected: the folder already says
+  the kind. How a number is shown is Daisy's.
 
 ## Decision
 
@@ -303,33 +338,6 @@ in. On a phone, the page's Full screen and a pinch are the way in (Daisy's).
   matter reader in `protocol`.
 - **Moving files.** A project's existing docs move into `library/` when it converts. Its CLAUDE.md and links follow
   the move.
-
-## Alternatives
-
-- **Keep the manifest, with defaults** (fixed paths unless `library.json` says otherwise). Rejected: that is the
-  per-repo mapping again, which Casper said no to.
-- **Postgres SQL, tbls, Prisma or our own YAML for the data model.** Rejected in §3.
-- **LikeC4 for the data model too**, one tool for both. Rejected: LikeC4 has no attributes, types, keys or
-  cardinality, and no ER notation.
-- **Mermaid `erDiagram`.** Rejected as the format: it has no named views and no focus, and no notes on a table. It
-  stays for small diagrams inside Markdown.
-- **`docs/` instead of `library/`.** Rejected: `docs/` is often a site generator's folder, and `library/` says what
-  it is.
-- **BobNet's own ERD viewer** (Q-22's: React Flow, dagre and `@dbml/parse`, about 230 lines, each table opened on its
-  own, and the entity card). Rejected by Casper (Q-23): a framework with its limits, not a custom build. It is in git
-  at `6f27396` if a later release wants it back.
-- **Per-entity expand by patching Liam's node component** (Q-22). Rejected: Liam ships a minified, prebuilt app
-  whose show mode is global. A patch would be on hashed code, re-checked on every Liam release. And Q-23 is Liam
-  unpatched.
-- **Our own DBML to Liam JSON converter** (`spikes/bob212/dbml-to-liam.mjs`, v3). Rejected: custom code where
-  DBML's own exporter and Liam's own parser do the job.
-- **The supervisor converts the DBML** (to DDL, or on to Liam's JSON) and sends it as a derived blob. That would take
-  `'unsafe-eval'` out of every browser. Rejected, as in 0016's alternatives: Liam's dependencies on every laptop, an
-  rc for every parser fix, and the parser and the app on two release trains.
-- **Off-the-shelf viewers other than Liam** (drawDB, ChartDB, Azimutt, dbml-view, erd-editor). Rejected in
-  `spikes/bob212/viewer-check.md`: none embeds as it is.
-- **Card numbers per project prefix** (`ADR-0003`, `UC-0003` in the file name). Rejected: the folder already says
-  the kind. How a number is shown is Daisy's.
 
 ## Build tasks
 
