@@ -75,7 +75,11 @@ Every column of `items`, plus what hangs off it:
 - `parent`, `parent_hint`, `found_in`: item refs; `release`: a release ref; `captured_session`: a
   session.
 - `labels` (sorted), `deps` (item refs, sorted) and `criteria` (by section, then `n`, each with its
-  state and who checked it).
+  state and who checked it). A criterion dropped or moved away (ADR 0018) has `dropped` (`at`, `by`,
+  `reason`, `moved_to`), one moved in has `moved_from`; both pointers are `{item, section, n}`. Its
+  `rulings` are the acts on it on Casper's ruling (`act`, `question` or `words` with `where` and `when`,
+  `by`, `at`, and `event`, the act's `seq`). A document from before them has none of the three: each
+  criterion is live, with no rulings.
 - `blocks_use` is a boolean.
 
 The schema's rules hold: a feature is the only `increment`, a task has a parent and no release, a

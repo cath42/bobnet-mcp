@@ -355,18 +355,18 @@ const SUMMARY = `
     (SELECT ref FROM item_refs WHERE item = i.parent_hint AND is_primary = 1) AS parent_hint_ref,
     (SELECT ref FROM releases WHERE pk = coalesce(i.release, (SELECT f.release FROM items f WHERE f.pk = i.parent))) AS release_ref,
     (SELECT group_concat(label, char(31)) FROM (SELECT label FROM item_labels WHERE item = i.pk ORDER BY label)) AS labels,
-    (SELECT count(*) FROM criteria c WHERE c.item = i.pk AND c.section = 'ac')
+    (SELECT count(*) FROM criteria c WHERE c.item = i.pk AND c.section = 'ac' AND c.dropped_at IS NULL)
       + CASE WHEN i.kind = 'feature'
-        THEN (SELECT count(*) FROM criteria c JOIN items t ON t.pk = c.item WHERE t.parent = i.pk AND t.archived_at IS NULL AND c.section = 'ac')
+        THEN (SELECT count(*) FROM criteria c JOIN items t ON t.pk = c.item WHERE t.parent = i.pk AND t.archived_at IS NULL AND c.section = 'ac' AND c.dropped_at IS NULL)
         ELSE 0 END AS ac_total,
-    (SELECT count(*) FROM criteria c WHERE c.item = i.pk AND c.section = 'ac' AND c.state = 'checked')
+    (SELECT count(*) FROM criteria c WHERE c.item = i.pk AND c.section = 'ac' AND c.dropped_at IS NULL AND c.state = 'checked')
       + CASE WHEN i.kind = 'feature'
-        THEN (SELECT count(*) FROM criteria c JOIN items t ON t.pk = c.item WHERE t.parent = i.pk AND t.archived_at IS NULL AND c.section = 'ac' AND c.state = 'checked')
+        THEN (SELECT count(*) FROM criteria c JOIN items t ON t.pk = c.item WHERE t.parent = i.pk AND t.archived_at IS NULL AND c.section = 'ac' AND c.dropped_at IS NULL AND c.state = 'checked')
         ELSE 0 END AS ac_checked,
     CASE WHEN i.kind = 'feature' THEN (SELECT count(*) FROM items t WHERE t.parent = i.pk AND t.archived_at IS NULL) END AS tasks_total,
     CASE WHEN i.kind = 'feature' THEN (SELECT count(*) FROM items t WHERE t.parent = i.pk AND t.archived_at IS NULL AND t.status = 'Done') END AS tasks_done,
-    CASE WHEN i.kind = 'feature' THEN (SELECT count(*) FROM criteria c WHERE c.item = i.pk) END AS own_total,
-    CASE WHEN i.kind = 'feature' THEN (SELECT count(*) FROM criteria c WHERE c.item = i.pk AND c.state = 'checked') END AS own_checked,
+    CASE WHEN i.kind = 'feature' THEN (SELECT count(*) FROM criteria c WHERE c.item = i.pk AND c.dropped_at IS NULL) END AS own_total,
+    CASE WHEN i.kind = 'feature' THEN (SELECT count(*) FROM criteria c WHERE c.item = i.pk AND c.dropped_at IS NULL AND c.state = 'checked') END AS own_checked,
     CASE WHEN i.kind = 'feature' AND i.status = 'Done' THEN ${DONE_AT} END AS done_at
   FROM items i`;
 
@@ -523,12 +523,23 @@ export class BoardStore {
   private itemRecord(row: ItemRow): ItemRecord {
     const s = summary(this.sql.exec<SummaryRow>(`${SUMMARY} WHERE i.pk = ?`, row.pk).one());
     const criteria = this.sql
-      .exec<{ section: "ac" | "dod"; ord: number; text: string; evidence: string | null; state: "open" | "checked"; checked_by: string | null; checked_at: string | null; casper_gate: number }>(
-        "SELECT * FROM criteria WHERE item = ? ORDER BY section, ord",
-        row.pk,
-      )
+      .exec<CriterionRow>("SELECT * FROM criteria WHERE item = ? ORDER BY section, ord", row.pk)
       .toArray()
-      .map((c): CriterionRecord => ({ section: c.section, n: c.ord, text: c.text, evidence: c.evidence, state: c.state, checked_by: c.checked_by, checked_at: c.checked_at, casper_gate: c.casper_gate === 1 }));
+      .map(
+        (c): CriterionRecord => ({
+          section: c.section,
+          n: c.ord,
+          text: c.text,
+          evidence: c.evidence,
+          state: c.state,
+          checked_by: c.checked_by,
+          checked_at: c.checked_at,
+          casper_gate: c.casper_gate === 1,
+          dropped: c.dropped_at === null ? null : { at: c.dropped_at, by: c.dropped_by ?? "", reason: c.drop_reason ?? "", moved_to: c.moved_to === null ? null : this.criterionName(c.moved_to) },
+          moved_from: c.moved_from === null ? null : this.criterionName(c.moved_from),
+          rulings: this.rulingsOf(c.pk),
+        }),
+      );
     const refs = (sql: string) => this.sql.exec<{ ref: string }>(sql, row.pk).toArray().map((r) => r.ref);
     const sessions = row.kind === "feature" ? this.sessionsOf(row.pk, s.ref) : [];
     return {
@@ -667,7 +678,7 @@ export class BoardStore {
     const gated = this.sql
       .exec<ItemRow>(
         `SELECT * FROM items i WHERE i.project = ? AND i.status = 'In Review' AND i.archived_at IS NULL
-           AND EXISTS (SELECT 1 FROM criteria c WHERE c.item = i.pk AND c.casper_gate = 1 AND c.state = 'open')
+           AND EXISTS (SELECT 1 FROM criteria c WHERE c.item = i.pk AND c.casper_gate = 1 AND c.state = 'open' AND c.dropped_at IS NULL)
          ORDER BY i.pk`,
         p.pk,
       )
@@ -1893,8 +1904,10 @@ export class BoardStore {
     } else {
       // A bug's one criterion, when it becomes one with none; an ac list it has is kept as it is.
       if (row.type !== "bug" && this.acOf(row.pk).total === 0) {
-        this.sql.exec("INSERT INTO criteria (item, section, ord, text, casper_gate) VALUES (?, 'ac', 1, ?, 0)", row.pk, NO_LONGER);
-        changes.push(["ac #1", null, NO_LONGER]);
+        // Past any dropped one: its number stays taken (ADR 0018).
+        const ord = this.sql.exec<{ n: number }>("SELECT coalesce(max(ord), 0) + 1 AS n FROM criteria WHERE item = ? AND section = 'ac'", row.pk).one().n;
+        this.sql.exec("INSERT INTO criteria (item, section, ord, text, casper_gate) VALUES (?, 'ac', ?, ?, 0)", row.pk, ord, NO_LONGER);
+        changes.push([`ac #${ord}`, null, NO_LONGER]);
       }
       if (set.bug_where !== undefined) field("bug_where", set.bug_where);
       if (set.blocks_use !== undefined) field("blocks_use", set.blocks_use ? 1 : 0, set.blocks_use, row.blocks_use === 1);
@@ -2095,6 +2108,20 @@ export class BoardStore {
       return o ? `${q.answer_key}: ${o.text}` : q.answer_key;
     }
     return "done";
+  }
+
+  /** The acts on a criterion on Casper's ruling, oldest first, each with his words (ADR 0018). */
+  private rulingsOf(criterion: number): CriterionRuling[] {
+    return this.sql
+      .exec<{ act: RulingAct; question: number | null; words: string | null; said_where: string | null; said_when: string | null; by: string; at: string }>(
+        "SELECT act, question, words, said_where, said_when, by, at FROM criterion_rulings WHERE criterion = ? ORDER BY pk",
+        criterion,
+      )
+      .toArray()
+      .map((r) => {
+        const q = r.question === null ? null : this.questionRow(r.question);
+        return { act: r.act, ref: q?.ref ?? null, words: q ? this.saidIn(q) : r.words!, where: r.said_where, when: r.said_when, by: r.by, at: r.at };
+      });
   }
 
   /** "LAND-258 ac #3", as events name it, or "LAND-258 AC 3", as messages do. */

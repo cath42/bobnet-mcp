@@ -32,6 +32,9 @@ const at = z.string().datetime({ offset: true });
 const text = z.string();
 const count = z.number().int().nonnegative();
 
+/** A criterion of another item, by its item, section and number. */
+const CriterionPointer = z.object({ item: ItemRef, section: CriterionSection, n: z.number().int().positive() });
+
 const Criterion = z.object({
   section: CriterionSection,
   n: z.number().int().positive(),
@@ -41,6 +44,24 @@ const Criterion = z.object({
   checked_by: text.nullable(),
   checked_at: at.nullable(),
   casper_gate: z.boolean(),
+  /** Dropped or moved away (ADR 0018), and where it went; an older document has none, read as live. */
+  dropped: z.object({ at, by: z.string(), reason: z.string(), moved_to: CriterionPointer.nullable() }).nullable().optional(),
+  moved_from: CriterionPointer.nullable().optional(),
+  /** The acts on it on Casper's ruling, oldest first: a question cited, or his words; `event` is the act's. */
+  rulings: z
+    .array(
+      z.object({
+        act: z.enum(["check", "uncheck", "ungate", "drop", "move"]),
+        question: QuestionRef.nullable(),
+        words: text.nullable(),
+        where: text.nullable(),
+        when: text.nullable(),
+        by: z.string(),
+        at,
+        event: z.number().int().positive(),
+      }),
+    )
+    .optional(),
 });
 
 const Release = z.object({

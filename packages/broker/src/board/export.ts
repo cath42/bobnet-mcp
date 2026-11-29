@@ -65,6 +65,12 @@ export function exportBoard(sql: SqlStorage, by: Reader, source: string | null =
     ]),
   );
   const ref = (pk: unknown) => (pk === null || pk === undefined ? null : itemRef.get(pk as number)!);
+  /** A criterion another one points at (ADR 0018), as its item, section and number. */
+  const pointer = (pk: unknown) => {
+    if (pk === null || pk === undefined) return null;
+    const c = sql.exec<Rows<{ item: number; section: "ac" | "dod"; ord: number }>>("SELECT item, section, ord FROM criteria WHERE pk = ?", pk as number).one();
+    return { item: itemRef.get(c.item)!, section: c.section, n: c.ord };
+  };
   const session = (pk: unknown) => (pk === null || pk === undefined ? null : sessionRef.get(pk as number)!);
 
   /** An event's record as it is named now; null when it is gone. */
@@ -194,6 +200,18 @@ export function exportBoard(sql: SqlStorage, by: Reader, source: string | null =
           checked_by: str(c["checked_by"]),
           checked_at: str(c["checked_at"]),
           casper_gate: bool(c["casper_gate"]),
+          dropped: c["dropped_at"] === null ? null : { at: c["dropped_at"] as string, by: c["dropped_by"] as string, reason: c["drop_reason"] as string, moved_to: pointer(c["moved_to"]) },
+          moved_from: pointer(c["moved_from"]),
+          rulings: all<Row>("SELECT * FROM criterion_rulings WHERE criterion = ? ORDER BY pk", c["pk"]).map((r) => ({
+            act: r["act"] as "check" | "uncheck" | "ungate" | "drop" | "move",
+            question: r["question"] === null ? null : questionRef.get(r["question"] as number)!,
+            words: str(r["words"]),
+            where: str(r["said_where"]),
+            when: str(r["said_when"]),
+            by: r["by"] as string,
+            at: r["at"] as string,
+            event: r["event"] as number,
+          })),
         })),
         created_at: i["created_at"] as string,
         updated_at: i["updated_at"] as string,
@@ -521,7 +539,7 @@ function importProject(sql: SqlStorage, p: ExportProject, doc: BoardExport, at: 
     for (const l of new Set(i.labels)) sql.exec("INSERT INTO item_labels (item, label) VALUES (?, ?)", pk, l);
     for (const c of i.criteria) {
       sql.exec(
-        "INSERT INTO criteria (item, section, ord, text, evidence, state, checked_by, checked_at, casper_gate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO criteria (item, section, ord, text, evidence, state, checked_by, checked_at, casper_gate, dropped_at, dropped_by, drop_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         pk,
         c.section,
         c.n,
@@ -531,6 +549,26 @@ function importProject(sql: SqlStorage, p: ExportProject, doc: BoardExport, at: 
         c.checked_by,
         c.checked_at,
         c.casper_gate ? 1 : 0,
+        c.dropped?.at ?? null,
+        c.dropped?.by ?? null,
+        c.dropped?.reason ?? null,
+      );
+    }
+  }
+  // A moved criterion's pointers, once every item's criteria are in (ADR 0018).
+  const criterionPk = (r: { item: string; section: string; n: number }, what: string) =>
+    sql.exec<{ pk: number }>("SELECT pk FROM criteria WHERE item = ? AND section = ? AND ord = ?", pkOf(item(r.item, what).ref), r.section, r.n).toArray()[0]?.pk ??
+    bad(`${what} ${r.item} ${r.section} #${r.n} is not in the export`);
+  for (const i of p.items) {
+    for (const c of i.criteria) {
+      const to = c.dropped?.moved_to ?? null, from = c.moved_from ?? null;
+      if (to === null && from === null) continue;
+      const what = `${i.ref} ${c.section} #${c.n}'s move:`;
+      sql.exec(
+        "UPDATE criteria SET moved_to = ?, moved_from = ? WHERE pk = ?",
+        to === null ? null : criterionPk(to, what),
+        from === null ? null : criterionPk(from, what),
+        criterionPk({ item: i.ref, section: c.section, n: c.n }, what),
       );
     }
   }
@@ -710,6 +748,29 @@ function importProject(sql: SqlStorage, p: ExportProject, doc: BoardExport, at: 
     ["grants", insertGrants(sql, project, p.grants)],
   ]);
   insertEvents(sql, project, p.events, records, sessionPk, seqs, (s) => sessionOf(s, "an event"), p.key);
+  // Rulings name their act's event, so they follow the history.
+  for (const i of p.items) {
+    for (const c of i.criteria) {
+      for (const r of c.rulings ?? []) {
+        const what = `${i.ref} ${c.section} #${c.n}'s ruling:`;
+        if ((r.question === null) === (r.words === null) || (r.words === null) !== (r.where === null) || (r.words === null) !== (r.when === null)) {
+          bad(`${what} a question, or his words with where and when`);
+        }
+        sql.exec(
+          "INSERT INTO criterion_rulings (criterion, act, question, words, said_where, said_when, by, at, event) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          criterionPk({ item: i.ref, section: c.section, n: c.n }, what),
+          r.act,
+          r.question === null ? null : (questionPk.get(r.question) ?? bad(`${what} ${r.question} is not in the export`)),
+          r.words,
+          r.where,
+          r.when,
+          r.by,
+          r.at,
+          seqs.get(r.event) ?? bad(`${what} event ${r.event} is not in the export`),
+        );
+      }
+    }
+  }
 
   // The one event the import adds: where the project came from.
   const source = doc.source ?? "an export";

@@ -1,5 +1,5 @@
-import type { BoardCaller, BoardCtx, BoardOpInput, BoardReply, BoardResults, GrantField, ItemRecord } from "@bobnet/protocol";
-import { runInDurableObject } from "cloudflare:test";
+import { BoardExportV1, type BoardCaller, type BoardCtx, type BoardOpInput, type BoardReply, type BoardResults, type GrantField, type ItemRecord, type Ruling } from "@bobnet/protocol";
+import { reset, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { BOARD_MIGRATIONS } from "../src/board/schema.ts";
@@ -161,7 +161,7 @@ describe("rights and rulings for check, uncheck and gate (ADR 0018; BOB-258)", (
 
   it("refuses without a ruling, naming both ways; words without the questions right; an open or unknown question (AC 2)", async () => {
     await helix();
-    const check = (ruling?: object) => ({ op: "criteria" as const, project: "helix", ref: "LAND-1", change: { action: "check" as const, n: 2, evidence: "demo", ...(ruling ? { ruling } : {}) } });
+    const check = (ruling?: Ruling) => ({ op: "criteria" as const, project: "helix", ref: "LAND-1", change: { action: "check" as const, n: 2, evidence: "demo", ...(ruling ? { ruling } : {}) } });
     const none = await refused(riker, check());
     expect(none).toMatchObject({ code: "forbidden" });
     expect(none.message).toBe(
@@ -308,5 +308,130 @@ describe("drop and move (ADR 0018; BOB-259)", () => {
     ] as const) {
       expect(await refused(owner, { op: "criteria", project: "helix", ref: bug, change })).toMatchObject({ code: "conflict", message: expect.stringMatching(new RegExp(`^${bug} AC 1 is ${bug}'s last acceptance criterion`)) });
     }
+  });
+});
+
+describe("reads count live criteria; the record carries dropped, moved_from and rulings; export and import (ADR 0018; BOB-260)", () => {
+  it("counts only live criteria: progress, a feature's own, the next Ready's, and the bug Done gate (AC 1)", async () => {
+    await helix();
+    await ok(owner, { op: "criteria", project: "helix", ref: "LAND-1", change: { action: "check", n: 1, evidence: "Seen" } });
+    expect((await item("LAND-1")).progress).toEqual({ checked: 1, total: 2 });
+    await ok(owner, { op: "answer_question", project: "helix", ref: "Q-1", words: "Yes, move it" });
+    await ok(riker, { op: "criteria", project: "helix", ref: "LAND-1", change: { action: "move", n: 2, to: "LAND-2", reason: "Casper moved it", ruling: { ref: "Q-1" } } });
+    expect((await item("LAND-1")).progress).toEqual({ checked: 1, total: 1 });
+    expect((await item("LAND-2")).progress).toEqual({ checked: 0, total: 3 });
+    const features = (await ok(owner, { op: "list", project: "helix", of: "features" })).items!;
+    expect(features.map((f) => [f.ref, f.progress, f.own])).toEqual([
+      ["LAND-1", { checked: 1, total: 1 }, { checked: 1, total: 1 }],
+      ["LAND-2", { checked: 0, total: 3 }, { checked: 0, total: 3 }],
+    ]);
+    await ok(owner, { op: "update", project: "helix", ref: "LAND-1", set: { status: "Ready" } });
+    const row = (await ok(owner, { op: "overview" })).projects.find((p) => p.project.key === "helix")!;
+    expect(row.next_ready).toMatchObject({ ref: "LAND-1", progress: { checked: 1, total: 1 } });
+
+    // A bug whose open AC was dropped is Done on the one left met.
+    const bug = (await ok(owner, { op: "create", project: "helix", kind: "backlog", type: "bug", title: "Crashes", criteria: [{ text: "No crash" }, { text: "No slowdown" }] })).ref!;
+    await ok(owner, { op: "criteria", project: "helix", ref: bug, change: { action: "check", n: 1, evidence: "abc1234" } });
+    expect(await refused(owner, { op: "update", project: "helix", ref: bug, set: { status: "Done" } })).toMatchObject({ code: "conflict" });
+    await ok(owner, { op: "criteria", project: "helix", ref: bug, change: { action: "drop", n: 2, reason: "A bug of its own" } });
+    await ok(owner, { op: "update", project: "helix", ref: bug, set: { status: "Done" } });
+    // A task that becomes a bug with every AC dropped gets "It no longer happens" past them.
+    const slow = (await ok(owner, { op: "create", project: "helix", kind: "backlog", type: "task", title: "Slow", criteria: [{ text: "Fast" }] })).ref!;
+    await ok(owner, { op: "criteria", project: "helix", ref: slow, change: { action: "drop", n: 1, reason: "Wrong" } });
+    await ok(owner, { op: "update", project: "helix", ref: slow, set: { type: "bug" } });
+    expect((await item(slow)).criteria.map((c) => [c.n, c.text, c.dropped === null])).toEqual([
+      [1, "Fast", false],
+      [2, "It no longer happens", true],
+    ]);
+  });
+
+  it("takes an In Review item off Waits once its only gated open AC moved; the target In Review is on it (AC 1)", async () => {
+    await helix();
+    await ok(owner, { op: "update", project: "helix", ref: "LAND-1", set: { status: "In Review" } });
+    await ok(owner, { op: "update", project: "helix", ref: "LAND-2", set: { status: "In Review" } });
+    const gates = async () => (await ok(owner, { op: "waits", project: "helix" })).waits.filter((w) => w.kind === "review_gate").map((w) => w.ref);
+    expect(await gates()).toEqual(["LAND-1"]);
+    await ok(riker, { op: "criteria", project: "helix", ref: "LAND-1", change: { action: "move", n: 2, to: "LAND-2", reason: "Casper moved it", ruling: WORDS } });
+    expect(await gates()).toEqual(["LAND-2"]);
+    await ok(riker, { op: "criteria", project: "helix", ref: "LAND-2", change: { action: "drop", n: 3, reason: "Casper dropped it", ruling: WORDS } });
+    expect(await gates()).toEqual([]);
+  });
+
+  it("gives each criterion its dropped, moved_from and rulings, his words looked up from a cited question (AC 2)", async () => {
+    await helix();
+    await ok(owner, { op: "answer_question", project: "helix", ref: "Q-1", words: "Yes, move it" });
+    await ok(owner, { op: "mark_done", project: "helix", ref: "A-1" });
+    await ok(data, { op: "criteria", project: "helix", ref: "LAND-1", change: { action: "check", n: 2, evidence: "Demo seen", ruling: { ref: "A-1" } } });
+    await ok(riker, { op: "criteria", project: "helix", ref: "LAND-1", change: { action: "move", n: 2, to: "LAND-2", reason: "Casper moved it", ruling: { ref: "Q-1" } } });
+    const [from, to] = [(await item("LAND-1")).criteria[1]!, (await item("LAND-2")).criteria[2]!];
+    expect(from).toEqual({
+      section: "ac",
+      n: 2,
+      text: "Casper accepts",
+      evidence: "Demo seen",
+      state: "checked",
+      checked_by: "Data@mbp-1",
+      checked_at: expect.any(String),
+      casper_gate: true,
+      dropped: { at: expect.any(String), by: "Riker@mbp-1", reason: "Casper moved it", moved_to: "LAND-2 ac #3" },
+      moved_from: null,
+      rulings: [
+        { act: "check", ref: "A-1", words: "done", where: null, when: null, by: "Data@mbp-1", at: expect.any(String) },
+        { act: "move", ref: "Q-1", words: "Yes, move it", where: null, when: null, by: "Riker@mbp-1", at: expect.any(String) },
+      ],
+    });
+    expect(to).toMatchObject({ n: 3, state: "checked", evidence: "Demo seen", casper_gate: true, dropped: null, moved_from: "LAND-1 ac #2", rulings: [] });
+    expect((await item("LAND-1")).criteria[0]).toMatchObject({ dropped: null, moved_from: null, rulings: [] });
+  });
+
+  it("re-imports an export with a moved, ruled criterion equal; an export from before them imports them null (AC 3)", async () => {
+    await helix();
+    await ok(owner, { op: "answer_question", project: "helix", ref: "Q-1", words: "Yes, move it" });
+    await ok(riker, { op: "criteria", project: "helix", ref: "LAND-1", change: { action: "check", n: 1, evidence: "Seen", ruling: WORDS } });
+    await ok(riker, { op: "criteria", project: "helix", ref: "LAND-1", change: { action: "move", n: 2, to: "LAND-2", reason: "Casper moved it", ruling: { ref: "Q-1" } } });
+    await ok(owner, { op: "criteria", project: "helix", ref: "LAND-2", change: { action: "drop", n: 1, reason: "Not wanted" } });
+    const exported = async () => BoardExportV1.parse(await board().exportBoard({ kind: "owner", email: "owner@example.com" }));
+    // Events are numbered anew: a ruling's event is compared as its place in the history.
+    const comparable = (doc: BoardExportV1) =>
+      doc.projects.map((p) => {
+        const place = new Map(p.events.map((e, n) => [e.seq, n]));
+        return {
+          ...p,
+          events: p.events.filter((e) => e.op !== "import").map(({ seq: _, undo_of: __, ...e }) => e),
+          items: p.items.map((i) => ({ ...i, criteria: i.criteria.map((c) => ({ ...c, rulings: c.rulings?.map((r) => ({ ...r, event: place.get(r.event) })) })) })),
+        };
+      });
+    const doc = await exported();
+    const land1 = doc.projects[0]!.items.find((i) => i.ref === "LAND-1")!;
+    expect(land1.criteria[1]).toMatchObject({ dropped: { by: "Riker@mbp-1", reason: "Casper moved it", moved_to: { item: "LAND-2", section: "ac", n: 3 } }, moved_from: null });
+    expect(land1.criteria.flatMap((c) => c.rulings!.map((r) => [c.n, r.act, r.question, r.words]))).toEqual([
+      [1, "check", null, WORDS.words],
+      [2, "move", "Q-1", null],
+    ]);
+    await reset();
+    await board().importBoard({ kind: "laptop", laptop: "mbp-1" }, doc);
+    expect(comparable(await exported())).toEqual(comparable(doc));
+    expect((await item("LAND-2")).criteria[2]).toMatchObject({ moved_from: "LAND-1 ac #2", casper_gate: true });
+    expect((await item("LAND-1")).criteria[1]!.rulings).toEqual([{ act: "move", ref: "Q-1", words: "Yes, move it", where: null, when: null, by: "Riker@mbp-1", at: expect.any(String) }]);
+    // Still final after the trip.
+    expect(await refused(owner, { op: "criteria", project: "helix", ref: "LAND-1", change: { action: "check", n: 2, evidence: "e" } })).toMatchObject({ code: "conflict" });
+
+    // A document from before ADR 0018: no dropped, moved_from or rulings on any criterion.
+    const old = structuredClone(doc);
+    old.projects[0]!.key = "older";
+    old.projects[0]!.prefix = "OLD";
+    old.projects[0]!.events = [];
+    old.projects[0]!.grants = [];
+    old.grants = [];
+    old.events = [];
+    old.projects[0]!.items = old.projects[0]!.items.map((i) => ({
+      ...i,
+      ref: i.ref.replace("LAND", "OLD"),
+      parent: i.parent?.replace("LAND", "OLD") ?? null,
+      criteria: i.criteria.map(({ dropped: _, moved_from: __, rulings: ___, ...c }) => c),
+    }));
+    await board().importBoard({ kind: "owner", email: "owner@example.com" }, old);
+    const older = (await exported()).projects.find((p) => p.key === "older")!;
+    expect(older.items.flatMap((i) => i.criteria.map((c) => [c.dropped, c.moved_from, c.rulings]))).toEqual(older.items.flatMap((i) => i.criteria.map(() => [null, null, []])));
   });
 });
