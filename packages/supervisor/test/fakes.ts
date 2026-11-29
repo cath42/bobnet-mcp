@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Options, PermissionResult, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { Identity } from "@bobnet/client/config";
 import { BrokerError, type RequestFrame } from "@bobnet/client/connection";
@@ -241,4 +243,12 @@ export async function until(cond: () => boolean, ms = 2000): Promise<void> {
     if (Date.now() > end) throw new Error("condition not met in time");
     await tick(5);
   }
+}
+
+/** A usage-limit sequence cut from the real logs (BOB-188 design §11): only the fields detection reads, no session content. */
+export function fixture(name: "five-hour" | "seven-day" | "subagent"): SDKMessage[] {
+  return readFileSync(join(import.meta.dirname, "fixtures", "usage-limit", `${name}.jsonl`), "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l) as SDKMessage);
 }
