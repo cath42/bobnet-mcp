@@ -144,7 +144,7 @@ parent from one. `next_item` starts past the first segment of every id the proje
 | `items` | Features, tasks and backlog items, one table (see below). |
 | `item_refs` | Every id an item has ever had: `project`, `ref` UNIQUE per project, `item`, `primary`. Ids are never reused because a ref is never deleted. "Was LAND-n.m" becomes an alias row on the new item (migration 4). |
 | `item_labels`, `item_deps` | One row per label; one per dependency, both ends foreign keys, same project. |
-| `criteria` | `item`, `ord`, `section` CHECK (`ac`, `dod`), `text`, `evidence`, `state` CHECK (`open`, `checked`), `checked_by`, `checked_at`, `casper_gate` (only Casper's acceptance checks it: BOB-1 #6 is one). Progress counts `ac` only. |
+| `criteria` | `item`, `ord`, `section` CHECK (`ac`, `dod`), `text`, `evidence`, `state` CHECK (`open`, `checked`), `checked_by`, `checked_at`, `casper_gate` (only Casper's acceptance checks it: BOB-1 #6 is one; or an agent on his recorded ruling, and a criterion is dropped or moved, never deleted: ADR 0018). Progress counts live `ac` only. |
 | `sessions` | `project`, `feature` (an item of kind feature), `kind` CHECK (`design`, `build`, `review`, `retro`), `label`, UNIQUE (feature, kind, label); `started_at`, `ended_at`, and the close (§6). "Other work" is not a kind: it is a run with no session (§9). |
 | `session_waits_on` | A closed session's `need: casper` questions. |
 | `questions` | Questions and actions only Casper can answer or do (C8): `project`, `ref` (Q-258, A-17), `kind` CHECK (`question`, `action`), `text`, `context`, `asked_by`, `session`, `needed_before` (an item or release, or a short text when it is neither: "the demo"), `state` CHECK (`open`, `answered`, `done`, `withdrawn`), the answer (§7). |
@@ -260,6 +260,9 @@ close sessions), `questions` (may ask Casper and record his answers given in con
   - **Anyone may capture**, into any project (README T2).
   - **Casper's gates are the owner's alone:** a feature's release, the order of releases, closing a
     release, answering a question, marking an action done (board-writes 4, 5; waiting-on-casper 4).
+    *Amended 2026-11-29 (ADR 0018, BOB-253):* a `casper_gate` criterion is checked, unchecked,
+    ungated, dropped or moved by the owner, or by a `criteria` holder citing his ruling (an answered
+    question or done action, or his words verbatim with where and when, which need `questions`).
   - **Projects:** an agent with `read` on no project sees nothing; Mario's and Casper's cross-project
     reads are `*` rows (board-service 9).
 - A refused write returns `forbidden` with the reason and who may make it ("Luigi may not change
