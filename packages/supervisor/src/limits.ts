@@ -123,24 +123,29 @@ function opened(hit: Pick<LimitHit, "kind" | "limitType" | "resetsAt">, now: str
   };
 }
 
+/** A limit that isn't resumed, as its Waits ask is keyed (§7): one ask per limit, on both laptops. */
+export const limitKey = (kind: LimitKind, resetsAt: string | null): string => `usage-limit:${kind}:${resetsAt}`;
+
 /**
  * A hit (§6). After none, or after the last one closed, it opens a new episode at attempt 0. While
  * holding it joins: the reset is the later of the two, the count unchanged. While woken it holds
  * again, or goes to Waits if both resumes were made. A hit that can't be resumed sends any episode
- * to Waits, so a weekly limit wins; in Waits, a hit only moves the reset later.
+ * to Waits, so a weekly limit wins. In Waits, one that now holds the laptop longest, and wasn't
+ * asked yet (`waits_key`), goes to Waits again for its own ask; a 5-hour hit only moves the reset later.
  */
-export function onHit(e: Episode | null, hit: Pick<LimitHit, "kind" | "limitType" | "resetsAt">, now: string): { episode: Episode; change: HitChange } {
+export function onHit(e: (Episode & { waits_key?: string | null }) | null, hit: Pick<LimitHit, "kind" | "limitType" | "resetsAt">, now: string): { episode: Episode; change: HitChange } {
   if (!isOpen(e)) {
     const episode = opened(hit, now);
     return { episode, change: episode.state === "waits" ? "waits" : "opened" };
   }
   const resumable = hit.kind === "five_hour";
   if (e.state === "waits") {
-    // Its Waits row is asked once; a later reset only holds it longer.
     const resets_at = later(e.resets_at, hit.resetsAt);
-    const kind = resumable ? e.kind : hit.kind;
-    if (resets_at === e.resets_at && kind === e.kind) return { episode: e, change: "none" };
-    return { episode: { ...e, resets_at, kind, limit_type: resumable ? e.limit_type : hit.limitType }, change: "none" };
+    if (resumable) return { episode: resets_at === e.resets_at ? e : { ...e, resets_at }, change: "none" };
+    // A limit is asked once (its key). One resetting before the hold already asked leaves it as it is:
+    // the longer limit's row covers it, and kind and reset only ever move together.
+    if (resets_at !== hit.resetsAt || limitKey(hit.kind, hit.resetsAt) === e.waits_key) return { episode: e, change: "none" };
+    return { episode: { ...e, kind: hit.kind, limit_type: hit.limitType, resets_at, waits_why: "not_resumable" }, change: "waits" };
   }
   if (!resumable) {
     return { episode: { ...e, kind: hit.kind, limit_type: hit.limitType, resets_at: hit.resetsAt, wake_at: null, state: "waits", waits_why: "not_resumable" }, change: "waits" };

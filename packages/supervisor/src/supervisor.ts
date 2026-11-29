@@ -61,7 +61,7 @@ import { summarize, tail, type Summary } from "./events.ts";
 import type { Policy } from "./policy.ts";
 import { type Answer, authorOf, Router } from "./router.ts";
 import { holdReader, RunSlots, type SlotEntry } from "./slots.ts";
-import { type Episode, holds, KIND_NAME, type LimitHit, MAX_ATTEMPTS, onHit, onOk, onTick } from "./limits.ts";
+import { type Episode, holds, KIND_NAME, type LimitHit, limitKey, MAX_ATTEMPTS, onHit, onOk, onTick } from "./limits.ts";
 import { ACTIVE_STATES, type HoldRow, newWorkerId, type ParkedRow, type RemoteAskRow, type RemoteSentRow, type RemoteWorkerRow, type RequestRow, type Store, type WorkerRow, type WorkerState } from "./store.ts";
 import { type Outcome, type QueryFn, sumTokens, type Usage, WorkerRun, type WorkerRunOptions, workerEnv, ZERO_USAGE } from "./worker.ts";
 import { WORKER_SERVER, workerTools } from "./worker-tools.ts";
@@ -3253,17 +3253,21 @@ export class Supervisor {
 
   /**
    * A limit that isn't resumed, or one hit again after both resumes (§7): poe's line, and one Waits ask
-   * for the episode, through the board outbox, keyed so a replay or the other laptop makes no second row.
+   * per limit, through the board outbox, keyed so a replay or the other laptop makes no second row. A
+   * later limit in the episode gets its own ask; the hold keeps the latest, the audit every one.
    */
   private async toWaits(holdId: number): Promise<void> {
     await this.settleHits();
     if (this.closing) return;
     const h = this.store.hold(holdId);
-    if (!h || h.state !== "waits" || h.waits_key) return;
+    if (!h || h.state !== "waits") return;
     const laptop = this.laptopLabel();
     const exhausted = h.waits_why === "exhausted";
-    const key = exhausted ? `usage-limit-exhausted:${laptop}:${h.first_resets_at}` : `usage-limit:${h.kind}:${h.resets_at}`;
-    this.store.updateHold(holdId, { waits_key: key });
+    const key = exhausted ? `usage-limit-exhausted:${laptop}:${h.first_resets_at}` : limitKey(h.kind, h.resets_at);
+    if (key === h.waits_key) return;
+    // The episode's second ask is for a later hit than its first.
+    const hitAt = h.waits_key ? this.iso() : h.hit_at;
+    this.store.updateHold(holdId, { waits_key: key, waits_ref: null });
     if (this.limitHold?.id === holdId) this.limitHold = this.store.hold(holdId);
     const resets = h.resets_at ? `resets ${whenOf(h.resets_at)}` : "no reset time given";
     const units = this.store.parked(holdId);
@@ -3285,7 +3289,7 @@ export class Supervisor {
       sessions.set(`${ref.feature}/${ref.kind}/${ref.label}`, ref);
     }
     const holds_sessions = [...sessions.values()].slice(0, 20);
-    const line = exhausted ? `Usage limit (5-hour) on ${laptop} hit again after ${MAX_ATTEMPTS} resumes: nothing more retries.` : `Usage limit (${KIND_NAME[h.kind]}) hit on ${laptop} at ${whenOf(h.hit_at)}, not resumable (${resets}): nothing retries.`;
+    const line = exhausted ? `Usage limit (5-hour) on ${laptop} hit again after ${MAX_ATTEMPTS} resumes: nothing more retries.` : `Usage limit (${KIND_NAME[h.kind]}) hit on ${laptop} at ${whenOf(hitAt)}, not resumable (${resets}): nothing retries.`;
     this.notifyTo(this.config.orchestrator, `${line} Spawns are refused ${h.resets_at ? "until then" : "until usage_hold clear"}. Stopped by it: ${this.unitNames(units) || "nothing"}. Asking for it on Casper's Waits.`);
     this.store.audit("supervisor", "limit:waits", null, { hold: holdId, key, why: h.waits_why });
     const ask: WaitsAsk = { op: "supervisor_ask", project: this.waitsProject() ?? "", key, kind: "action", text, context, ...(holds_sessions.length ? { holds_sessions } : {}), hold: holdId };
@@ -3304,14 +3308,14 @@ export class Supervisor {
   /** The board took the ask (build B's broker): its ref is kept, and poe told. Without a ref it goes through poe. */
   private askedOnWaits(ask: WaitsAsk, ref: unknown): void {
     if (typeof ref !== "string" || !ref) return this.askViaPoe(ask, "the board answered supervisor_ask without a ref");
-    if (ask.hold !== null) this.recordWaitsRef(ask.hold, ref);
+    if (ask.hold !== null) this.recordWaitsRef(ask.hold, ask.key, ref);
     this.store.audit("supervisor", "limit:asked", null, { hold: ask.hold, key: ask.key, ref });
     this.notifyTo(this.config.orchestrator, `Usage limit on ${this.laptopLabel()}: on Casper's Waits as ${ref}.`);
   }
 
   /** ADR 0019's fall-back (§7): while the broker refuses the op, poe asks, once, as the board refused it once. */
   private askViaPoe(ask: WaitsAsk, why: string): void {
-    if (ask.hold !== null) this.recordWaitsRef(ask.hold, "poe");
+    if (ask.hold !== null) this.recordWaitsRef(ask.hold, ask.key, "poe");
     this.store.audit("supervisor", "limit:ask-via-poe", null, { hold: ask.hold, key: ask.key, why });
     const sessions = ask.holds_sessions?.length ? ` holds_sessions: ${ask.holds_sessions.map((r) => `${r.feature} ${r.kind} ${r.label}`).join(", ")}.` : "";
     this.notifyTo(
@@ -3320,7 +3324,9 @@ export class Supervisor {
     );
   }
 
-  private recordWaitsRef(holdId: number, ref: string): void {
+  /** The ref of the hold's latest ask; an earlier ask answered late keeps only its audit row. */
+  private recordWaitsRef(holdId: number, key: string, ref: string): void {
+    if (this.store.hold(holdId)?.waits_key !== key) return;
     this.store.updateHold(holdId, { waits_ref: ref });
     if (this.limitHold?.id === holdId) this.limitHold = this.store.hold(holdId);
     this.writeStatus();

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { callTool, handlers } from "../src/mcp.ts";
 import { Policy } from "../src/policy.ts";
 import { Store } from "../src/store.ts";
+import type { LimitHit } from "../src/limits.ts";
 import { Supervisor, whenOf } from "../src/supervisor.ts";
 import { FakeBroker, type FakeSession, fakeQuery, fixture, play, quiet, testConfig, tick, until } from "./fakes.ts";
 
@@ -455,6 +456,83 @@ describe("telling poe and Casper's Waits (BOB-188 §7)", () => {
     await s.sup.limitTick();
     expect(s.sessions.length).toBe(3);
     expect(store.workers({ project: "bobnet" }).filter((r) => r.limit_root === first.id)).toHaveLength(2);
+  });
+});
+
+describe("one Waits ask per limit, not per episode (BOB-188 review A M2)", () => {
+  const weeklyIso = new Date(WEEKLY_RESET).toISOString();
+  const weeklyKey = `usage-limit:weekly:${weeklyIso}`;
+  const keys = (b: FakeBroker) => asks(b).map((o) => (o.op as unknown as { key: string }).key);
+
+  it("asks again for a weekly limit after an exhausted 5-hour one, tells poe it isn't resumable, and keeps the latest ask", async () => {
+    const broker = new FakeBroker();
+    broker.board = (op) => {
+      const o = op as { op: string; key?: string };
+      return o.op === "supervisor_ask" ? { ref: o.key === weeklyKey ? "A-32" : "A-31", existing: false } : { ref: null, seq: 1 };
+    };
+    const s = await setup({ broker });
+    const toad = await startWorker(s, "toad");
+    // Luigi's run and both its respawns meet the 5-hour limit: Waits, exhausted.
+    const first = (await workerHit(s)).w;
+    clock = WAKE;
+    await s.sup.limitTick();
+    await until(() => s.sessions.length === 3);
+    const reset2 = RESET + 5 * 3_600_000;
+    play(s.sessions[2]!, limit("five-hour", reset2));
+    await until(() => s.view().state === "holding" && s.view().parked?.[0]?.state === "parked");
+    clock = reset2 + 60_000;
+    await s.sup.limitTick();
+    await until(() => s.sessions.length === 4);
+    play(s.sessions[3]!, limit("five-hour", reset2 + 5 * 3_600_000));
+    await until(() => s.view().waits_ref === "A-31");
+    const exhaustedKey = `usage-limit-exhausted:mbp-1:${new Date(RESET).toISOString()}`;
+    expect(keys(broker)).toEqual([exhaustedKey]);
+    // Toad, still running, meets the weekly limit: its own ask, its own poe line, naming the weekly reset.
+    play(toad.session, limit("seven-day", WEEKLY_RESET));
+    await until(() => s.view().waits_ref === "A-32");
+    expect(keys(broker)).toEqual([exhaustedKey, weeklyKey]);
+    expect((asks(broker)[1]!.op as unknown as { text: string }).text).toBe(`Weekly usage limit reached (resets ${whenOf(weeklyIso)}). Nothing resumes by itself.`);
+    const line = toPoe(broker).find((b) => b.startsWith("Usage limit (weekly) hit on mbp-1"))!;
+    expect(line).toContain(`not resumable (resets ${whenOf(weeklyIso)}): nothing retries. Spawns are refused until then.`);
+    expect(line).toContain("Sat 5 Dec");
+    expect(store.openHold()).toMatchObject({ state: "waits", kind: "weekly", resets_at: weeklyIso, waits_why: "not_resumable", waits_key: weeklyKey, waits_ref: "A-32" });
+    expect(toPoe(broker).filter((b) => b.startsWith("Usage limit on mbp-1: on Casper's Waits as"))).toEqual([
+      "Usage limit on mbp-1: on Casper's Waits as A-31.",
+      "Usage limit on mbp-1: on Casper's Waits as A-32.",
+    ]);
+    // Toad's unit is parked with Luigi's; nothing resumes at the 5-hour reset, the hold lasts to the weekly one.
+    expect(s.view().parked!.map((u) => [u.unit, u.state])).toEqual([[`worker:${first.id}`, "parked"], [`worker:${toad.w.id}`, "parked"]]);
+    clock = reset2 + 5 * 3_600_000 + 60_000;
+    await s.sup.limitTick();
+    expect(s.view().state).toBe("waits");
+    expect(s.sessions.length).toBe(4);
+  });
+
+  it("makes no second ask when the same limit is met again after a restart, nor for one resetting before the hold", async () => {
+    const file = join(dir, "replay.db");
+    const first = new Store(file);
+    const broker = new FakeBroker();
+    const a = await setup({ store: first, broker });
+    a.sup.spawn(job("luigi"));
+    await until(() => a.sessions.length === 1);
+    play(a.sessions[0]!, limit("seven-day", WEEKLY_RESET));
+    await until(() => keys(broker).length === 1);
+    await until(() => first.openHold()?.waits_ref === "poe");
+    await running.splice(running.indexOf(a.sup), 1)[0]!.shutdown();
+    first.close();
+    const again = new Store(file);
+    const b = await setup({ store: again, broker });
+    const replay = (h: Omit<LimitHit, "subagent" | "known">) => (b.sup as unknown as { onLimitHit(id: string, hit: LimitHit): void }).onLimitHit("w_gone", { ...h, subagent: false, known: true });
+    replay({ kind: "weekly", limitType: "seven_day", resetsAt: weeklyIso });
+    // A weekly limit of another type resetting before the hold's: the hold as it is.
+    replay({ kind: "weekly", limitType: "seven_day_opus", resetsAt: new Date(WEEKLY_RESET - 2 * 86_400_000).toISOString() });
+    await tick(40);
+    expect(keys(broker)).toEqual([weeklyKey]);
+    expect(toPoe(broker).filter((m) => m.includes("not resumable"))).toHaveLength(1);
+    expect(again.openHold()).toMatchObject({ state: "waits", kind: "weekly", limit_type: "seven_day", resets_at: weeklyIso, waits_key: weeklyKey, waits_ref: "poe" });
+    await b.sup.shutdown();
+    running.splice(running.indexOf(b.sup), 1);
+    again.close();
   });
 });
 

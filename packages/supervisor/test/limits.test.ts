@@ -1,7 +1,7 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { describe, expect, it } from "vitest";
 import { fixture } from "./fakes.ts";
-import { type Episode, holds, isModelOk, limitHit, limitKind, MAX_ATTEMPTS, onHit, onOk, onTick } from "../src/limits.ts";
+import { type Episode, holds, isModelOk, limitHit, limitKey, limitKind, MAX_ATTEMPTS, onHit, onOk, onTick } from "../src/limits.ts";
 
 const msg = (m: Record<string, unknown>) => m as unknown as SDKMessage;
 
@@ -128,6 +128,28 @@ describe("the episode", () => {
     // A 5-hour hit in Waits changes nothing that is asked.
     const w = onHit(null, weekly, "t0").episode;
     expect(onHit(w, five("2026-11-16T09:00:00.000Z"), "t1")).toMatchObject({ change: "none", episode: { kind: "weekly", resets_at: weekly.resetsAt } });
+  });
+
+  it("asks once per limit (its key), not once per episode (review A M2)", () => {
+    // Exhausted, then a weekly limit resetting later: Waits again, for the weekly limit's own ask.
+    let e: Episode = onHit(null, five("2026-11-16T09:00:00.000Z"), "t0").episode;
+    e = onTick(e, "2026-11-16T09:01:00.000Z").episode!;
+    e = onHit(e, five("2026-11-16T14:00:00.000Z"), "t1").episode;
+    e = onTick(e, "2026-11-16T14:01:00.000Z").episode!;
+    const exhausted = { ...onHit(e, five("2026-11-16T19:00:00.000Z"), "t2").episode, waits_key: "usage-limit-exhausted:mbp-1:2026-11-16T09:00:00.000Z" };
+    const w = onHit(exhausted, weekly, "t3");
+    expect(w).toMatchObject({ change: "waits", episode: { state: "waits", kind: "weekly", limit_type: "seven_day", resets_at: weekly.resetsAt, waits_why: "not_resumable", attempt: 2 } });
+    // The same limit again, once asked: nothing new. Before its ask is made, Waits again (toWaits skips the same key).
+    expect(onHit({ ...w.episode, waits_key: limitKey("weekly", weekly.resetsAt) }, weekly, "t4")).toMatchObject({ change: "none" });
+    expect(onHit({ ...w.episode, waits_key: exhausted.waits_key }, weekly, "t4").change).toBe("waits");
+    // A 5-hour hit in Waits only extends the hold.
+    const extended = onHit(exhausted, five("2026-11-16T21:00:00.000Z"), "t3");
+    expect(extended).toMatchObject({ change: "none", episode: { kind: "five_hour", waits_why: "exhausted", resets_at: "2026-11-16T21:00:00.000Z" } });
+    // A limit resetting before the hold already asked: the hold as it is, no ask, kind and reset never mixed.
+    const spend = { ...onHit(null, { kind: "spend", limitType: "overage", resetsAt: "2026-12-31T00:00:00.000Z" }, "t0").episode, waits_key: limitKey("spend", "2026-12-31T00:00:00.000Z") };
+    const earlier = onHit(spend, weekly, "t1");
+    expect(earlier.change).toBe("none");
+    expect(earlier.episode).toBe(spend);
   });
 
   it("holds an unknown limit in Waits until it is cleared: it has no reset", () => {
