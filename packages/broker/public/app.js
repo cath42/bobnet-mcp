@@ -564,7 +564,7 @@ function viewServiceFeature(p, ref) {
   const r = data.releases.find((x) => x.ref === f.release);
   const st = featureState(f), on = onFeature(p.key, f.ref);
   const sessions = fd.sessions;
-  const criteria = fd.item.criteria ?? [], open = criteria.filter((c) => c.state === "open");
+  const criteria = fd.item.criteria ?? [], open = criteria.filter((c) => c.state === "open" && !c.dropped);
   const tasks = fd.tasks;
   const nx = nextOf(p, f, sessions);
   // A task some session moved, or a running agent is on, is in a session; the rest are in none yet.
@@ -599,7 +599,7 @@ function viewServiceFeature(p, ref) {
           sessions.length || nx
             ? h("ol", { class: "steps" }, sessions.map((ss, i) => stepItem(p, f, ss, sessions, tasks, i === sessions.length - 1, runOf)), nx ? nextItem(nx) : null)
             : h("div", { class: "empty-card" }, "No session has run on this feature yet.")),
-        h("aside", null, h("h2", null, "Criteria"), criteriaCard(criteria),
+        h("aside", null, h("h2", null, "Criteria"), criteriaCard(p.key, criteria),
           h("h2", null, "Tasks ", h("span", { class: "count" }, tasks.length || "")),
           loose.length ? h("div", { class: "card loose" }, h("div", { class: "muted" }, "In no session yet"), h("ul", { class: "tasks" }, loose.map((t) => taskLi(p.key, t, t.status, true, false, runOf)))) : null,
           tasks.length
@@ -619,13 +619,39 @@ function unticked(p, id, f, open) {
     h("ul", null, open.map((c) => h("li", null, h("b", null, critName(c)), ` ${c.text}`, c.evidence ? h("span", { class: "muted" }, ` ${c.evidence}`) : null))),
     h("p", { class: "note" }, `${p.name}'s PO closed it with these open; the board keeps them as they were.`));
 }
-/** The feature's own criteria, beside its sessions: how many are met, and each with ✓ or ○. */
-function criteriaCard(criteria) {
+/**
+ * The feature's own criteria, beside its sessions: how many are met, and each with ✓ or ○. One dropped or moved
+ * away (ADR 0018) is muted after the live ones and counts nowhere; an act on Casper's ruling says his words and who acted.
+ */
+function criteriaCard(key, criteria) {
   if (!criteria.length) return h("div", { class: "card crit-list" }, h("p", { class: "muted" }, "No criteria yet."));
-  const met = criteria.filter((c) => c.state === "checked").length;
-  return h("div", { class: "card crit-list" }, h("p", { class: "muted" }, `${met} of ${plural(criteria.length, "criterion", "criteria")} met`),
-    h("ul", null, criteria.map((c) => h("li", { dataset: { done: String(c.state === "checked") }, title: c.evidence ?? null },
-      h("span", { class: "mark", role: "img", "aria-label": c.state === "checked" ? "met" : "open" }, c.state === "checked" ? "✓" : "○"), h("span", null, h("b", null, critName(c)), ` ${c.text}`)))));
+  const live = criteria.filter((c) => !c.dropped), dropped = criteria.filter((c) => c.dropped);
+  const met = live.filter((c) => c.state === "checked").length;
+  const mark = (c) => c.dropped
+    ? h("span", { class: "mark", role: "img", "aria-label": c.dropped.moved_to ? "moved" : "dropped" }, "–")
+    : h("span", { class: "mark", role: "img", "aria-label": c.state === "checked" ? "met" : "open" }, c.state === "checked" ? "✓" : "○");
+  return h("div", { class: "card crit-list" }, h("p", { class: "muted" }, `${met} of ${plural(live.length, "criterion", "criteria")} met`),
+    h("ul", null, [...live, ...dropped].map((c) => h("li", { dataset: { done: String(c.state === "checked"), ...(c.dropped ? { dropped: "true" } : {}) }, title: c.evidence ?? null },
+      mark(c), h("span", null, h("b", null, critName(c)), ` ${c.text}`,
+        c.moved_from ? h("span", { class: "crit-sub" }, "from ", critRef(key, c.moved_from)) : null,
+        c.dropped ? h("span", { class: "crit-sub" }, c.dropped.moved_to ? ["moved to ", critRef(key, c.dropped.moved_to)] : `dropped: ${c.dropped.reason}`) : null,
+        (c.rulings ?? []).map((r) => rulingLine(r)))))));
+}
+/** "LAND-258 ac #3" as "LAND-258 AC 3", the ref a link when it is a feature the page can open. */
+function critRef(key, named) {
+  const m = /^(\S+) (ac|dod) #(\d+)$/.exec(named);
+  if (!m) return named;
+  const name = critName({ section: m[2], n: m[3] });
+  return roadmapOf(key)?.features.some((f) => f.ref === m[1]) ? h("a", { href: featureHref(key, m[1]) }, `${m[1]} ${name}`) : `${m[1]} ${name}`;
+}
+const RULING_ACT = { check: "checked", uncheck: "unchecked", ungate: "your gate ended", drop: "dropped", move: "moved" };
+const SAID_CUT = 200;
+/** An act on Casper's ruling: what was done, on which of his words, and who did it. Long words open in full on a tap. */
+function rulingLine(r) {
+  const cut = r.words.length > SAID_CUT ? `${r.words.slice(0, SAID_CUT).trimEnd()}…` : null;
+  const said = h("q", cut ? { class: "crit-said cut", tabindex: "0", onclick: (x) => { const q = x.currentTarget; q.textContent = q.textContent === cut ? r.words : cut; } } : { class: "crit-said" }, cut ?? r.words);
+  return h("span", { class: "crit-sub ruling" }, `${RULING_ACT[r.act] ?? r.act} on your words: `,
+    r.ref ? [h("b", null, r.ref), " "] : null, said, r.where ? ` (${r.where}, ${r.when})` : null, ` · by ${shortName(r.by)}`);
 }
 /** Who ran a session: each run's agent, model, outcome and tokens, as the switch on Usage shows them. */
 function runsTable(key, ss) {

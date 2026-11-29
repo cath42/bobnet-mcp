@@ -81,6 +81,48 @@ describe("what a Done feature closed without (BOB-186 c1)", () => {
   });
 });
 
+describe("criteria dropped, moved and acted on Casper's ruling (ADR 0018; BOB-261)", () => {
+  const WORDS = "Why, I already said so";
+  beforeEach(() => {
+    features.push(feat("BOB-60", "In Review", "Where AC 3 went", { own: { checked: 1, total: 2 } }));
+    criteria["BOB-121"] = [
+      crit("ac", 1, true, "The use-case map"),
+      { ...crit("ac", 2, false, "Casper accepts the prototype"), casper_gate: true, dropped: { at: iso(30), by: "Riker@mbp-1", reason: "Casper moved it", moved_to: "BOB-60 ac #3" }, moved_from: null,
+        rulings: [{ act: "move", ref: null, words: WORDS, where: "Riker's session, relayed by poe", when: "2026-11-28 19:56", by: "Riker@mbp-1", at: iso(30) }] },
+      { ...crit("ac", 3, false, "A second look"), dropped: { at: iso(20), by: "Peach@mbp-1", reason: "Same as AC 1", moved_to: null }, moved_from: null, rulings: [] },
+      { ...crit("ac", 4, true, "Seen on a phone", "Q-31"), rulings: [{ act: "check", ref: "Q-31", words: "Yes, it reads well", where: null, when: null, by: "Peach@mbp-1", at: iso(10) }] },
+      crit("dod", 1, false, "Landed"),
+    ];
+    criteria["BOB-60"] = [crit("ac", 1, true, "One"), crit("ac", 2, false, "Two"), { ...crit("ac", 3, false, "Casper accepts the prototype"), casper_gate: true, moved_from: "BOB-121 ac #2", rulings: [] }];
+  });
+
+  it("counts live criteria, puts dropped ones last, muted, and links where one moved to and from", async () => {
+    await open("#feature/bobnet/BOB-121");
+    expect(text(".crit-list p")).toBe("2 of 3 criteria met");
+    expect(texts(".crit-list li")).toEqual([
+      "✓AC 1 The use-case map",
+      "✓AC 4 Seen on a phonechecked on your words: Q-31 Yes, it reads well · by Peach",
+      "○DoD 1 Landed",
+      `–AC 2 Casper accepts the prototypemoved to BOB-60 AC 3moved on your words: ${WORDS} (Riker's session, relayed by poe, 2026-11-28 19:56) · by Riker`,
+      "–AC 3 A second lookdropped: Same as AC 1",
+    ]);
+    const dropped = [...view().querySelectorAll(".crit-list li[data-dropped='true']")];
+    expect(dropped.map((li) => li.querySelector(".mark")!.getAttribute("aria-label"))).toEqual(["moved", "dropped"]);
+    expect(dropped[0]!.querySelector("a")!.getAttribute("href")).toBe("#feature/bobnet/BOB-60");
+    await go("#feature/bobnet/BOB-60");
+    await settle(400);
+    const moved = view().querySelectorAll(".crit-list li")[2]!;
+    expect(moved.textContent).toBe("○AC 3 Casper accepts the prototypefrom BOB-121 AC 2");
+    expect(moved.querySelector("a")!.getAttribute("href")).toBe("#feature/bobnet/BOB-121");
+  });
+
+  it("leaves a dropped one out of what a Done feature closed without", async () => {
+    features[2] = { ...features[2]!, status: "Done", done_at: "2026-11-22T12:30:00.000Z" };
+    await open("#feature/bobnet/BOB-121");
+    expect(texts("details.unticked li")).toEqual(["DoD 1 Landed"]);
+  });
+});
+
 describe("a session's card (BOB-186 c2, c3)", () => {
   it("has its runs: model, effort, outcome and tokens; a lost one's unknown, weighted with the switch on", async () => {
     await open("#feature/bobnet/BOB-51");

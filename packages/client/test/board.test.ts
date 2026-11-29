@@ -317,6 +317,22 @@ describe("the board tools in the channel client", () => {
     expect(broker.ops).toHaveLength(before);
   });
 
+  it("offers gate, drop and move in board_write, with Casper's ruling, checked before sending (ADR 0018; BOB-261)", async () => {
+    const { client, broker, call } = await session(() => ({ ok: { ref: "LAND-232", seq: 9 } }));
+    const write = (await client.listTools()).tools.find((t) => t.name === "board_write")!;
+    expect(write.description).toContain("action add|edit|check|uncheck|gate|drop|move");
+    expect(write.description).toContain("ruling: {ref} of a question he answered or an action he marked done, or his words verbatim {words, where, when} (needs the questions right)");
+    expect(write.description).toContain("Don't ask him again for a decision he has made.");
+    const ruling = { words: "Why, I already said so", where: "Riker's session, relayed by poe", when: "2026-11-28 19:56" };
+    const change = { action: "move", n: 7, to: "LAND-258", reason: "Casper moved it to LAND-258", ruling };
+    expect((await call("board_write", { project: "helix", op: "criteria", fields: { ref: "LAND-232", change } })).isError).toBe(false);
+    expect(broker.ops.at(-1)).toMatchObject({ op: { op: "criteria", project: "helix", ref: "LAND-232", change } });
+    const before = broker.ops.length;
+    const both = await call("board_write", { project: "helix", op: "criteria", fields: { ref: "LAND-232", change: { ...change, ruling: { ref: "Q-31", ...ruling } } } });
+    expect(both).toMatchObject({ isError: true, text: expect.stringContaining("bad_arguments: change.ruling") });
+    expect(broker.ops).toHaveLength(before);
+  });
+
   it("answers a refusal and a bad argument as errors naming why", async () => {
     const { call } = await session(() => ({ code: "forbidden", message: "Luigi may not change status on LAND-2 in helix; Picard may" }));
     expect(await call("board_write", { project: "helix", op: "update", fields: { ref: "LAND-2", set: { status: "Done" } } })).toEqual({

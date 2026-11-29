@@ -142,7 +142,11 @@ export const BOARD_TOOLS: BoardTool[] = [
     description:
       `Change the board, checked against your rights per field. op is one of ${WRITES.join(", ")}; fields are that operation's: ` +
       "create {kind feature|task|backlog, type, title, parent?, description?, criteria?: [{text, section?}], …}; update {ref, set: {status?, title?, description?, notes?, labels?, deps?, parent?, …}, reason?}; " +
-      "criteria {ref, change: {action add|edit|check|uncheck, n?, text?, evidence?, reason?}}; slot {ref, feature}; promote {ref}; archive {ref, reason}; restore {ref}; " +
+      "criteria {ref, change: {action add|edit|check|uncheck|gate|drop|move, n?, text?, evidence?, reason?, casper_gate?, to?, ruling?}}: " +
+      "a Casper-gated criterion is checked, unchecked, ungated (gate with casper_gate false), dropped or moved by the owner, or by you with his ruling: " +
+      "ruling: {ref} of a question he answered or an action he marked done, or his words verbatim {words, where, when} (needs the questions right). " +
+      "Don't ask him again for a decision he has made. A criterion is never deleted: drop keeps it, with your reason. Move puts it on another item (to), with a pointer both ways; " +
+      "slot {ref, feature}; promote {ref}; archive {ref, reason}; restore {ref}; " +
       "order {scope features|backlog, release?, refs}; set_release {ref, release (null: out of any), reason?}, a feature's release, last in it; " +
       "create_release {title, goal?, spec_url?}, last in the order; update_release {ref, set: {title?, goal?, spec_url?}}; order_releases {refs}, every release once; " +
       "close_release {ref, moves: [{feature, to (null: none)}]}, a destination for every feature not Done; reopen_release {ref, reason?}; " +
