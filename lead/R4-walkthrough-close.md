@@ -1,7 +1,7 @@
 # R4 walkthrough close (Mario, 2026-11-29)
 
 Session: bobnet design R4-walkthrough. The walkthrough itself is Peach's [product/R4-walkthrough.md](../product/R4-walkthrough.md)
-(v2 0a5d605). **Nothing in R4 has started.** It waits only on Casper's go (board Q-26).
+(v2 0a5d605). **Casper said go (board Q-26, key a: "Also go on all the others").** R4 starts with BOB-239.
 
 ## Decided
 
@@ -18,14 +18,20 @@ Session: bobnet design R4-walkthrough. The walkthrough itself is Peach's [produc
     choice 3 stands as recommended: restart when idle, "now" only when poe asks for it.
   - **BOB-239 goes first.**
 
-## Open (Q-26, Casper's)
+## Go (Q-26)
 
 - **Go**, on this order: **BOB-239, BOB-253, BOB-188, BOB-190, BOB-158**.
   - BOB-253 (a criterion his own ruling moved can't be cleared) was added at poe's ask. I recommend it second, since
     it's small and Helix needs it before LAND-58 closes.
   - Choice 5 (add or drop): I recommend adding nothing. BOB-245 to 252 stay in the backlog.
 
+## Asked after the go
+
+- Casper asked whether the weekly cleanup and tuning routine was ever slotted. It is R5 "Routine upkeep": BOB-123
+  (disk cleanup, Done 2026-11-22) and BOB-120 (weekly and monthly tuning, Draft, discovery first). I offered to move
+  BOB-120 into R4; he hadn't answered at close.
+
 ## Next
 
-- On his go: Peach writes Q-25 into BOB-188's and BOB-190's descriptions, puts BOB-253 in R4 and orders R4 as agreed.
+- Peach (w_df17aa8a, running at close) writes Q-25 into BOB-188's and BOB-190's descriptions, puts BOB-253 in R4 and orders R4 as agreed.
   Then poe starts BOB-239's session (Toad writes the library).
