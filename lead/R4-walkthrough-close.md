@@ -25,6 +25,24 @@ Session: bobnet design R4-walkthrough. The walkthrough itself is Peach's [produc
     it's small and Helix needs it before LAND-58 closes.
   - Choice 5 (add or drop): I recommend adding nothing. BOB-245 to 252 stay in the backlog.
 
+## What "Also go on all the others" covers
+
+He said it right after answering choices 3 and 4, when only these were open. I read it as go on each of them, as
+recommended:
+- Choice 1: lands run by load on ubu1 and ubu2 with a fall-back to the Mac (his Q-25 rewrite of 1a).
+- Choice 2: resume everything that was interrupted, at most twice per limit, then to his Waits. This applies to
+  5-hour limits only.
+- Choice 6: BOB-253 goes second.
+- Choice 5: add nothing.
+It covers no other refs. **BOB-120 (weekly routine) stays in R5:** he asked about it in the same breath, but he
+hasn't said to move it.
+
+## First R4 session
+
+**BOB-239 build A**: Toad writes BobNet's library to ADR 0017, and Peach accepts. Tasks: [BOB-239]. Next is
+**BOB-253**: design (Toad: who may clear a gate, with his ruling as evidence), then build and review. Helix needs it
+before LAND-58 closes.
+
 ## Asked after the go
 
 - Casper asked whether the weekly cleanup and tuning routine was ever slotted. It is R5 "Routine upkeep": BOB-123
@@ -33,5 +51,5 @@ Session: bobnet design R4-walkthrough. The walkthrough itself is Peach's [produc
 
 ## Next
 
-- Peach (w_df17aa8a, running at close) writes Q-25 into BOB-188's and BOB-190's descriptions, puts BOB-253 in R4 and orders R4 as agreed.
+- Peach (w_df17aa8a, done) wrote Q-25 into BOB-188's and BOB-190's descriptions, put BOB-253 in R4 and ordered R4 as agreed.
   Then poe starts BOB-239's session (Toad writes the library).
