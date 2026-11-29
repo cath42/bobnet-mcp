@@ -123,6 +123,18 @@ describe("supervisor_ask (ADR 0019; BOB-273, BOB-275)", () => {
     expect(await ok(supervisor(), { ...weekly, key: "usage-limit-exhausted:mbp-1:2026-11-30T03:00:00.000Z" })).toMatchObject({ ref: "A-2", existing: false });
   });
 
+  it("from two laptops with the same weekly key makes one row, the first laptop's", async () => {
+    await bobnet();
+    const one = await ok(supervisor("mbp-1"), weekly);
+    const two = await ok(supervisor("ubu1"), { ...weekly, context: "Laptop ubu1. Stopped by it: Toad w_b." });
+    expect(two).toEqual({ ref: one.ref, seq: expect.any(Number), existing: true });
+    expect(await rows()).toEqual([expect.objectContaining({ ref: "A-1", asked_by: "supervisor@mbp-1" })]);
+    // The key is per project: another project's Waits gets its own row.
+    await ok(owner, { op: "create_project", key: "helix", name: "Helix", prefix: "LAND" });
+    expect(await ok(supervisor("ubu1", ["bobnet", "helix"]), { ...weekly, project: "helix" })).toMatchObject({ ref: "A-1", existing: false });
+    expect(await rows()).toHaveLength(2);
+  });
+
   it("is refused for a project the connection doesn't serve, from an agent's connection, and from the owner", async () => {
     await bobnet();
     await ok(owner, { op: "create_project", key: "helix", name: "Helix", prefix: "LAND" });
@@ -139,5 +151,20 @@ describe("supervisor_ask (ADR 0019; BOB-273, BOB-275)", () => {
       ["A-1", null],
       ["A-2", null],
     ]);
+  });
+
+  it("goes over the wire from each laptop's registered supervisor, and not from an agent's connection", async () => {
+    await bobnet();
+    const sup = async (n: 1 | 2) => {
+      const c = await Client.open(await laptopToken(n));
+      await c.request({ t: "register", name: "poe", supervisor: true, projects: ["bobnet"] });
+      return c;
+    };
+    const [one, two] = [await sup(1), await sup(2)];
+    await expect(one.request({ t: "board_op", as: "poe", op: weekly })).resolves.toEqual({ ref: "A-1", seq: expect.any(Number), existing: false });
+    await expect(two.request({ t: "board_op", as: "poe", op: weekly })).resolves.toEqual({ ref: "A-1", seq: expect.any(Number), existing: true });
+    const mario = await agent(1, "Mario");
+    await expect(mario.request({ t: "board_op", as: "Mario", op: { ...weekly, key: "other" } })).rejects.toMatchObject({ code: "forbidden" });
+    expect(await rows()).toEqual([expect.objectContaining({ ref: "A-1", asked_by: "poe@mbp-1", ask_key: WEEKLY })]);
   });
 });
