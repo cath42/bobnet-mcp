@@ -99,7 +99,8 @@ CREATE TABLE IF NOT EXISTS usage_holds (          -- one row per limit episode o
   state TEXT NOT NULL,         -- holding | woken | waits | closed
   hit_at TEXT NOT NULL, closed_at TEXT,
   told_paused INTEGER NOT NULL DEFAULT 0,
-  waits_key TEXT, waits_ref TEXT       -- ADR 0019's key, and the A-n it got
+  waits_key TEXT, waits_ref TEXT,      -- ADR 0019's key, and the A-n it got
+  first_resets_at TEXT, waits_why TEXT -- built (review A, m4): the exhausted key's reset; not_resumable | exhausted
 );
 CREATE TABLE IF NOT EXISTS limit_parked (         -- what the episode interrupted
   hold_id INTEGER NOT NULL, unit TEXT NOT NULL,   -- "lead:<project>/<role>" or "worker:<root id>"
@@ -246,9 +247,14 @@ resumes more than twice for one limit (Mario's wording, `product/R4-walkthrough.
 - **Sending.** The ask goes through the board outbox (`flushBoardReports`, `:3460`), which retries
   until the broker answers. The returned ref is stored in `waits_ref`. A replay, a restart, or the
   other laptop writes nothing new and gets the same ref back.
-- **Once.** The episode asks at most once (`waits_key` set). Marking the action done changes
-  nothing in the supervisor (ruling 1: nothing retries). The hold lifts at `resets_at`, or when poe
-  clears it (§9).
+- **Once per limit** (amended by review A, M2). Each key is asked at most once (`waits_key` holds the
+  latest). In `waits`, a non-resumable hit whose key isn't the one asked makes its own ask and poe's
+  not-resumable line, e.g. a weekly limit after an exhausted 5-hour one. A 5-hour hit only extends the
+  hold. Marking the action done changes nothing in the supervisor (ruling 1: nothing retries). The hold
+  lifts at `resets_at`, or when poe clears it (§9).
+- **Going to Waits stops queued respawns** (review A, M1). A wake's respawn still queued when the
+  episode goes to `waits` is taken out of the queue, and its unit is parked again, so nothing resumes
+  at the lift.
 - **An old broker.** Before ADR 0019 is accepted and deployed, the broker refuses an op it doesn't
   know with `invalid`, which is final (`:148`). The supervisor then sends poe, once,
   `Please put this on Casper's Waits (board_ask): <text>`. poe spends a few tokens, and only on this
