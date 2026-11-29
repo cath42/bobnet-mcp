@@ -6,7 +6,7 @@ feature: BOB-253
 ---
 # A gated criterion is carried out on Casper's recorded ruling; criteria are dropped or moved, never deleted
 
-- **Status:** accepted (Toad, 2026-11-29), for BOB-253 (session `BOB-253 design A`). Amends ADR 0001
+- **Status:** accepted (Casper, Q-27 "a: Accept ADR 0018 as written", 2026-11-29), for BOB-253 (session `BOB-253 design A`). Amends ADR 0001
   §2 (the `criteria` table) and §5 (Casper's gates). The build is in `architecture/bob253/design-A.md`.
   Line numbers are at e249d88.
 
