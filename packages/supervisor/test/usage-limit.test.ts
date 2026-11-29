@@ -437,7 +437,7 @@ describe("telling poe and Casper's Waits (BOB-188 §7)", () => {
     // The resume meets it again: attempt 2 at the next reset.
     const reset2 = RESET + 5 * 3_600_000;
     play(s.sessions[1]!, limit("five-hour", reset2));
-    await until(() => s.view().state === "holding");
+    await until(() => s.view().state === "holding" && s.view().parked?.[0]?.state === "parked");
     expect(s.view()).toMatchObject({ attempt: 1, parked: [{ unit: `worker:${first.id}`, state: "parked" }] });
     await until(() => toPoe(s.broker).some((b) => b.startsWith("Usage limit (5-hour) hit again on mbp-1 after resume 1 of 2")));
     clock = reset2 + 60_000;

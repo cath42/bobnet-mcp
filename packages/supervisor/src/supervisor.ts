@@ -557,6 +557,8 @@ export class Supervisor {
   private waking = false;
   /** The episode poe last cleared: a wake under way stops (§9). */
   private holdCleared: number | null = null;
+  /** Worker runs a limit has hit and that haven't exited: poe's lines wait for them to park (§7). */
+  private readonly limitHitRuns = new Set<string>();
   /** The usage limits' clock (§11); tests give their own. */
   private readonly now: () => number;
 
@@ -3125,6 +3127,7 @@ export class Supervisor {
     const w = this.store.worker(id);
     this.store.audit("supervisor", "limit:hit", id, { kind: hit.kind, limit_type: hit.limitType, resets_at: hit.resetsAt, subagent: hit.subagent, change, hold: h.id, state: h.state, attempt: h.attempt });
     if (w && isLead(w) && !hit.subagent) this.store.park(h.id, leadUnit(w.project, w.role), id);
+    else if (w && !hit.subagent) this.limitHitRuns.add(id);
     if (change === "opened" || change === "again") void this.tellPaused(h.id);
     if (change === "waits") void this.toWaits(h.id);
     this.writeStatus();
@@ -3197,9 +3200,24 @@ export class Supervisor {
     return this.config.projects.get(w.project)?.roles.get(w.role)?.name ?? w.role;
   }
 
-  /** poe's paused line, once per hold (§7): a little after the hit, so the runs meeting it too are parked. */
-  private async tellPaused(holdId: number): Promise<void> {
+  /**
+   * Before poe is told (§7): the worker runs the limit ended have exited and parked (a few seconds at
+   * most), and a little more, so the runs meeting it too are parked.
+   */
+  private async settleHits(): Promise<void> {
+    const exits = [...this.limitHitRuns].flatMap((id) => {
+      const r = this.runs.get(id);
+      return r ? [r.exited] : [];
+    });
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([Promise.all(exits), new Promise<void>((r) => (timer = setTimeout(r, LIMIT_TELL_MS).unref()))]);
+    clearTimeout(timer);
     await this.sleep(LIMIT_TELL_MS);
+  }
+
+  /** poe's paused line, once per hold (§7), once the runs it stopped are parked. */
+  private async tellPaused(holdId: number): Promise<void> {
+    await this.settleHits();
     // Shut down meanwhile: the store may be closed.
     if (this.closing) return;
     const h = this.store.hold(holdId);
@@ -3216,7 +3234,7 @@ export class Supervisor {
    * for the episode, through the board outbox, keyed so a replay or the other laptop makes no second row.
    */
   private async toWaits(holdId: number): Promise<void> {
-    await this.sleep(LIMIT_TELL_MS);
+    await this.settleHits();
     if (this.closing) return;
     const h = this.store.hold(holdId);
     if (!h || h.state !== "waits" || h.waits_key) return;
@@ -3551,6 +3569,7 @@ export class Supervisor {
     const run = this.runs.get(id);
     this.runs.delete(id);
     this.stopping.delete(id);
+    this.limitHitRuns.delete(id);
     // An upgrade waiting for idle looks again once this end is recorded (ADR 0008 §4); not in a shutdown,
     // whose stops aren't idle: the next process fails the waiting row (BOB-93).
     setImmediate(() => {
