@@ -13,6 +13,7 @@ import {
   type BoardTold,
   type BoardWritten,
   type CriterionRecord,
+  type CriterionRuling,
   type GrantField,
   type GrantRecord,
   type OverviewRow,
@@ -22,6 +23,7 @@ import {
   type QuestionEdit,
   type QuestionRecord,
   type ReleaseRecord,
+  type Ruling,
   type RunOutcome,
   type RunRecord,
   type CiRunRecord,
@@ -241,6 +243,36 @@ interface SessionRow {
   commit_sha: string | null;
   closed_by: string | null;
   [k: string]: SqlStorageValue;
+}
+
+interface CriterionRow {
+  pk: number;
+  item: number;
+  section: "ac" | "dod";
+  ord: number;
+  text: string;
+  evidence: string | null;
+  state: "open" | "checked";
+  checked_by: string | null;
+  checked_at: string | null;
+  casper_gate: number;
+  dropped_at: string | null;
+  dropped_by: string | null;
+  drop_reason: string | null;
+  moved_to: number | null;
+  moved_from: number | null;
+  [k: string]: SqlStorageValue;
+}
+
+type RulingAct = CriterionRuling["act"];
+
+/** A ruling as the store found it: the question cited, or his words with where and when; `shown` is the event's. */
+interface CitedRuling {
+  question: number | null;
+  words: string;
+  where: string | null;
+  when: string | null;
+  shown: string;
 }
 
 interface QuestionRow {
@@ -1934,32 +1966,141 @@ export class BoardStore {
       if (c.casper_gate) changes.push([`${c.section} #${ord} casper_gate`, null, true]);
       return { ref, seq: tx.event("criteria", "items", row.pk, ref, changes) };
     }
-    const crit = this.sql
-      .exec<{ pk: number; text: string; evidence: string | null; state: string; casper_gate: number }>(
-        "SELECT * FROM criteria WHERE item = ? AND section = ? AND ord = ?",
-        row.pk,
-        c.section,
-        c.n,
-      )
-      .toArray()[0];
+    const crit = this.sql.exec<CriterionRow>("SELECT * FROM criteria WHERE item = ? AND section = ? AND ord = ?", row.pk, c.section, c.n).toArray()[0];
     if (!crit) throw new BoardError("invalid", `${ref} has no ${c.section} #${c.n}`);
     const name = `${c.section} #${c.n}`;
+    const said = `${ref} ${c.section === "dod" ? "DoD" : "AC"} ${c.n}`;
+    // A dropped criterion is final: it stays as history, and its number stays taken (ADR 0018).
+    if (crit.dropped_at !== null) {
+      const where = crit.moved_to === null ? (crit.drop_reason ?? "") : `moved to ${this.criterionName(crit.moved_to, true)}`;
+      throw new BoardError("conflict", `${said} was dropped ${crit.dropped_at}: ${where}`);
+    }
     if (c.action === "edit") {
       if (crit.text === c.text) return { ref, seq: 0 };
       this.sql.exec("UPDATE criteria SET text = ? WHERE pk = ?", c.text, crit.pk);
       return { ref, seq: tx.event("criteria", "items", row.pk, ref, [[name, crit.text, c.text]]) };
     }
-    if (crit.casper_gate === 1) ownerOnly(tx.caller, `${ref} ${name} is Casper's acceptance: checking it`);
+
+    // Casper's acceptance is his, or carried out on his recorded ruling; gating tightens, so it needs nothing more.
+    const act: RulingAct | null = c.action === "gate" ? (c.casper_gate ? null : "ungate") : c.action;
+    if (act === null && c.ruling) throw new BoardError("invalid", `Gating ${said} needs no ruling: only ending his gate does`);
+    if (act !== null && crit.casper_gate === 1 && tx.caller.kind !== "owner" && !c.ruling) {
+      throw new BoardError(
+        "forbidden",
+        `${said} is Casper's acceptance: the owner, or you with his ruling (ruling: {ref} of a question he answered or an action he marked done, or his words verbatim with where and when)`,
+      );
+    }
+    const ruling = c.ruling ? this.cited(tx, p, c.ruling) : null;
+    const ruled = (seq: number): BoardWritten => {
+      if (ruling && act && seq) {
+        this.sql.exec(
+          "INSERT INTO criterion_rulings (criterion, act, question, words, said_where, said_when, by, at, event) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          crit.pk,
+          act,
+          ruling.question,
+          ruling.question === null ? ruling.words : null,
+          ruling.where,
+          ruling.when,
+          tx.who,
+          tx.at,
+          seq,
+        );
+      }
+      return { ref, seq };
+    };
+    const rulingChange = (): Change[] => (ruling ? [[`${name} ruling`, null, ruling.shown]] : []);
+
     if (c.action === "check") {
       if (crit.state === "checked" && crit.evidence === c.evidence) return { ref, seq: 0 };
       this.sql.exec("UPDATE criteria SET state = 'checked', evidence = ?, checked_by = ?, checked_at = ? WHERE pk = ?", c.evidence, tx.who, tx.at, crit.pk);
-      const changes: Change[] = [[`${name} evidence`, crit.evidence, c.evidence]];
+      const changes: Change[] = [[`${name} evidence`, crit.evidence, c.evidence], ...rulingChange()];
       if (crit.state !== "checked") changes.unshift([`${name} state`, crit.state, "checked"]);
-      return { ref, seq: tx.event("criteria", "items", row.pk, ref, changes) };
+      return ruled(tx.event("criteria", "items", row.pk, ref, changes));
     }
-    if (crit.state === "open") return { ref, seq: 0 };
-    this.sql.exec("UPDATE criteria SET state = 'open', checked_by = NULL, checked_at = NULL WHERE pk = ?", crit.pk);
-    return { ref, seq: tx.event("criteria", "items", row.pk, ref, [[`${name} state`, "checked", "open"]], c.reason) };
+    if (c.action === "uncheck") {
+      if (crit.state === "open") return { ref, seq: 0 };
+      this.sql.exec("UPDATE criteria SET state = 'open', checked_by = NULL, checked_at = NULL WHERE pk = ?", crit.pk);
+      return ruled(tx.event("criteria", "items", row.pk, ref, [[`${name} state`, "checked", "open"], ...rulingChange()], c.reason));
+    }
+    if (c.action === "gate") {
+      const gate = c.casper_gate ? 1 : 0;
+      if (crit.casper_gate === gate) return { ref, seq: 0 };
+      this.sql.exec("UPDATE criteria SET casper_gate = ? WHERE pk = ?", gate, crit.pk);
+      return ruled(tx.event("criteria", "items", row.pk, ref, [[`${name} casper_gate`, crit.casper_gate === 1, c.casper_gate], ...rulingChange()], c.reason));
+    }
+
+    // Dropped or moved, never deleted: the row stays with its state, evidence and gate, as history (ADR 0018).
+    if (row.type === "bug" && c.section === "ac" && this.acOf(row.pk).total === 1) {
+      throw new BoardError("conflict", `${said} is ${ref}'s last acceptance criterion, and ${ref} is a bug: ${BUG_DONE}`);
+    }
+    const drop = (movedTo: number | null) =>
+      this.sql.exec("UPDATE criteria SET dropped_at = ?, dropped_by = ?, drop_reason = ?, moved_to = ? WHERE pk = ?", tx.at, tx.who, c.reason, movedTo, crit.pk);
+    if (c.action === "drop") {
+      drop(null);
+      return ruled(tx.event("criteria", "items", row.pk, ref, [[`${name} dropped`, null, c.reason], ...rulingChange()], c.reason));
+    }
+    const to = this.item(p, c.to);
+    const toRef = this.refOf(to.pk);
+    if (to.pk === row.pk) throw new BoardError("invalid", `${said} is on ${ref} already: a move is to another item`);
+    if (to.archived_at) throw new BoardError("invalid", `${toRef} is archived; restore it first`);
+    this.rules.require(tx.caller, p, "criteria", this.scope(to), toRef);
+    if (crit.state === "open" && to.status === "Done") throw new BoardError("conflict", `${toRef} is Done: a Done item never gets an open criterion`);
+    const ord = this.sql.exec<{ n: number }>("SELECT coalesce(max(ord), 0) + 1 AS n FROM criteria WHERE item = ? AND section = ?", to.pk, c.section).one().n;
+    const moved = this.sql
+      .exec<{ pk: number }>(
+        `INSERT INTO criteria (item, section, ord, text, evidence, state, checked_by, checked_at, casper_gate, moved_from)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING pk`,
+        to.pk,
+        c.section,
+        ord,
+        crit.text,
+        crit.evidence,
+        crit.state,
+        crit.checked_by,
+        crit.checked_at,
+        crit.casper_gate,
+        crit.pk,
+      )
+      .one().pk;
+    drop(moved);
+    const there = `${c.section} #${ord}`;
+    const seq = tx.event("criteria", "items", row.pk, ref, [[`${name} dropped`, null, c.reason], [`${name} moved_to`, null, `${toRef} ${there}`], ...rulingChange()], c.reason);
+    const arrived: Change[] = [[there, null, crit.text], [`${there} moved_from`, null, `${ref} ${name}`]];
+    if (crit.casper_gate === 1) arrived.push([`${there} casper_gate`, null, true]);
+    if (crit.state === "checked") arrived.push([`${there} state`, null, "checked"]);
+    if (crit.evidence !== null) arrived.push([`${there} evidence`, null, crit.evidence]);
+    tx.event("criteria", "items", to.pk, toRef, arrived, c.reason);
+    return ruled(seq);
+  }
+
+  /**
+   * Casper's ruling as cited (ADR 0018): a question of this project he answered or an action he marked
+   * done, or his words verbatim with where and when, which need the right to record his words.
+   */
+  private cited(tx: Tx, p: ProjectRow, r: Ruling): CitedRuling {
+    if ("words" in r) {
+      this.rules.requireFlag(tx.caller, p, "questions");
+      return { question: null, words: r.words, where: r.where, when: r.when, shown: `"${r.words}" (${r.where}, ${r.when})` };
+    }
+    const q = this.question(p, r.ref);
+    if (q.state !== "answered" && q.state !== "done") throw new BoardError("invalid", `${q.ref} is ${q.state}: only an answered question or a done action is a ruling`);
+    return { question: q.pk, words: this.saidIn(q), where: null, when: null, shown: q.ref };
+  }
+
+  /** His words in an answered question or a done action: the words, else the option he picked, else "done". */
+  private saidIn(q: QuestionRow): string {
+    if (q.answer_words !== null) return q.answer_words;
+    if (q.answer_key !== null) {
+      const o = this.sql.exec<{ text: string }>("SELECT text FROM question_options WHERE question = ? AND key = ?", q.pk, q.answer_key).toArray()[0];
+      return o ? `${q.answer_key}: ${o.text}` : q.answer_key;
+    }
+    return "done";
+  }
+
+  /** "LAND-258 ac #3", as events name it, or "LAND-258 AC 3", as messages do. */
+  private criterionName(pk: number, said = false): string {
+    const c = this.sql.exec<{ item: number; section: string; ord: number }>("SELECT item, section, ord FROM criteria WHERE pk = ?", pk).one();
+    return `${this.refOf(c.item)} ${said ? `${c.section === "dod" ? "DoD" : "AC"} ` : `${c.section} #`}${c.ord}`;
   }
 
   private slot(tx: Tx, op: Op<"slot">): BoardWritten {
@@ -3491,9 +3632,11 @@ export class BoardStore {
     return p;
   }
 
-  /** An item's acceptance criteria: how many, and how many still open. */
+  /** An item's live acceptance criteria: how many, and how many still open. A dropped one counts nowhere. */
   private acOf(item: number): { total: number; open: number } {
-    const c = this.sql.exec<{ total: number; open: number | null }>("SELECT count(*) AS total, sum(state = 'open') AS open FROM criteria WHERE item = ? AND section = 'ac'", item).one();
+    const c = this.sql
+      .exec<{ total: number; open: number | null }>("SELECT count(*) AS total, sum(state = 'open') AS open FROM criteria WHERE item = ? AND section = 'ac' AND dropped_at IS NULL", item)
+      .one();
     return { total: c.total, open: c.open ?? 0 };
   }
 
