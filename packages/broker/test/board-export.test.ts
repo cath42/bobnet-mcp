@@ -167,6 +167,31 @@ describe("export (ADR 0001 §11)", () => {
 });
 
 describe("import (ADR 0001 §11)", () => {
+  it("carries a supervisor's ask's key through a round trip, and takes an older document without it (ADR 0019 §3; BOB-273)", async () => {
+    await helix();
+    const serving: BoardCaller = { kind: "agent", name: "supervisor", laptop: "mbp-1", supervisor: true, ctx: null, serves: ["helix"] };
+    const key = "usage-limit:weekly:2026-12-05T09:00:00.000Z";
+    const ask = { op: "supervisor_ask" as const, project: "helix", key, text: "Weekly usage limit reached. Nothing resumes by itself." };
+    expect(await ok(serving, ask)).toMatchObject({ ref: "A-1", existing: false });
+    const doc = await exported();
+    expect(doc.projects[0]!.questions.map((q) => [q.ref, q.asked_by, q.ask_key])).toEqual([
+      ["Q-1", "Picard@mbp-1", null],
+      ["A-1", "supervisor@mbp-1", key],
+    ]);
+    await reset();
+    expect(await imported(doc)).toMatchObject({ ok: true });
+    expect(comparable(await exported())).toEqual(comparable(doc));
+    // Once per key holds across the import.
+    expect(await ok(serving, ask)).toMatchObject({ ref: "A-1", existing: true });
+    // A document from before migration 11 has no ask_key: its questions import with none.
+    const older = { ...doc, projects: doc.projects.map((p) => ({ ...p, questions: p.questions.map(({ ask_key: _, ...q }) => q) })) };
+    expect(older.projects[0]!.questions[1]).not.toHaveProperty("ask_key");
+    await reset();
+    expect(await imported(older)).toMatchObject({ ok: true });
+    expect((await exported()).projects[0]!.questions.map((q) => q.ask_key)).toEqual([null, null]);
+    expect(await ok(serving, ask)).toMatchObject({ ref: "A-2", existing: false });
+  });
+
   it("rebuilds an empty board from its export, history kept, plus one event saying where it came from", async () => {
     const { f1 } = await helix();
     const doc = await exported();

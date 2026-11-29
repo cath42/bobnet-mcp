@@ -1660,6 +1660,8 @@ export class BoardStore {
         return this.closeSession(tx, op);
       case "ask":
         return this.ask(tx, op);
+      case "supervisor_ask":
+        return this.supervisorAsk(tx, op);
       case "edit_question":
         return this.editQuestion(tx, op);
       case "record_answer":
@@ -2540,6 +2542,33 @@ export class BoardStore {
   private ask(tx: Tx, op: Op<"ask">): BoardWritten {
     const p = tx.project(this.project(op.project));
     this.rules.requireFlag(tx.caller, p, "questions");
+    return this.newQuestion(tx, p, op, null);
+  }
+
+  /**
+   * A question or action the supervisor raises itself (ADR 0019): over its own connection, for a project it serves,
+   * asked as its address. Once per (project, key), ever: a repeat writes nothing and answers the first row's ref,
+   * whatever its state, so a replay of its outbox, or the other laptop meeting the same limit, makes no second row.
+   */
+  private supervisorAsk(tx: Tx, op: Op<"supervisor_ask">): BoardWritten & { existing: boolean } {
+    const caller = tx.caller;
+    if (caller.kind !== "agent" || !caller.supervisor) throw new BoardError("forbidden", "supervisor_ask is made only by a laptop's supervisor, over its own connection; an agent asks with ask");
+    const p = tx.project(this.project(op.project));
+    if (!(caller.serves ?? []).includes(p.key)) {
+      throw new BoardError("forbidden", `${caller.laptop}'s supervisor didn't register ${p.key} as a project it serves on the board, so it asks nothing there`);
+    }
+    const had = this.sql.exec<{ ref: string }>("SELECT ref FROM questions WHERE project = ? AND ask_key = ?", p.pk, op.key).toArray()[0];
+    if (had) return { ref: had.ref, seq: 0, existing: true };
+    return { ...this.newQuestion(tx, p, { ...op, options: [] }, op.key), existing: false };
+  }
+
+  /** A new question or action, numbered in its project, with its options and what it holds; `askKey` is a supervisor's. */
+  private newQuestion(
+    tx: Tx,
+    p: ProjectRow,
+    op: Pick<Op<"ask">, "kind" | "text" | "context" | "options" | "holds" | "holds_sessions" | "needed_before">,
+    askKey: string | null,
+  ): BoardWritten {
     const holds = this.items(p, op.holds);
     // One row per session held: the table's UNIQUE can't see a repeat, its item being NULL.
     const holdSessions = [...new Map(op.holds_sessions.map((s) => this.session(p, s)).map((s) => [s.pk, s])).values()];
@@ -2556,8 +2585,8 @@ export class BoardStore {
     const ref = `${op.kind === "question" ? "Q" : "A"}-${n}`;
     const pk = this.sql
       .exec<{ pk: number }>(
-        `INSERT INTO questions (project, ref, kind, text, context, asked_by, session, needed_before_item, needed_before_release, needed_before_text, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING pk`,
+        `INSERT INTO questions (project, ref, kind, text, context, asked_by, session, needed_before_item, needed_before_release, needed_before_text, created_at, ask_key)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING pk`,
         p.pk,
         ref,
         op.kind,
@@ -2569,9 +2598,11 @@ export class BoardStore {
         nbRelease?.pk ?? null,
         nbText,
         tx.at,
+        askKey,
       )
       .one().pk;
     const changes: Change[] = [["kind", null, op.kind], ["text", null, op.text], ["context", null, op.context], ["asked_by", null, tx.who]];
+    if (askKey !== null) changes.push(["ask_key", null, askKey]);
     if (nb) changes.push(["needed_before", null, nbItem ? this.refOf(nbItem.pk) : (nbRelease?.ref ?? nbText)]);
     op.options.forEach((o, i) => {
       this.sql.exec("INSERT INTO question_options (question, ord, key, text, recommended) VALUES (?, ?, ?, ?, ?)", pk, i + 1, o.key, o.text, o.recommended ? 1 : 0);
@@ -2585,7 +2616,7 @@ export class BoardStore {
       this.sql.exec("INSERT INTO question_holds (project, question, session) VALUES (?, ?, ?)", p.pk, pk, s.pk);
       changes.push(["holds", null, this.sessionName(s)]);
     }
-    return { ref, seq: tx.event("ask", "questions", pk, ref, changes) };
+    return { ref, seq: tx.event(askKey === null ? "ask" : "supervisor_ask", "questions", pk, ref, changes) };
   }
 
   /**

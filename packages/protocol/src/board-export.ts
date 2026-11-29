@@ -144,6 +144,8 @@ const Question = z.object({
   created_at: at,
   options: z.array(z.object({ key: z.string().min(1), text: z.string(), recommended: z.boolean() })),
   holds: z.array(z.union([z.object({ item: ItemRef }), z.object({ session: SessionRef })])),
+  /** A supervisor's ask's key (ADR 0019 §3); an older document has none. */
+  ask_key: z.string().min(1).max(200).nullable().optional(),
 });
 
 const Run = z.object({

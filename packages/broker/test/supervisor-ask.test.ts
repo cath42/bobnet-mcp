@@ -84,3 +84,60 @@ describe("board migration 11: questions.ask_key (ADR 0019 §3; BOB-272)", () => 
   });
 });
 
+describe("supervisor_ask (ADR 0019; BOB-273, BOB-275)", () => {
+  it("makes one ordinary action on Waits, asked by the supervisor's address, with its key", async () => {
+    await bobnet();
+    expect(await ok(supervisor(), { ...weekly, holds: ["BOB-1"] })).toEqual({ ref: "A-1", seq: expect.any(Number), existing: false });
+    expect(await rows()).toEqual([{ ref: "A-1", kind: "action", asked_by: "supervisor@mbp-1", ask_key: WEEKLY, state: "open" }]);
+    const { waits } = await ok(owner, { op: "waits" });
+    expect(waits).toEqual([expect.objectContaining({ project: "bobnet", ref: "A-1", kind: "action", text: weekly.text, asked_by: "supervisor@mbp-1" })]);
+    const { question, history } = await ok(owner, { op: "get", project: "bobnet", ref: "A-1", history: true });
+    expect(question).toMatchObject({ ref: "A-1", kind: "action", asked_by: "supervisor@mbp-1", context: weekly.context, state: "open" });
+    expect(history).toEqual([
+      expect.objectContaining({
+        op: "supervisor_ask",
+        actor: expect.objectContaining({ kind: "agent", who: "supervisor@mbp-1" }),
+        changes: expect.arrayContaining([{ field: "ask_key", old: null, new: WEEKLY }, { field: "holds", old: null, new: "BOB-1" }]),
+      }),
+    ]);
+    // An action is the default; a question it may ask too, and Casper answers it as any other.
+    expect((await ok(supervisor(), { ...weekly, key: "sandbox:mbp-1", kind: "question", text: "Sandbox can't run on mbp-1. Reinstall?" })).ref).toBe("Q-1");
+    await ok(owner, { op: "mark_done", project: "bobnet", ref: "A-1" });
+    expect((await rows()).map((r) => r["state"])).toEqual(["done", "open"]);
+  });
+
+  it("twice with one key gives one row and the same ref, and writes no event, whatever the row's state", async () => {
+    await bobnet();
+    const first = await ok(supervisor(), weekly);
+    const seen = await events();
+    expect(await ok(supervisor(), weekly)).toEqual({ ref: first.ref, seq: expect.any(Number), existing: true });
+    // Another text under the same key is the same limit: still the first row.
+    expect(await ok(supervisor(), { ...weekly, text: "Weekly limit, again" })).toMatchObject({ ref: first.ref, existing: true });
+    expect(await events()).toBe(seen);
+    await ok(owner, { op: "mark_done", project: "bobnet", ref: first.ref! });
+    const done = await events();
+    expect(await ok(supervisor(), weekly)).toMatchObject({ ref: first.ref, existing: true });
+    expect(await events()).toBe(done);
+    expect(await rows()).toHaveLength(1);
+    // Another key is another limit.
+    expect(await ok(supervisor(), { ...weekly, key: "usage-limit-exhausted:mbp-1:2026-11-30T03:00:00.000Z" })).toMatchObject({ ref: "A-2", existing: false });
+  });
+
+  it("is refused for a project the connection doesn't serve, from an agent's connection, and from the owner", async () => {
+    await bobnet();
+    await ok(owner, { op: "create_project", key: "helix", name: "Helix", prefix: "LAND" });
+    expect(await refused(supervisor("mbp-1", ["helix"]), weekly)).toMatchObject({ code: "forbidden", message: expect.stringContaining("didn't register bobnet") });
+    expect(await refused(supervisor("mbp-1", []), weekly)).toMatchObject({ code: "forbidden" });
+    // An agent with the questions grant asks with ask, never by key.
+    expect(await refused(peer("Mario"), weekly)).toMatchObject({ code: "forbidden", message: expect.stringContaining("an agent asks with ask") });
+    expect(await refused(owner, weekly)).toMatchObject({ code: "forbidden" });
+    expect(await rows()).toEqual([]);
+    // ask is unchanged: no key, a new row each time.
+    await ok(peer("Mario"), { op: "ask", project: "bobnet", kind: "action", text: weekly.text });
+    await ok(peer("Mario"), { op: "ask", project: "bobnet", kind: "action", text: weekly.text });
+    expect((await rows()).map((r) => [r["ref"], r["ask_key"]])).toEqual([
+      ["A-1", null],
+      ["A-2", null],
+    ]);
+  });
+});

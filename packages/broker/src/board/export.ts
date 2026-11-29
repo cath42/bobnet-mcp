@@ -260,6 +260,7 @@ export function exportBoard(sql: SqlStorage, by: Reader, source: string | null =
         holds: all<Rows<{ item: number | null; session: number | null }>>("SELECT item, session FROM question_holds WHERE question = ? ORDER BY rowid", q["pk"]).map((h) =>
           h.item !== null ? { item: ref(h.item)! } : { session: session(h.session)! },
         ),
+        ask_key: str(q["ask_key"]),
       })),
       runs: all<Row>("SELECT * FROM runs WHERE project = ? ORDER BY pk", pk).map((r) => ({
         id: r["id"] as string,
@@ -616,8 +617,8 @@ function importProject(sql: SqlStorage, p: ExportProject, doc: BoardExport, at: 
     const pk = sql
       .exec<{ pk: number }>(
         `INSERT INTO questions (project, ref, kind, text, context, asked_by, session, needed_before_item, needed_before_release, needed_before_text, state,
-                                answer_key, answer_words, answered_by, answered_at, answered_via, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING pk`,
+                                answer_key, answer_words, answered_by, answered_at, answered_via, created_at, ask_key)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING pk`,
         project,
         q.ref,
         q.kind,
@@ -635,6 +636,7 @@ function importProject(sql: SqlStorage, p: ExportProject, doc: BoardExport, at: 
         q.answered_at,
         q.answered_via,
         q.created_at,
+        q.ask_key ?? null,
       )
       .one().pk;
     questionPk.set(q.ref, pk);
