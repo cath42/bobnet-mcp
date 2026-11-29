@@ -252,3 +252,8 @@ export function fixture(name: "five-hour" | "seven-day" | "subagent"): SDKMessag
     .filter(Boolean)
     .map((l) => JSON.parse(l) as SDKMessage);
 }
+
+/** Plays a fixture into a session; its result gets the modelUsage every real result carries. */
+export function play(s: FakeSession, msgs: SDKMessage[]): void {
+  for (const m of msgs) s.emit((m.type === "result" ? { ...m, modelUsage: {}, total_cost_usd: 0 } : m) as SDKMessage);
+}

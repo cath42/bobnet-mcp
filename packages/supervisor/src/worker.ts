@@ -5,6 +5,7 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 import type { CanUseTool, HookCallback, McpServerConfig, Options, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { TokenCounts } from "@bobnet/protocol";
 import { BILLING_ENV, configDir, type RoleConfig } from "./config.ts";
+import { isModelOk, type LimitHit, limitHit } from "./limits.ts";
 
 // One headless Claude Code session per worker, on the Agent SDK. Input is a
 // stream, so the supervisor can hand a running worker a message mid-task; the
@@ -45,9 +46,10 @@ export function sumTokens(list: TokenCounts[]): TokenCounts {
 
 export const ZERO_USAGE: Usage = { tokens: { input: 0, output: 0, cache_read: 0, cache_write: 0 } };
 
+/** `limit`: the run ended on a usage limit its main thread met (BOB-188 §1). */
 export type Outcome =
   | { state: "done"; result: string }
-  | { state: "failed"; error: string }
+  | { state: "failed"; error: string; limit?: LimitHit }
   | { state: "stopped"; reason: string };
 
 const GRACE_MS = 10_000;
@@ -136,6 +138,10 @@ export interface WorkerRunOptions {
   promptRefs?: string[];
   /** A turn has taken input that carried these inbox messages (the CLI stamps its reply with the input's uuid). */
   onInputTaken?: (refs: string[]) => void;
+  /** A usage limit was hit, once per hit: a rate_limit_event and its synthetic answer are one (BOB-188 §1). A subagent's counts too. */
+  onLimit?: (hit: LimitHit) => void;
+  /** A real model answer on the main thread, once per answer: the account answers. */
+  onModelOk?: () => void;
   onExit: (outcome: Outcome) => void;
 }
 
@@ -186,6 +192,12 @@ export class WorkerRun {
    */
   private parked: Outcome | null = null;
   private parkedTimer: NodeJS.Timeout | null = null;
+  /** The turn's hits: the last told (a hit's event and its synthetic answer are one), the event's (to fill a bare answer), the main thread's. */
+  private hitTold: string | null = null;
+  private hitEvent: LimitHit | null = null;
+  private mainHit: LimitHit | null = null;
+  /** The answer onModelOk last fired for: its content blocks repeat it. */
+  private okTold: string | null = null;
 
   constructor(opts: WorkerRunOptions) {
     this.opts = opts;
@@ -380,6 +392,7 @@ export class WorkerRun {
         this.write(msg);
         this.track(msg);
         this.taken(msg);
+        this.limits(msg);
         this.opts.onEvent(msg);
         if (msg.type === "system" && msg.subtype === "init" && this.opts.remoteControl && !this.remote) void this.startRemoteControl();
         if (msg.type === "assistant") {
@@ -406,6 +419,14 @@ export class WorkerRun {
           this.nextTurn = null;
           this.toolsInFlight = 0;
           this.opts.onInterrupted?.();
+        } else if (msg.type === "result" && this.mainHit && msg.is_error && !this.stopReason) {
+          // A usage limit ended the turn (BOB-188 §1): it ends failed, not done, and not parked for its
+          // background tasks, whose end could only wake a turn that fails.
+          const hit = this.mainHit;
+          this.unpark();
+          this.result = { state: "failed", error: `usage limit: ${hit.limitType ?? "unknown"}, resets ${hit.resetsAt ?? "unknown"}`, limit: hit };
+          this.input.end();
+          this.query?.close();
         } else if (msg.type === "result" && this.backgroundTasks > 0 && !this.stopReason) {
           // Its turn is over, not its work (Casper, 2026-11-12): a background command it started (a long
           // build) wakes it when it ends, and it ends at a result with nothing left running.
@@ -423,6 +444,8 @@ export class WorkerRun {
           // and the worker with it, past its result.
           this.query?.close();
         }
+        // The next turn's hits are its own.
+        if (msg.type === "result") this.hitTold = this.hitEvent = this.mainHit = null;
       }
     } catch (err) {
       if (!this.result && !this.stopReason) this.result = { state: "failed", error: (err as Error).message };
@@ -440,6 +463,31 @@ export class WorkerRun {
         this.opts.onExit(outcome);
       } finally {
         this.markExited();
+      }
+    }
+  }
+
+  /**
+   * Usage limits as the stream says them (BOB-188 §1). A hit is told once: its rate_limit_event and the
+   * synthetic answer after it carry the same type and reset. A bare answer (no rate_limit_info) takes
+   * the event's. The main thread's hit decides the turn's end; a turn's result starts the next afresh.
+   */
+  private limits(msg: SDKMessage): void {
+    const hit = limitHit(msg);
+    if (hit) {
+      const full = !hit.known && this.hitEvent ? { ...this.hitEvent, subagent: hit.subagent } : hit;
+      if (msg.type === "rate_limit_event") this.hitEvent = full;
+      if (msg.type === "assistant" && !full.subagent) this.mainHit = full;
+      const key = `${full.limitType}|${full.resetsAt}`;
+      if (key !== this.hitTold) {
+        this.hitTold = key;
+        this.opts.onLimit?.(full);
+      }
+    } else if (isModelOk(msg)) {
+      const id = (msg as { message?: { id?: string } }).message?.id ?? null;
+      if (id === null || id !== this.okTold) {
+        this.okTold = id;
+        this.opts.onModelOk?.();
       }
     }
   }
