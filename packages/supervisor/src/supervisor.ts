@@ -3305,15 +3305,19 @@ export class Supervisor {
     return served.includes("bobnet") ? "bobnet" : (served[0] ?? null);
   }
 
-  /** The board took the ask (build B's broker): its ref is kept, and poe told. Without a ref it goes through poe. */
-  private askedOnWaits(ask: WaitsAsk, ref: unknown): void {
+  /**
+   * The board took the ask (ADR 0019): its ref is kept, and poe told; `existing` when a replay, or the other laptop,
+   * asked it first. Without a ref it goes through poe.
+   */
+  private askedOnWaits(ask: WaitsAsk, result: Partial<BoardResults["supervisor_ask"]> | null): void {
+    const ref = result?.ref;
     if (typeof ref !== "string" || !ref) return this.askViaPoe(ask, "the board answered supervisor_ask without a ref");
     if (ask.hold !== null) this.recordWaitsRef(ask.hold, ask.key, ref);
-    this.store.audit("supervisor", "limit:asked", null, { hold: ask.hold, key: ask.key, ref });
+    this.store.audit("supervisor", "limit:asked", null, { hold: ask.hold, key: ask.key, ref, existing: result?.existing === true });
     this.notifyTo(this.config.orchestrator, `Usage limit on ${this.laptopLabel()}: on Casper's Waits as ${ref}.`);
   }
 
-  /** ADR 0019's fall-back (§7): while the broker refuses the op, poe asks, once, as the board refused it once. */
+  /** ADR 0019's fall-back (§7): a broker from before it refuses the op, and then poe asks, once, as the board refused it once. */
   private askViaPoe(ask: WaitsAsk, why: string): void {
     if (ask.hold !== null) this.recordWaitsRef(ask.hold, ask.key, "poe");
     this.store.audit("supervisor", "limit:ask-via-poe", null, { hold: ask.hold, key: ask.key, why });
@@ -3958,17 +3962,16 @@ export class Supervisor {
         report = JSON.parse(item.body) as { ctx: BoardCtx | null; op: BoardOpInput; hold?: number };
         if (!names.has(item.to_name.toLowerCase())) throw Object.assign(new Error(`${item.to_name} is no longer a role here`), { code: "not_hosted" });
         const op = fitRunName(report.op);
-        // ADR 0019's supervisor_ask (BOB-188 §7) isn't in this protocol until build B: it goes unchecked, and the
-        // broker's refusal is the poe fall-back.
-        if ((op as { op: string }).op === "supervisor_ask") ask = { ...(op as unknown as WaitsAsk), hold: report.hold ?? null };
+        // ADR 0019's ask (BOB-188 §7): one an older broker refuses, or that won't parse, goes through poe instead.
+        if (op.op === "supervisor_ask") ask = { ...(op as WaitsAsk), hold: report.hold ?? null };
         // A row the protocol won't take is checked here: sent, the broker's bad_frame would hold up all behind it.
-        const checked = ask ? null : BoardOp.safeParse(op);
-        if (checked && !checked.success) throw Object.assign(new Error(checked.error.issues[0]?.message ?? "not a board operation"), { code: "bad_row" });
+        const checked = BoardOp.safeParse(op);
+        if (!checked.success) throw Object.assign(new Error(checked.error.issues[0]?.message ?? "not a board operation"), { code: "bad_row" });
         // Its ctx too (ADR 0012 §3): then a broker bad_frame means only version skew.
         const ctx = report.ctx ? BoardCtx.safeParse(report.ctx) : null;
         if (ctx && !ctx.success) throw Object.assign(new Error(`ctx: ${ctx.error.issues[0]?.message ?? "not a board ctx"}`), { code: "bad_row" });
         const result = await this.broker.boardOp(item.to_name, op, report.ctx ?? undefined, 0);
-        if (ask) this.askedOnWaits(ask, (result as { ref?: unknown } | null)?.ref);
+        if (ask) this.askedOnWaits(ask, result as Partial<BoardResults["supervisor_ask"]> | null);
       } catch (err) {
         const code = (err as { code?: string }).code ?? (report ? undefined : "bad_row");
         const final = code !== undefined && (FINAL_BOARD_ERRORS.has(code) || code === "bad_row" || (code === "not_hosted" && !names.has(item.to_name.toLowerCase())));
@@ -4566,17 +4569,8 @@ const isLead = (w: WorkerRow | undefined): boolean => w?.run_as === "lead";
 const leadUnit = (project: string, role: string) => `lead:${project}/${role}`;
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** ADR 0019's ask, as the board outbox keeps it until build B's broker takes it (BOB-188 §7). */
-interface WaitsAsk {
-  op: "supervisor_ask";
-  project: string;
-  key: string;
-  kind: "action";
-  text: string;
-  context: string;
-  holds_sessions?: SessionRef[];
-  hold: number | null;
-}
+/** ADR 0019's ask as the board outbox keeps it (BOB-188 §7), with the hold it is for. */
+type WaitsAsk = Extract<BoardOpInput, { op: "supervisor_ask" }> & { kind: "action"; context: string; hold: number | null };
 
 /** A time as people read it here: local, with the zone (BOB-188 §8). */
 export function whenOf(iso: string | null): string {

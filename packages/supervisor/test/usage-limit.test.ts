@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { BrokerError } from "@bobnet/client/connection";
+import { BoardOp, type BoardOpInput } from "@bobnet/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { callTool, handlers } from "../src/mcp.ts";
 import { Policy } from "../src/policy.ts";
@@ -371,7 +372,7 @@ describe("telling poe and Casper's Waits (BOB-188 §7)", () => {
     expect(toPoe(s.broker).filter((b) => b.startsWith("Usage limit reset"))).toHaveLength(1);
   });
 
-  it("puts a weekly limit on Waits once, no retry: the ask goes through the board outbox and, refused, to poe once", async () => {
+  it("puts a weekly limit on Waits once, no retry: the ask goes through the board outbox and, refused by a broker before ADR 0019, to poe once", async () => {
     const broker = new FakeBroker();
     broker.board = (op) => {
       if ((op as { op: string }).op === "supervisor_ask") throw new BrokerError("bad_frame", 'Invalid option: expected one of "create"|"update"|…');
@@ -427,6 +428,47 @@ describe("telling poe and Casper's Waits (BOB-188 §7)", () => {
     await until(() => s.view().waits_ref === "A-31");
     expect(toPoe(broker).at(-1)).toBe("Usage limit on mbp-1: on Casper's Waits as A-31.");
     expect(toPoe(broker).some((b) => b.startsWith("Please put"))).toBe(false);
+  });
+
+  it("sends ADR 0019's op as the protocol has it, and keeps the first ref a replay or the other laptop gets back (BOB-274)", async () => {
+    // The board as the broker keeps it: one row per key, whoever asks it again.
+    const rows = new Map<string, string>();
+    const keyed = (op: BoardOpInput) => {
+      if (op.op !== "supervisor_ask") return { ref: null, seq: 1 };
+      const had = rows.get(op.key);
+      if (!had) rows.set(op.key, `A-${rows.size + 31}`);
+      return { ref: rows.get(op.key)!, seq: 1, existing: had !== undefined };
+    };
+    const first = new FakeBroker();
+    first.board = keyed;
+    const one = await setup({ broker: first });
+    one.sup.spawn(job("luigi"));
+    await until(() => one.sessions.length === 1);
+    play(one.sessions[0]!, limit("seven-day", WEEKLY_RESET));
+    await until(() => one.view().waits_ref === "A-31");
+    expect(BoardOp.safeParse(asks(first)[0]!.op)).toMatchObject({ success: true, data: { op: "supervisor_ask", kind: "action", holds: [] } });
+    // The other laptop, its own store, meets the same weekly limit: the same key, the first row's ref.
+    const second = new FakeBroker();
+    second.board = keyed;
+    const otherStore = new Store(join(dir, "other.db"));
+    try {
+      const two = await setup({ broker: second, store: otherStore });
+      two.sup.spawn(job("toad"));
+      await until(() => two.sessions.length === 1);
+      play(two.sessions[0]!, limit("seven-day", WEEKLY_RESET));
+      await until(() => two.view().waits_ref === "A-31");
+      expect((asks(second)[0]!.op as { key: string }).key).toBe(`usage-limit:weekly:${new Date(WEEKLY_RESET).toISOString()}`);
+      expect(rows.size).toBe(1);
+      expect(otherStore.lastAudit("limit:asked")).toMatchObject({ ref: "A-31", existing: true });
+      expect(store.lastAudit("limit:asked")).toMatchObject({ ref: "A-31", existing: false });
+      for (const b of [first, second]) {
+        expect(toPoe(b).filter((m) => m.includes("on Casper's Waits as"))).toEqual(["Usage limit on mbp-1: on Casper's Waits as A-31."]);
+        expect(toPoe(b).some((m) => m.startsWith("Please put"))).toBe(false);
+      }
+    } finally {
+      await Promise.all(running.splice(1).map((r) => r.shutdown()));
+      otherStore.close();
+    }
   });
 
   it("resumes twice, and after the third hit goes to Waits with one ask and no third resume", async () => {
