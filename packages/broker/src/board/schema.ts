@@ -555,4 +555,10 @@ export const BOARD_MIGRATIONS: readonly string[] = [
   CREATE TRIGGER criterion_rulings_no_update BEFORE UPDATE ON criterion_rulings BEGIN SELECT RAISE (ABORT, 'rulings are never changed'); END;
   CREATE TRIGGER criterion_rulings_no_delete BEFORE DELETE ON criterion_rulings BEGIN SELECT RAISE (ABORT, 'rulings are never deleted'); END;
   `,
+  // 11: a question the supervisor raises itself carries its key (ADR 0019 §3): one per (project, key), ever. An agent's
+  // ask has none.
+  `
+  ALTER TABLE questions ADD COLUMN ask_key TEXT CHECK (length(ask_key) BETWEEN 1 AND 200);
+  CREATE UNIQUE INDEX questions_ask_key ON questions (project, ask_key) WHERE ask_key IS NOT NULL;
+  `,
 ];

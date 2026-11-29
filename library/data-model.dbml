@@ -337,10 +337,12 @@ Table questions {
   answered_at text
   answered_via text [note: 'dashboard or conversation']
   created_at text [not null]
+  ask_key text [note: 'A supervisor\'s ask\'s key (ADR 0019): one row per (project, ask_key), ever. An agent\'s ask has none']
   indexes {
     (project, ref) [unique]
+    (project, ask_key) [unique, note: 'Where ask_key is not null']
   }
-  Note: 'A question only Casper can answer, or an action only he can do. It shows on Waits until answered (ADR 0011).'
+  Note: 'A question only Casper can answer, or an action only he can do. It shows on Waits until answered (ADR 0011). The supervisor raises some itself, by key (ADR 0019).'
 }
 
 Table question_options {
