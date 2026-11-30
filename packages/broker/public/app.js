@@ -4171,6 +4171,19 @@ function supervisorVersion(laptop) {
   return p ? `supervisor ${p.client.version}` : null;
 }
 
+/** A laptop's load and run slot (BOB-295; ADR 0020 §5): each line only when its fields are all there, nothing for an older supervisor; holders dropped when the report is stale. */
+function loadBlock(sup, stale) {
+  const platform = sup.platform === "darwin" ? "macOS" : sup.platform === "linux" ? "Linux" : sup.platform;
+  const load = sup.load_per_core != null && sup.cpus != null
+    ? h("span", null, [`load ${sup.load_per_core.toFixed(2)}/core`, plural(sup.cpus, "core"), platform].filter(Boolean).join(" · "))
+    : null;
+  const s = sup.slots;
+  const slot = s ? h("span", null, [s.size > 1 ? `run slots ${s.busy} of ${s.size} busy` : `run slot ${s.busy ? "busy" : "free"}`, s.queued ? `${s.queued} queued` : null].filter(Boolean).join(" · ")) : null;
+  if (!load && !slot) return null;
+  const holders = s && !stale ? (s.holders ?? []).map((x) => h("span", { class: "holder" }, `${x.label} · `, ago(x.since))) : [];
+  return h("div", { class: "load", dataset: stale ? { stale: "" } : {} }, load, slot, holders);
+}
+
 function laptopCard(l) {
   const sup = l.snapshot.supervisor, stale = staleReport(l), n = livePending(l).length, version = supervisorVersion(l.laptop);
   return h("div", { class: "card" },
@@ -4178,6 +4191,7 @@ function laptopCard(l) {
     h("div", { class: "meta" }, h("span", null, `${sup.active} of ${sup.concurrency} slots busy`), h("span", null, `${sup.queued} queued`), h("span", null, "up ", ago(sup.started_at)), h("span", null, "reported ", ago(l.at), " ago"),
       version ? h("span", null, version) : null,
       stale && n ? h("span", null, `${plural(n, "request")} wait${n === 1 ? "s" : ""} until it reports again`) : null),
+    loadBlock(sup, stale),
     outboxLine(l.snapshot.board_outbox),
     cleanupLine(l.snapshot.cleanup ?? null));
 }

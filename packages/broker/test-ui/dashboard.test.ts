@@ -265,6 +265,39 @@ describe("Laptops (BOB-175)", () => {
     await go("#laptops");
   });
 
+  it("shows a supervisor's load and run slot, and nothing for one that doesn't report them (BOB-295 AC1)", async () => {
+    const ws = FakeSocket.last;
+    const base = dashboard.laptops[0]!.snapshot;
+    const report = (laptop: string, sup: Record<string, unknown>, at = iso(0)) =>
+      ws.frame({ t: "report", laptop, at, snapshot: { ...base, workers: [], supervisor: { started_at: iso(900), concurrency: 4, active: 0, queued: 0, ...sup } } });
+    const card = (laptop: string) => [...$("laptops").children].find((c) => c.querySelector(".name")!.textContent === laptop)!;
+    const lines = (laptop: string) => [...card(laptop).querySelectorAll(".load > span")].map((x) => x.textContent);
+    const slots = { size: 1, busy: 0, queued: 0, holders: [] };
+    report("lp-full", { platform: "darwin", cpus: 10, load_per_core: 0.21, slots });
+    report("lp-held", { platform: "linux", cpus: 1, load_per_core: 0.844, slots: { size: 1, busy: 1, queued: 2, holders: [{ label: "land bobnet for Toad@mbp-1", since: iso(3) }] } });
+    report("lp-old", {});
+    report("lp-slots", { slots: { ...slots, queued: 1 } });
+    report("lp-nameless", { cpus: 16, load_per_core: 1.5 });
+    report("lp-stale", { platform: "plan9", cpus: 4, load_per_core: 2, slots: { size: 2, busy: 1, queued: 0, holders: [{ label: "land helix for Picard@ubu2", since: iso(60 * 25) }] } }, iso(60 * 25));
+    ws.frame({ t: "report", laptop: "mbp-1", at: iso(0), snapshot: base });
+    await settle();
+    await go("#laptops");
+    expect(lines("lp-full")).toEqual(["load 0.21/core · 10 cores · macOS", "run slot free"]);
+    expect(lines("lp-held")).toEqual(["load 0.84/core · 1 core · Linux", "run slot busy · 2 queued", "land bobnet for Toad@mbp-1 · 3m"]);
+    expect(card("lp-held").querySelector(".holder")).not.toBeNull();
+    // An older supervisor: no block at all, the card as before.
+    expect(card("lp-old").querySelector(".load")).toBeNull();
+    expect(card("lp-old").textContent).not.toMatch(/load|run slot|unknown/);
+    // In part: only the whole lines.
+    expect(lines("lp-slots")).toEqual(["run slot free · 1 queued"]);
+    expect(lines("lp-nameless")).toEqual(["load 1.50/core · 16 cores"]);
+    // Stale: the block stays, its holders go.
+    expect(lines("lp-stale")).toEqual(["load 2.00/core · 4 cores · plan9", "run slots 1 of 2 busy"]);
+    expect(card("lp-stale").querySelector(".holder")).toBeNull();
+    // The meta line's worker slots stay as they were.
+    expect(card("lp-full").querySelector(".meta")!.textContent).toContain("0 of 4 slots busy");
+  });
+
   it("marks a laptop that stopped reporting and never offers its last requests (BOB-26)", async () => {
     const ws = FakeSocket.last;
     const old = { id: "r_old", worker_id: "w_gone", name: "Luigi", kind: "approval", tool: "Bash", tier: "human", created_at: iso(600), preview: "rm -rf dist" };

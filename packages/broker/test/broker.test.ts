@@ -405,6 +405,17 @@ describe("dashboard", () => {
     expect(old.laptops[0].snapshot).not.toHaveProperty("board_outbox");
   });
 
+  it("carries a supervisor's load and run slot in its snapshot, and an older one's without them (BOB-295)", async () => {
+    const owner = await Client.open(await ownerToken(), { origin: ORIGIN });
+    const supervisor = await agent(1, "supervisor");
+    const load = { platform: "darwin", cpus: 10, load_per_core: 0.21, slots: { size: 1, busy: 1, queued: 2, holders: [{ label: "land bobnet for Toad@mbp-1", since: "2026-11-30T09:00:00.000Z" }] } };
+    await supervisor.request({ t: "report", as: "supervisor", snapshot: { ...snapshot, supervisor: { ...snapshot.supervisor, ...load } } });
+    expect(await owner.next((f) => f.t === "report")).toMatchObject({ snapshot: { supervisor: load } });
+    expect((await owner.request({ t: "dashboard" })).laptops[0].snapshot.supervisor).toMatchObject(load);
+    await supervisor.request({ t: "report", as: "supervisor", snapshot });
+    expect((await owner.request({ t: "dashboard" })).laptops[0].snapshot.supervisor).not.toHaveProperty("slots");
+  });
+
   const ask = {
     text: "echo probe",
     cut: false,
