@@ -1,12 +1,12 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-29
 decision-makers: [Toad]
 feature: BOB-190
 ---
 # A land may run on another laptop, placed by load, with its commit sent through the project's git remote
 
-- **Status:** proposed (Toad, 2026-11-29). Casper accepts or rejects it. This is for BOB-190 (session
+- **Status:** accepted (Casper, Q-29 a, 2026-11-29: both readings as written; proposed by Toad). This is for BOB-190 (session
   `BOB-190 design A`), and the build is `architecture/bob190/design-A.md` §2-§6, build B. It extends
   ADR 0002 (landing) §3 and §5, and ADR 0007's remote ops. Line numbers are at 4f63b39.
 
