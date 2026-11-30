@@ -120,6 +120,8 @@ const STALL_CHECK_MS = 60_000;
 const LIMIT_TELL_MS = 5_000;
 /** The wake's units go one at a time, this far apart (§5). */
 const WAKE_GAP_MS = 5_000;
+/** The sessions a question may hold up (protocol QuestionHoldsSessions): the Waits ask keeps the first ones. */
+const HOLDS_SESSIONS_MAX = 10;
 /** The longest a timer waits; the stall tick backstops a longer one. */
 const TIMER_MAX_MS = 2 ** 31 - 1;
 /** How long a shutdown waits for its workers' exits to be recorded: past a stop's grace period and kill. */
@@ -3280,19 +3282,21 @@ export class Supervisor {
         return `${this.unitName(u)}${w ? `, handoff ${this.handoffOf(w)}` : ""}`;
       }).join("; ") || "nothing"
     }.`;
+    // The board resolves sessions in the ask's project: another project's parked unit is named in context only.
+    const project = this.waitsProject() ?? "";
     const sessions = new Map<string, SessionRef>();
     for (const u of units) {
-      const d = this.store.worker(u.worker_id)?.declared_session;
-      const parsed = d ? (JSON.parse(d) as DeclaredSession | null) : null;
+      const w = this.store.worker(u.worker_id);
+      const parsed = w?.project === project && w.declared_session ? (JSON.parse(w.declared_session) as DeclaredSession | null) : null;
       if (!parsed) continue;
       const ref = boardSession(parsed);
       sessions.set(`${ref.feature}/${ref.kind}/${ref.label}`, ref);
     }
-    const holds_sessions = [...sessions.values()].slice(0, 20);
+    const holds_sessions = [...sessions.values()].slice(0, HOLDS_SESSIONS_MAX);
     const line = exhausted ? `Usage limit (5-hour) on ${laptop} hit again after ${MAX_ATTEMPTS} resumes: nothing more retries.` : `Usage limit (${KIND_NAME[h.kind]}) hit on ${laptop} at ${whenOf(hitAt)}, not resumable (${resets}): nothing retries.`;
     this.notifyTo(this.config.orchestrator, `${line} Spawns are refused ${h.resets_at ? "until then" : "until usage_hold clear"}. Stopped by it: ${this.unitNames(units) || "nothing"}. Asking for it on Casper's Waits.`);
     this.store.audit("supervisor", "limit:waits", null, { hold: holdId, key, why: h.waits_why });
-    const ask: WaitsAsk = { op: "supervisor_ask", project: this.waitsProject() ?? "", key, kind: "action", text, context, ...(holds_sessions.length ? { holds_sessions } : {}), hold: holdId };
+    const ask: WaitsAsk = { op: "supervisor_ask", project, key, kind: "action", text, context, ...(holds_sessions.length ? { holds_sessions } : {}), hold: holdId };
     if (!ask.project) return this.askViaPoe(ask, "this supervisor serves no project on the board");
     const { hold, ...op } = ask;
     this.store.addOutbox(this.config.name, JSON.stringify({ ctx: null, op, hold }), "board_op");

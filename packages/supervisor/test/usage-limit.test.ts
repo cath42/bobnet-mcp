@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { callTool, handlers } from "../src/mcp.ts";
 import { Policy } from "../src/policy.ts";
 import { Store } from "../src/store.ts";
+import type { SupervisorConfig } from "../src/config.ts";
 import type { LimitHit } from "../src/limits.ts";
 import { Supervisor, whenOf } from "../src/supervisor.ts";
 import { FakeBroker, type FakeSession, fakeQuery, fixture, play, quiet, testConfig, tick, until } from "./fakes.ts";
@@ -77,11 +78,11 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function setup(opts: { store?: Store; broker?: FakeBroker } = {}) {
+async function setup(opts: { store?: Store; broker?: FakeBroker; config?: SupervisorConfig } = {}) {
   const broker = opts.broker ?? new FakeBroker();
   const { queryFn, sessions } = fakeQuery();
   const sup = new Supervisor({
-    config: testConfig(dir, BOBNET),
+    config: opts.config ?? testConfig(dir, BOBNET),
     policy: POLICY,
     store: opts.store ?? store,
     broker,
@@ -498,6 +499,73 @@ describe("telling poe and Casper's Waits (BOB-188 §7)", () => {
     await s.sup.limitTick();
     expect(s.sessions.length).toBe(3);
     expect(store.workers({ project: "bobnet" }).filter((r) => r.limit_root === first.id)).toHaveLength(2);
+  });
+});
+
+describe("the Waits ask's sessions (BOB-188 review B M1, BOB-287)", () => {
+  /**
+   * The board as the broker keeps it: the op parsed as the protocol has it (bad_frame if not), its sessions
+   * resolved in the ask's project (invalid if another project's), then one row.
+   */
+  const brokerRules = (op: BoardOpInput) => {
+    if (op.op !== "supervisor_ask") return { ref: null, seq: 1 };
+    const parsed = BoardOp.safeParse(op);
+    if (!parsed.success) throw new BrokerError("bad_frame", parsed.error.message);
+    const foreign = (op.holds_sessions ?? []).find((r) => !r.feature.startsWith("BOB-"));
+    if (foreign) throw new BrokerError("invalid", `no session ${foreign.feature} ${foreign.kind} ${foreign.label} in ${op.project}`);
+    return { ref: "A-40", seq: 1, existing: false };
+  };
+  const ACME = `
+  acme:
+    path: /work/acme
+    priority: 3
+    board: service
+    roles:
+      data: { dir: /work/acme-data/data, name: Data }
+`;
+  const sessionsOf = (b: FakeBroker) => (asks(b)[0]!.op as unknown as { holds_sessions?: Array<{ feature: string; kind: string; label: string }> }).holds_sessions;
+
+  it("keeps out another project's session, names its unit in context, and the board takes it with no fall-back to poe", async () => {
+    const broker = new FakeBroker();
+    broker.board = brokerRules;
+    const s = await setup({ broker, config: testConfig(dir, BOBNET + ACME) });
+    const luigi = await startWorker(s);
+    const data = s.sup.spawn({ project: "acme", role: "data", task: "Build LAND-232", tasks: ["LAND-232"], session: { feature: "LAND-232", kind: "build", label: "A" } });
+    await until(() => s.sup.status(data.id).state === "running");
+    const dataSession = s.sessions[s.sessions.length - 1]!;
+    play(luigi.session, limit("seven-day", WEEKLY_RESET));
+    play(dataSession, limit("seven-day", WEEKLY_RESET));
+    await until(() => s.view().waits_ref === "A-40");
+    expect(asks(broker)).toHaveLength(1);
+    expect(asks(broker)[0]!.op).toMatchObject({ op: "supervisor_ask", project: "bobnet" });
+    expect(sessionsOf(broker)).toEqual([{ feature: "BOB-188", kind: "build", label: "A" }]);
+    const context = (asks(broker)[0]!.op as unknown as { context: string }).context;
+    expect(context).toContain(`Luigi ${luigi.w.id}, handoff `);
+    expect(context).toContain(`Data ${data.id}, handoff `);
+    expect(store.lastAudit("limit:ask-via-poe")).toBeFalsy();
+    expect(toPoe(broker).some((b) => b.startsWith("Please put"))).toBe(false);
+    expect(toPoe(broker)).toContain("Usage limit on mbp-1: on Casper's Waits as A-40.");
+  });
+
+  it("caps holds_sessions at the protocol's 10: with 11 sessions the ask still parses and the board takes it", async () => {
+    const roles = Array.from({ length: 11 }, (_, i) => `      w${i}: { dir: /work/bobnet-w${i}/packages, name: W${i} }`).join("\n");
+    const config = { ...testConfig(dir, `${BOBNET}${roles}\n`), concurrency: 12 };
+    const broker = new FakeBroker();
+    broker.board = brokerRules;
+    const s = await setup({ broker, config });
+    const runs: Awaited<ReturnType<typeof startWorker>>[] = [];
+    for (let i = 0; i < 11; i++) runs.push(await startWorker(s, `w${i}`, { session: { feature: `BOB-${300 + i}`, kind: "build", label: "A" } }));
+    for (const r of runs) play(r.session, limit("seven-day", WEEKLY_RESET));
+    await until(() => s.view().waits_ref === "A-40");
+    expect(s.view().parked).toHaveLength(11);
+    expect(sessionsOf(broker)).toHaveLength(10);
+    // The first ten parked, each once.
+    const parkedFeatures = s.view().parked!.map((u) => `BOB-${300 + runs.findIndex((r) => r.w.id === u.worker_id)}`);
+    expect(sessionsOf(broker)!.map((r) => r.feature)).toEqual(parkedFeatures.slice(0, 10));
+    expect(BoardOp.safeParse(asks(broker)[0]!.op).success).toBe(true);
+    const context = (asks(broker)[0]!.op as unknown as { context: string }).context;
+    for (const r of runs) expect(context).toContain(`${r.w.id}, handoff `);
+    expect(toPoe(broker).some((b) => b.startsWith("Please put"))).toBe(false);
   });
 });
 
