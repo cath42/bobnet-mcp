@@ -2046,8 +2046,8 @@ describe("the steps view: a feature's sessions, outcomes and tasks (BOB-4)", () 
       runs: [run("w_l", "Luigi", "luigi", 50, null, [])],
       ci_runs: [
         { source: "github-actions", external_id: "4812", name: "e2e (staging)", url: "https://github.com/cath42/bobnet-mcp/actions/runs/4812", repo: "cath42/bobnet-mcp", branch: "v2", sha: "abc", laptop: null, status: "running",
-          // Twelve and a half minutes before the frame is sent, not before the suite began: the suite runs past a minute.
-          get started_at() { return new Date(Date.now() - 12.5 * 60_000).toISOString(); },
+          // On the clock the file holds (BOB-160): twelve and a half minutes, however long the suite has run.
+          started_at: iso(12.5),
           ended_at: null, worker: "w_l", usual_ms: 20 * 60_000 },
         { source: "slot", external_id: "s_1", name: "land", url: null, repo: null, branch: null, sha: null, laptop: "mbp-2", status: "passed", started_at: iso(40), ended_at: iso(35), worker: "w_l", usual_ms: null },
       ],
@@ -2074,6 +2074,7 @@ describe("the steps view: a feature's sessions, outcomes and tasks (BOB-4)", () 
     ev(205, 10, "update", "BOB-4", [["title", "Steps", "A feature's sessions, outcomes and tasks"]]),
   ];
   const remote = "https://claude.ai/code/s_live";
+  const BOBNET = { key: "bobnet", name: "BobNet", prefix: "BOB", draft_prefix: null, lead: "Mario@mbp-1", po: "Peach@mbp-1", repos: [] };
   const luigi = worker({ id: "w_l", name: "Luigi", project: "bobnet", role: "luigi", session: "BOB-4 build Fixes", task: "BOB-4", task_ref: null, task_refs: ["BOB-42", "BOB-43"], laptop: "mbp-2", remote_url: remote, ctx: [5000, 9000], calls: 2, context: 9000, tokens: tok(700_000), checkpoint: "chain drawn" });
   const toad = worker({ id: "w_t2", name: "Toad", project: "bobnet", role: "toad", session: null, task: "consult", task_ref: null, last_event_at: iso(23) });
   const daisy = worker({ id: "w_d2", name: "Daisy", project: "bobnet", role: "daisy", session: null, task: "spec", task_ref: null, state: "waiting-approval" });
@@ -2091,6 +2092,7 @@ describe("the steps view: a feature's sessions, outcomes and tasks (BOB-4)", () 
       for (const f of pending("list")) reply(f, f.op["of"] === "tasks" ? { items: tasks, total: tasks.length, cursor: null } : f.op["of"] === "releases" ? { releases: [{ ref: "R1", title: "R1 Central backlog view", status: "open", features: { done: 0, total: 1 } }], total: 1, cursor: null } : { items: [bob4], total: 1, cursor: null });
       for (const f of pending("overview")) reply(f, { projects: [] });
       for (const f of pending("waits")) reply(f, { waits, answered: [] });
+      for (const f of pending("projects")) reply(f, { projects: [HELIX, BOBNET] });
       await settle();
     }
   };
@@ -2176,7 +2178,12 @@ describe("the steps view: a feature's sessions, outcomes and tasks (BOB-4)", () 
     expect(now.textContent).not.toContain("Toad");
   });
 
-  it("shows a CI run an agent waits on, how long it has gone and its usual time; a passed run leaves (#6)", () => {
+  it("shows a CI run an agent waits on, how long it has gone and its usual time; a passed run leaves (#6)", async () => {
+    // Its own fixture, not what the tests before it left (BOB-88): the laptop's report, BobNet in the service's list and the feature read afresh.
+    FakeSocket.last.frame({ t: "report", laptop: "mbp-2", at: iso(0), snapshot });
+    await go("#overview");
+    await go("#feature/bobnet/BOB-4");
+    await answer();
     const lines = [...view().querySelectorAll(".runw")];
     expect(lines).toHaveLength(2); // On it now, and the running session's agent line
     expect(lines[0]!.textContent).toBe("Waiting on CI · 12m · CI › e2e (staging) ↗ · github-actions, cath42/bobnet-mcp, v2 · usually about 20 min");
