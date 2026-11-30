@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LaptopSnapshot } from "@bobnet/protocol";
@@ -107,7 +107,8 @@ describe("Remote Control", () => {
     await until(() => sessions.length === 1);
     await until(() => sup.status(w.id).remote_control !== null && "url" in sup.status(w.id).remote_control!);
     sessions[0]!.init();
-    await tick(20);
+    // The next turn's init is taken (its session id), where Remote Control would turn on again: then its absence (BOB-114).
+    await until(() => sup.status(w.id).session_id === "sess-again");
     expect(sessions[0]!.remoteCalls).toEqual([[true, "Ann@mbp-1 Land.42.b2"]]);
     expect(sup.status(w.id).remote_control).toEqual({ url: "https://claude.ai/code/session_test" });
     expect(snapshot(sup).workers.find((x) => x.id === w.id)!.remote_url).toBe("https://claude.ai/code/session_test");
@@ -145,7 +146,8 @@ describe("Remote Control", () => {
     const { sup, sessions } = await setup();
     const w = sup.spawn({ project: "studio", role: "cy", task: "x" });
     await until(() => sessions.length === 1);
-    await tick(20);
+    // Its init is taken (its session id), where Remote Control would turn on: then its absence (BOB-114).
+    await until(() => sup.status(w.id).session_id !== null);
     expect(sessions[0]!.remoteCalls).toEqual([]);
     expect(sup.status(w.id).remote_control).toBeNull();
   });
@@ -164,17 +166,17 @@ describe("a lead", () => {
   it("waits for its next message after a result and ends only when stopped", async () => {
     const { sup, lead, leadSession: s } = await withLead();
     s.turnDone("planned");
-    await tick(20);
-    expect(sup.status(lead.id).state).toBe("running");
     const run = (sup as unknown as { runs: Map<string, { idle: boolean }> }).runs.get(lead.id)!;
-    expect(run.idle).toBe(true);
+    // Idle is the result taken: then that it didn't end (BOB-114).
+    await until(() => run.idle);
+    expect(sup.status(lead.id).state).toBe("running");
     // A message to Bob is its next turn.
     sup.onPush(pushMsg("Bob@mbp-1", true, "LAND-42.3 is Ready"));
     await until(() => s.inputs.length === 2);
     expect(s.inputs[1]).toContain("LAND-42.3 is Ready");
     expect(run.idle).toBe(false);
     s.turnDone("answered");
-    await tick(20);
+    await until(() => run.idle);
     // Stopped between turns: its last turn runs, then it ends.
     const stopping = sup.stop(lead.id);
     await until(() => s.inputs.length === 3);
@@ -268,10 +270,10 @@ describe("a lead", () => {
     const { sup, leadSession: s } = await withLead();
     sup.onPush({ t: "presence", event: "joined", peer: { address: "poe@ubu1", name: "poe", laptop: "ubu1", team: "portfolio", purpose: "Portfolio orchestrator", expertise: [], status: null, online: true, last_seen: "2026-11-07T00:00:00Z" } } as never);
     sup.onPush(pushMsg("Bob@mbp-1", false, "release cut"));
-    await tick(20);
-    expect(s.inputs.length).toBe(1);
+    // The message that wakes it is the positive signal (BOB-114): had the news taken a turn, its input would be the second.
     sup.onPush(pushMsg("Bob@mbp-1", true, "LAND-42.3 is Ready"));
     await until(() => s.inputs.length === 2);
+    expect(s.inputs).toHaveLength(2);
     expect(s.inputs[1]).toMatch(/LAND-42\.3 is Ready[\s\S]*Queued BobNet updates[\s\S]*broadcast: release cut[\s\S]*poe@ubu1 \[team: portfolio\] joined/);
   });
 });
@@ -349,7 +351,7 @@ describe("a worker whose turn is done", () => {
     expect(sessions[0]!.closed).toBe(true);
     // A message for Ann now waits for her next worker instead of vanishing.
     sup.onPush(pushMsg("Ann@mbp-1", true, "here is the signed-in run"));
-    await tick(20);
+    await until(() => store.waiting("studio", "ann").length === 1);
     const next = sup.spawn({ project: "studio", role: "ann", task: "go on" });
     await until(() => sessions[1]?.inputs.length === 1);
     expect(sessions[1]!.inputs[0]).toMatch(/Messages that arrived for you while no worker was running[\s\S]*here is the signed-in run/);
@@ -365,7 +367,8 @@ describe("a worker whose turn is done", () => {
     s.say("Started the tile build in the background; I'll wait for its notice.");
     tasks(1);
     s.turnDone("waiting for the build");
-    await tick(20);
+    // Parked idle is the result taken: then that it didn't end (BOB-114).
+    await until(() => (sup as unknown as { runs: Map<string, { idle: boolean }> }).runs.get(w.id)!.idle);
     expect(sup.status(w.id).state).toBe("running");
     expect(s.closed).toBe(false);
     // The build ends, and its notice wakes the worker for a turn of its own: that result ends it.
@@ -384,7 +387,9 @@ describe("a worker whose turn is done", () => {
     // The last run's background command's "stopped" notice gets a turn that never calls the model.
     s.emit({ type: "system", subtype: "task_notification", task_id: "b0", status: "stopped", summary: "Background shell command didn't finish before the previous session ended" } as never);
     s.emit({ type: "result", subtype: "success", result: "", num_turns: 0, modelUsage: {}, total_cost_usd: 0 } as never);
-    await tick(20);
+    // Its log says the result was taken as no end: then that it didn't end (BOB-114).
+    const log = sup.status(w.id).log;
+    await until(() => existsSync(log) && readFileSync(log, "utf8").includes("a turn with no model call before the brief's: not the end"));
     expect(sup.status(w.id).state).toBe("running");
     expect(s.closed).toBe(false);
     expect(s.inputs[0]).toMatch(/go on with the tiles/);
@@ -401,7 +406,7 @@ describe("a worker whose turn is done", () => {
     (run as unknown as { input: { end: () => void } }).input.end();
     expect(run.inject("anyone there?")).toBe(false);
     sup.onPush(pushMsg("Ann@mbp-1", true, "the answer"));
-    await tick(20);
+    await until(() => store.waiting("studio", "ann").length > 0);
     expect(store.waiting("studio", "ann").map((m) => m.body)).toEqual(["the answer"]);
   });
 });
@@ -456,7 +461,8 @@ describe("a lead that isn't the orchestrator", () => {
     sup.spawn({ project: "helix", role: "bill", task: "y" });
     await until(() => sessions.length === 4);
     s!.turnDone("roadmap drafted");
-    await tick(20);
+    // Idle is the result taken: then that it didn't end (BOB-114).
+    await until(() => (sup as unknown as { runs: Map<string, { idle: boolean }> }).runs.get(led.id)!.idle);
     expect(sup.status(led.id).state).toBe("running");
     expect(Object.keys(s!.options.mcpServers!)).toEqual(["bobnet"]);
     expect(s!.options.permissionMode).toBe("auto");

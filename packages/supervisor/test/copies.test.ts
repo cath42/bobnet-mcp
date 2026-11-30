@@ -238,9 +238,9 @@ describe("an event for a worker with no copy (criterion 3)", () => {
     await s.send({ v: 2, event: "remote_control", worker: "w_10", spawn_req: s.spawnReq(), url: "https://claude.ai/code/s2" });
     await until(() => s.mbp.store.remoteCopy("ubu1", "w_10")?.state === "running");
     s.answer["list"] = () => ({ workers: [view("w_9", s.spawnReq(), { state: "stopped" }), view("w_10", s.spawnReq()), view("w_11", s.spawnReq())] });
+    // The reconcile ended is the positive signal (BOB-114): a notice it gave was sent before it returned.
     await s.mbp.sup.reconcile();
     await until(() => s.mbp.store.remoteCopy("ubu1", "w_11") !== null);
-    await tick(20);
     expect(s.bob().filter((b) => b.includes("spawned after all"))).toHaveLength(1);
     expect(s.mbp.store.auditLog(50).filter((a) => a.action === "remote:spawned_after_all").map((a) => a.worker_id)).toEqual(["w_9"]);
   });
@@ -464,10 +464,11 @@ describe("a withheld list or status (BOB-78)", () => {
     expect(s.mbp.store.remoteCopy("ubu1", "w_9")).toMatchObject({ state: "running", ended: 0, state_withheld: 2 });
     const asked = s.ops().length;
     // Another withheld event (the exit after a url), two reconciles: no status, no second notice.
-    await s.send({ v: 2, event: "withheld", worker: "w_9", spawn_req: s.spawnReq() });
+    // Its ack is the event handled, and each reconcile ended: the positive signals (BOB-114).
+    const { id } = await s.send({ v: 2, event: "withheld", worker: "w_9", spawn_req: s.spawnReq() });
+    await until(() => s.net.acked(id));
     await s.mbp.sup.reconcileOn("ubu1");
     await s.mbp.sup.reconcileOn("ubu1");
-    await tick(20);
     expect(s.ops().slice(asked)).toEqual(["list", "list"]);
     expect(s.bob().length).toBe(1);
   });
@@ -522,8 +523,9 @@ describe("A-fixes-2's minors (BOB-87)", () => {
     expect(s.ops().slice(asked)).toEqual(["status"]);
     expect(s.bob()).toEqual(["Ann on ubu1: state withheld, ask there.", "Ann on ubu1: state withheld, ask there."]);
     // Without a passing view between, a third withheld event is no new episode.
-    await s.send({ v: 2, event: "withheld", worker: "w_9", spawn_req: s.spawnReq() });
-    await tick(20);
+    const { id } = await s.send({ v: 2, event: "withheld", worker: "w_9", spawn_req: s.spawnReq() });
+    // Its ack is the event handled: the positive signal (BOB-114).
+    await until(() => s.net.acked(id));
     expect(s.bob().length).toBe(2);
   });
 
@@ -814,8 +816,8 @@ describe("a spawn whose broker ack was lost (BOB-75)", () => {
     await s.call("spawn_worker", ANN);
     s.answer["list"] = () => ({ workers: [view("w_8", "m_nothing", { role: "bea" })] });
     const { id } = await s.send({ v: 2, event: "remote_control", worker: "w_8", spawn_req: "m_nothing", url: "https://claude.ai/code/x" });
+    // Its ack is the event handled: the positive signal (BOB-114).
     await until(() => s.net.acked(id));
-    await tick(20);
     expect(s.ops()).toEqual(["spawn"]);
     expect(s.mbp.store.remoteCopy("ubu1", "w_8")).toBeNull();
   });

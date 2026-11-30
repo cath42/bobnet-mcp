@@ -324,8 +324,8 @@ describe("before sending: the peer list (criteria 5, 8)", () => {
 
   it("a reply that comes in time makes no note", async () => {
     const { net, call } = await setup();
+    // The reply in time is the positive signal (BOB-114): a note is only for one that comes after spawn_worker gave up.
     await call("spawn_worker", ANN);
-    await tick(20);
     expect(net.between(SUP_MBP, "Bob@mbp-1")).toEqual([]);
   });
 });

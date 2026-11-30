@@ -105,7 +105,7 @@ const temp = (prefix: string) => {
   return d;
 };
 
-async function boot(net: FakeNetwork, laptop: string, over: string, opts: { version?: string; releases?: Releases | null; dir?: string; holdRoles?: Promise<void> } = {}) {
+async function boot(net: FakeNetwork, laptop: string, over: string, opts: { version?: string; releases?: Releases | null; dir?: string; holdRoles?: Promise<void>; log?: typeof quiet } = {}) {
   const dir = opts.dir ?? temp("bobnet-upgrade-");
   const store = new Store(join(dir, "supervisor.db"));
   stores.add(store);
@@ -127,7 +127,7 @@ async function boot(net: FakeNetwork, laptop: string, over: string, opts: { vers
     store,
     broker: link,
     queryFn,
-    log: quiet,
+    log: opts.log ?? quiet,
     sandboxCheck: async () => null,
     ownerCheck: async () => false,
     sleep: net.sleep,
@@ -160,11 +160,11 @@ async function call(h: ReturnType<typeof handlers>, name: string, args: Record<s
 }
 
 /** ubu1 (the target, with its fake releases and its orchestrator Bob) and mbp-1 (the requester, its Bob). */
-async function setup(opts: { releases?: FakeReleases | null } = {}) {
+async function setup(opts: { releases?: FakeReleases | null; log?: typeof quiet } = {}) {
   const net = new FakeNetwork();
   net.clients.set(SUP_UBU, { package: "@bobnet/supervisor", version: RUNNING, protocol: 1 });
   const releases = opts.releases === undefined ? new FakeReleases() : opts.releases;
-  const ubu = await boot(net, "ubu1", UBU, { releases });
+  const ubu = await boot(net, "ubu1", UBU, { releases, ...(opts.log ? { log: opts.log } : {}) });
   await ubu.link.register({ name: "Bob" });
   const mbp = await boot(net, "mbp-1", "");
   await mbp.link.register({ name: "Bob" });
@@ -326,8 +326,8 @@ describe("the op (AC 1)", () => {
     s.ubu.sessions[0]!.finish();
     await until(() => s.ubu.restarts.length === 1);
     open();
+    // The refusal is the positive signal (BOB-114): it was decided where a build would have begun.
     await expect(second).rejects.toThrow(`an upgrade to ${TAG} is under way (restarting); ask again once it has ended`);
-    await tick(20);
     expect(s.releases.calls.filter((c) => c.startsWith("build") || c.startsWith("switch"))).toEqual([`build ${TAG}`, `switch ${TAG}`]);
     expect(s.releases.current).toBe(TAG);
     expect(s.ubuBob().filter((b) => b.startsWith("ubu1: "))).toEqual([
@@ -594,19 +594,20 @@ describe("check, switch, exit (AC 4, AC 6)", () => {
     await expect(upgrade()).rejects.toThrow("this supervisor is starting; ask again once it is ready");
     letRolesRegister();
     await ubu.started;
-    await tick(20);
-    // The reply was the whole story: no event, no row, nothing built or discarded, no exit.
-    expect(toMbp().filter((m) => m["event"] === "upgrade")).toEqual([]);
-    expect(ubu.store.upgradesOpen()).toEqual([]);
-    expect(releases.calls).toEqual([]);
-    expect(ubu.restarts).toEqual([]);
-    // Asked again once started, it runs, and what it says is what happens.
+    // Asked again once started, it runs to its exit, and what it says is what happens. That is the positive signal (BOB-114):
+    // a refused ask run late would hold the never-ending build and refuse this one, or show a second row, build or exit.
     releases.gate = null;
     await upgrade();
     await until(() => ubu.restarts.length === 1);
-    expect(toMbp().filter((m) => m["event"] === "upgrade").map((m) => m["stage"])).toEqual(["installed", "restarting"]);
+    // The first reply was the whole story: one row, its events, one build, nothing discarded, one exit.
+    const events = toMbp().filter((m) => m["event"] === "upgrade");
+    expect(events.map((m) => m["stage"])).toEqual(["installed", "restarting"]);
+    expect(new Set(events.map((m) => m["req"])).size).toBe(1);
     expect(ubu.store.upgrade(String(toMbp().at(-1)!["req"]))).toMatchObject({ stage: "restarting" });
+    expect(ubu.store.upgradesOpen()).toHaveLength(1);
+    expect(releases.calls.filter((c) => c.startsWith("build"))).toEqual([`build ${TAG}`]);
     expect(releases.calls).not.toContain(`discard ${TAG}`);
+    expect(ubu.restarts).toEqual([EXIT_UPGRADE]);
   });
 
   it("a new process on another version (current switched back by hand) says failed: running X, not Y, and nothing rolls back by itself", async () => {
@@ -645,7 +646,8 @@ describe("the upgrades table: an ended row stays ended (BOB-105 AC 2)", () => {
   });
 
   it("an upgrade whose row was ended under it stops: no further event, no switch, no exit", async () => {
-    const s = await setup();
+    const warned: string[] = [];
+    const s = await setup({ log: { ...quiet, warn: (msg: string) => void warned.push(msg) } });
     let build!: () => void;
     s.releases.gate = new Promise((r) => (build = r));
     await s.upgrade();
@@ -654,7 +656,8 @@ describe("the upgrades table: an ended row stays ended (BOB-105 AC 2)", () => {
     // As resume() did in M1: the row failed while its build ran.
     s.ubu.store.endUpgrade(req, "failed");
     build();
-    await tick(20);
+    // It says it stopped: the positive signal before the absences (BOB-114).
+    await until(() => warned.includes("upgrade: its row was ended under it; stopping"));
     expect(s.ubu.store.upgrade(req)).toMatchObject({ stage: "failed" });
     expect(s.toMbp().filter((m) => m["event"] === "upgrade")).toEqual([]);
     expect(s.releases.calls).not.toContain(`switch ${TAG}`);
