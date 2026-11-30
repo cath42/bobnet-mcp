@@ -165,6 +165,10 @@ CREATE TABLE IF NOT EXISTS limit_parked (
   hold_id INTEGER NOT NULL, unit TEXT NOT NULL, worker_id TEXT NOT NULL, state TEXT NOT NULL,
   resumed_as TEXT, note TEXT, at TEXT NOT NULL, PRIMARY KEY (hold_id, unit)
 );
+CREATE TABLE IF NOT EXISTS remote_lands (
+  req TEXT PRIMARY KEY, sender TEXT NOT NULL, project TEXT NOT NULL, worker TEXT NOT NULL, sha TEXT NOT NULL,
+  stage TEXT NOT NULL, event TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS remote_upgrades (
   req TEXT PRIMARY KEY, laptop TEXT NOT NULL, to_name TEXT NOT NULL, to_version TEXT NOT NULL, told TEXT NOT NULL,
   restarting_at TEXT, root TEXT, overdue_told INTEGER NOT NULL DEFAULT 0
@@ -289,6 +293,22 @@ export interface RemoteUpgradeRow {
   restarting_at: string | null;
   root: string | null;
   overdue_told: number;
+}
+
+/**
+ * A land another laptop's supervisor asked this one to run (ADR 0020 §4): its latest stage, and the
+ * event that said it as it was sent (JSON). Kept 24 h, for `land_status`.
+ */
+export interface RemoteLandRow {
+  req: string;
+  sender: string;
+  project: string;
+  worker: string;
+  sha: string;
+  stage: string;
+  event: string;
+  created_at: string;
+  updated_at: string;
 }
 
 export class Store {
@@ -760,6 +780,30 @@ export class Store {
       "SELECT * FROM remote_upgrades WHERE restarting_at IS NOT NULL AND restarting_at < ? AND overdue_told = 0 AND told NOT LIKE '%\"ready\"%' AND told NOT LIKE '%\"failed\"%' ORDER BY restarting_at",
       since,
     );
+  }
+
+  // ---------- Remote lands (ADR 0020 §4): this supervisor as a land host ----------
+
+  remoteLand(req: string): RemoteLandRow | null {
+    return this.one<RemoteLandRow>("SELECT * FROM remote_lands WHERE req = ?", req) ?? null;
+  }
+
+  putRemoteLand(r: Omit<RemoteLandRow, "created_at" | "updated_at">): void {
+    const at = now();
+    this.run(
+      "INSERT INTO remote_lands (req, sender, project, worker, sha, stage, event, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(req) DO UPDATE SET stage = excluded.stage, event = excluded.event, updated_at = excluded.updated_at",
+      r.req, r.sender, r.project, r.worker, r.sha, r.stage, r.event, at, at,
+    );
+  }
+
+  /** The lands not ended: running when the supervisor stopped, if read at start. */
+  openRemoteLands(): RemoteLandRow[] {
+    return this.all("SELECT * FROM remote_lands WHERE stage != 'ended' ORDER BY created_at");
+  }
+
+  /** Drops the lands asked before `before` (an ISO time). */
+  pruneRemoteLands(before: string): void {
+    this.run("DELETE FROM remote_lands WHERE created_at < ?", before);
   }
 
   // ---------- Usage limits (BOB-188 design A §2) ----------

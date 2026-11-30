@@ -1,4 +1,4 @@
-import { execFile, spawn as spawnProcess } from "node:child_process";
+import { execFile } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync, renameSync } from "node:fs";
 import { join, relative, resolve, isAbsolute } from "node:path";
@@ -61,6 +61,9 @@ import { summarize, tail, type Summary } from "./events.ts";
 import type { Policy } from "./policy.ts";
 import { type Answer, authorOf, Router } from "./router.ts";
 import { holdReader, RunSlots, type SlotEntry } from "./slots.ts";
+import { git, LAND_OUTPUT_MAX, parseExports, runCommand } from "./proc.ts";
+import { LandHost, LandRefused, type Machine, ownMachine } from "./land-host.ts";
+export { parseExports } from "./proc.ts";
 import { type Episode, holds, KIND_NAME, type LimitHit, limitKey, MAX_ATTEMPTS, onHit, onOk, onTick } from "./limits.ts";
 import { ACTIVE_STATES, type HoldRow, newWorkerId, type ParkedRow, type RemoteAskRow, type RemoteSentRow, type RemoteWorkerRow, type RequestRow, type Store, type WorkerRow, type WorkerState } from "./store.ts";
 import { type Outcome, type QueryFn, sumTokens, type Usage, WorkerRun, type WorkerRunOptions, workerEnv, ZERO_USAGE } from "./worker.ts";
@@ -136,7 +139,6 @@ const REPORT_THROTTLE_MS = 3_000;
 const REPORT_HEARTBEAT_MS = 60_000;
 const USAGE_DAYS = 14;
 /** What a land run returns to the worker: the end of its output, where the hook says why. */
-const LAND_OUTPUT_MAX = 20_000;
 /** How much of a task list_workers shows. */
 const LIST_TASK_MAX = 100;
 /** list_workers with all: the newest this many, unless asked for more. */
@@ -171,12 +173,17 @@ const WITHHELD = "[withheld: looks like a credential]";
 const REMOTE_RESTARTED = "the target restarted while handling it; list shows whether it ran";
 
 /** A request's ttl_seconds (§2): one the broker hasn't delivered by then is dropped, so it never starts late. */
-const remoteTtl = (op: string) => (op === "spawn" || op === "upgrade" || op === "cleanup" ? 30 : 20);
+const remoteTtl = (op: string) => (op === "room" ? 10 : op === "spawn" || op === "upgrade" || op === "cleanup" || op === "land" ? 30 : 20);
 /**
  * How long the requester waits for a reply: the ttl and 30 s; a spawn that joins a board session can
  * take a minute, and an upgrade's reply waits for its git fetch and checks (ADR 0008 §2), so 90 s each.
  */
-export const remoteWaitMs = (op: string) => (op === "cleanup" ? CLEANUP_REMOTE_WAIT_MS : op === "spawn" || op === "upgrade" ? 90_000 : (remoteTtl(op) + 30) * 1000);
+export const remoteWaitMs = (op: string) =>
+  op === "cleanup" ? CLEANUP_REMOTE_WAIT_MS : op === "spawn" || op === "upgrade" ? 90_000 : op === "room" ? ROOM_WAIT_MS : op === "land" ? LAND_REPLY_WAIT_MS : (remoteTtl(op) + 30) * 1000;
+/** A host that hasn't answered `room` by then is no candidate for this land (ADR 0020 §2); its ttl is the same, so a late one is dropped. */
+const ROOM_WAIT_MS = 10_000;
+/** A `land` unanswered this long is asked about with `land_status` (design A §6): its reply waits for the ref's fetch. */
+const LAND_REPLY_WAIT_MS = 60_000;
 /** A remote dry run measures every folder it would clear, which takes a while on a full disk (BOB-123). */
 const CLEANUP_REMOTE_WAIT_MS = 10 * 60_000;
 /**
@@ -544,6 +551,10 @@ export class Supervisor {
   private readonly ciPoll: GhCiPoll;
   /** This supervisor's upgrades of itself (ADR 0008), one at a time. */
   private readonly upgrades: Upgrades;
+  /** This supervisor as a land host (ADR 0020 §4): another laptop's lands, in its own slot. */
+  private readonly landHost: LandHost;
+  /** This laptop's platform, cores and load (§2); tests give their own. */
+  private readonly machine: () => Machine;
   /** The tag an upgrade has switched to, from the switch to the exit: nothing new starts meanwhile. */
   private restartingInto: string | null = null;
   /** What an upgrade's exit runs: the shutdown, with EXIT_UPGRADE (bin.ts). */
@@ -596,6 +607,8 @@ export class Supervisor {
     cleanup?: Partial<Pick<CleanupDeps, "now" | "freeBytes" | "run" | "commands" | "stepTimeoutMs" | "slotWaitMs" | "config" | "playwrightDir" | "pnpmStorePath" | "processes" | "logsDir">>;
     /** The usage limits' clock (BOB-188 §11): Date.now unless a test says. */
     now?: () => number;
+    /** This laptop's platform, cores and load per core (ADR 0020 §2): os's unless a test says. */
+    machine?: () => Machine;
   }) {
     this.now = deps.now ?? Date.now;
     this.detect = deps.detect ?? findSecret;
@@ -632,6 +645,17 @@ export class Supervisor {
       onChange: () => this.writeStatus(),
       onGrant: (e) => this.onSlotGranted(e),
       onRelease: (e) => this.onSlotReleased(e),
+    });
+    this.machine = deps.machine ?? ownMachine;
+    this.landHost = new LandHost({
+      config: deps.config,
+      store: deps.store,
+      slots: this.slots,
+      machine: this.machine,
+      emit: (to, body) => this.sendRemote(to, reply(withholdBody(body, this.detect))),
+      audit: (actor, action, detail) => this.store.audit(actor, action, null, detail),
+      laptop: () => this.laptop,
+      log: deps.log,
     });
     this.cleanup = new Cleanup({
       projects: () => [...this.config.projects.values()],
@@ -1306,6 +1330,8 @@ export class Supervisor {
   slotStatus() {
     const named = (h: SlotEntry) => {
       if (h.holder.startsWith("interactive:")) return { ...h, name: h.holder.slice("interactive:".length), interactive: true };
+      // Another laptop's land (ADR 0020 §4): remote:<laptop>/<worker>.
+      if (h.holder.startsWith("remote:")) return { ...h, name: h.holder, interactive: false };
       const w = this.store.worker(h.holder);
       return { ...h, name: w ? this.roleOf(w).name : "?", interactive: false };
     };
@@ -2344,10 +2370,17 @@ export class Supervisor {
         if (!this.config.remoteCleanup.has(from.toLowerCase())) throw new SupervisorError(`${from} may not run a cleanup here: its remote entry has no cleanup: true`);
         return this.cleanupHere(req.dry_run ?? true, req.project, `remote:${from}`);
       }
+      // Its own grant (ADR 0020 §7): `land: [projects]`; room names only what it grants, so an entry without it gets none.
       case "room":
+        return { ...this.landHost.room(from, req.projects) };
       case "land":
+        try {
+          return await this.landHost.accept(from, msgId, req);
+        } catch (err) {
+          throw err instanceof LandRefused ? new SupervisorError(err.message) : err;
+        }
       case "land_status":
-        throw new SupervisorError(`bad request: op ${req.op} isn't served by this supervisor yet`);
+        throw new SupervisorError(`bad request: op land_status isn't served by this supervisor yet`);
     }
   }
 
@@ -4253,6 +4286,12 @@ export class Supervisor {
         concurrency: this.config.concurrency,
         active: this.runs.size,
         queued: this.store.queued().length,
+        // Its load and slots (ADR 0020 §5): a remote land's holder reads "land bobnet for Toad@mbp-1".
+        ...this.machine(),
+        slots: (() => {
+          const st = this.slots.status();
+          return { size: st.size, busy: st.holders.length, queued: st.queue.length, holders: st.holders.slice(0, 20).map((h) => ({ label: cut(h.label, 120), since: h.since })) };
+        })(),
       },
       workers,
       pending: pending.map((r) => {
@@ -4691,49 +4730,6 @@ export async function landedFixes(worktree: string, tipBefore: string): Promise<
   return fixes.slice(0, MAX_FIXES);
 }
 
-function git(cwd: string, args: string[]): Promise<string> {
-  return new Promise((resolve, reject) =>
-    execFile("git", ["-C", cwd, ...args], { encoding: "utf8" }, (err, stdout) => (err ? reject(err) : resolve(stdout.trim()))),
-  );
-}
-
-/** Runs a command without a shell, collecting stdout and stderr together. */
-function runCommand(argv: string[], cwd: string, env: Record<string, string>, timeoutMs: number): Promise<{ code: number; output: string; timedOut: boolean }> {
-  return new Promise((resolve) => {
-    const child = spawnProcess(argv[0]!, argv.slice(1), { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
-    let output = "";
-    let timedOut = false;
-    const take = (b: Buffer) => {
-      output += b.toString("utf8");
-      if (output.length > 4 * LAND_OUTPUT_MAX) output = output.slice(-2 * LAND_OUTPUT_MAX);
-    };
-    child.stdout.on("data", take);
-    child.stderr.on("data", take);
-    const timer = setTimeout(() => {
-      timedOut = true;
-      child.kill("SIGTERM");
-      setTimeout(() => child.kill("SIGKILL"), 10_000).unref();
-    }, timeoutMs);
-    child.on("error", (err) => {
-      clearTimeout(timer);
-      resolve({ code: -1, output: `${output}\n${err.message}`, timedOut });
-    });
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      resolve({ code: code ?? -1, output, timedOut });
-    });
-  });
-}
-
-/** `export NAME='value'` lines, as `ops/scripts/local.sh env` prints them. */
-export function parseExports(text: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const line of text.split("\n")) {
-    const m = /^\s*export\s+([A-Za-z_][A-Za-z0-9_]*)=(?:'([^']*)'|"([^"]*)"|(\S*))\s*$/.exec(line);
-    if (m) out[m[1]!] = m[2] ?? m[3] ?? m[4] ?? "";
-  }
-  return out;
-}
 
 /**
  * The land output's tail for the orchestrator's notice: from the `landed:` line on,
