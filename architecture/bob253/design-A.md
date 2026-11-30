@@ -23,8 +23,13 @@ acted on them and when.
 
 ## 1. Who may act on a Casper gate, and on what evidence
 
-**Who:** the owner, as today. Also any agent holding the `criteria` field on the item (for a move,
-on both items), when it cites his ruling. That agent is the project's PO, or the session PO on an
+**Who:** the owner, as today. Also any agent holding the `criteria` field on the item, when it cites
+his ruling. For a move on a ruling, that is the source item only: his ruling names the target, so
+the target's grant isn't checked. A move without a ruling (an ungated criterion) needs `criteria` on
+both items. *(Amended 2026-11-29, Mario's consult c_7c5f1afc: Helix has no agent holding `criteria`
+on both LAND-232 and LAND-258. In the move, `store.ts:2063`'s `require(scope(to))` runs only when
+there is no ruling. Inside ADR 0018, which bases a non-owner's move on his ruling and never asks for
+the target's grant.)* That agent is the project's PO, or the session PO on an
 open feature. `admin` gives no extra right: it already lets an agent change the grants, and that
 change is an event. So poe acts only if it holds `criteria`. A Casper gate is carried out by the PO
 and is not an operation done by poe.
