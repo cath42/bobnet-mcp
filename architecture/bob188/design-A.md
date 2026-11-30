@@ -235,8 +235,9 @@ resumes more than twice for one limit (Mario's wording, `product/R4-walkthrough.
 
 - **The action.** `kind: action`. `text` reads, e.g., `Weekly usage limit reached (resets Sat
   2026-12-05 09:00). Nothing resumes by itself.` `context` lists the laptop, the parked units with
-  their handoff paths, and the hit time. `holds_sessions` lists the parked units' declared sessions,
-  deduped, up to 20.
+  their handoff paths, and the hit time. `holds_sessions` lists the declared sessions of the parked units
+  in the ask's project, deduped, up to 10, the protocol's maximum (review B, M1: the broker refuses the
+  whole ask for another project's session).
 - **The project.** `bobnet` if this supervisor serves it on the board service, else its first
   served project. Both laptops land on the same board.
 - **The key:**
@@ -256,7 +257,7 @@ resumes more than twice for one limit (Mario's wording, `product/R4-walkthrough.
   episode goes to `waits` is taken out of the queue, and its unit is parked again, so nothing resumes
   at the lift.
 - **An old broker.** Before ADR 0019 is accepted and deployed, the broker refuses an op it doesn't
-  know with `invalid`, which is final (`:148`). The supervisor then sends poe, once,
+  know with `bad_frame` (review B, m2), which is final (`:148`). The supervisor then sends poe, once,
   `Please put this on Casper's Waits (board_ask): <text>`. poe spends a few tokens, and only on this
   rare path.
 
