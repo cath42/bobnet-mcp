@@ -107,3 +107,37 @@ host to its slot, to GitHub, to the store and to the broker (events). The Router
 laptop node descriptions now mention ADR 0020. The `uc0004` view in `views.c4` now draws the placed land from end
 to end. `check-library.mjs`: 0 problems. `likec4 validate` wasn't run: there is no local likec4, and npx was
 refused here. The edits only reuse constructs the files already have.
+
+## Re-check of M1 (BOB-301), at v2 `cc9ac83`
+
+**Closed.** It meets ADR 0020 §5, design §6 row 4 and BOB-301's criterion ("a fetch slower than the reply wait,
+and the land runs once"), and it adds no new break. This is fix (a) from M1.
+
+- **Recorded before the first await.** `accept` runs the synchronous checks (grant, `by`, ref, same-worker
+  duplicate, `land-host.ts:84-91`) and then writes the `remote_lands` row as `queued` (`:92-98`). After that comes
+  the first await, `check()` with the repo, the 120 s fetch and the sha (`:100`, `:122-136`). So `land_status`
+  (`:139-144`) answers `queued` all through the fetch, never `unknown`. When the placer's 60 s reply wait runs
+  out (`supervisor.ts:188`), it asks `land_status`, gets `queued` and follows the land there
+  (`land-placer.ts:225-227`). It no longer re-places it. The ADR's "never re-places a land by itself" holds.
+- **The duplicate check holds across the await.** The row is open (`stage != 'ended'`, `store.ts:801`) from
+  before the fetch, so a second land of the same worker is refused at `:91` while the first one is still fetching.
+- **A refusal after the record is the land's ended event.** On a refusal the row becomes `ended`/`refused`
+  (`:101-106`), and that event is emitted on the next turn. Three cases:
+  1. The placer is still waiting for the reply. It gets the refusal and goes to the next candidate (design §6
+     row 3), then drops the event (`land-placer.ts:131-133`). If the event arrives first, it waits in `follows` and
+     `send()` deletes it with the refusal (`:220-222`). Either order is harmless.
+  2. The placer already follows the land. It finishes on the event as `refused`, which doesn't burn the HEAD.
+  3. The event is lost. `follow()`'s quiet ask reads `ended` from `land_status` (`:247-251`).
+
+  The refusal doesn't go to the next host, but that is §5's rule: once a land is followed, only the worker
+  lands it again.
+- **Restart mid-fetch.** The open row is marked `lost` at start (`lostAtStart`, `:147-156`), and the following
+  placer hears that. This matches §6 row 6.
+- **Test.** "the host's fetch outlasts the land reply wait …" (`test/land-remote.test.ts:664-686`) holds ubu1's
+  fetch past 300 s of the broker clock. It asserts at least one `land_status`, one `land` to ubu1, none to ubu2,
+  one `remote:land:landed` on ubu1 and none on ubu2, no "ran here", and the line's tip at the sha. The duplicate
+  test is at `:379`. The refusal test (`:290`) now expects one ended/refused event per late refusal. Re-run on
+  `cc9ac83`: `land-remote.test.ts` and `land-hosts.test.ts`, 43 passed.
+
+No backlog capture. With M1 closed, the hold above is lifted: a release may turn on `land.linux` and
+`land_hosts`, subject to BOB-303's probe before the rc (ruling 3).
