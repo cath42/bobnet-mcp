@@ -133,18 +133,26 @@ clean tree (ADR 0002 §4.2), so HEAD is everything that lands.
    - checks that the fetched sha is `sha`;
    - runs `git reset --hard <sha>` and `git clean -ffd`. Ignored files stay, for speed, and the
      project's `prepare` brings them up to date;
+   - does ADR 0002 §4.6's tip check against `land.target`. When HEAD is behind, it rebases in the
+     land worktree as `author`. A conflict is **stale**;
    - runs `land.prepare` (e.g. `pnpm install --frozen-lockfile`) under its own timeout, then
      `env_command` and `requires_env` as ADR 0002 §4.4 has them, with **the host's** project env. A
      failure in any of these is **refused**, not failed: it names the step, and the HEAD isn't burnt;
-   - does ADR 0002 §4.6's tip check against `land.target`. When HEAD is behind, it rebases in the
-     land worktree as `author`. A conflict is **stale**;
+
+   *Amended at review A (2026-11-30):* the tip check and rebase come before `prepare`, as built, so
+   the install runs on the tree that is tested (a rebase may bring a lockfile change). The fetch and
+   sha check happen when `land` is accepted, before the slot (§3 step 4), and that fetch must end
+   inside the placer's reply wait (`architecture/reviews/BOB-190-review-A.md`, M1);
    - runs the land command with `GIT_AUTHOR_*` and `GIT_COMMITTER_*` set from `author`, then
      classifies the result exactly as `doLand` does (`supervisor.ts:2970-2985`): landed, held, stale
      (the tip moved during the run, told by git), flaky or failed.
 5. **Events:** `{ v: 2, event: "land", req, stage, … }`, routed first as `upgrade`'s are:
    - `queued` (its position) and `running` (`head`: the sha it runs, after a rebase);
    - `ended`, with `outcome`, `code`, `timed_out`, `output`, `pushed` (the sha it pushed when landed)
-     and `rebased` (`from → to`).
+     and `rebased` (`from → to`). *Amended at review A:* also `stale: behind|moved` (which of the two
+     stales, so the placer words it and burns nothing either way) and `base` (the target's tip the
+     host found before any rebase: the placer reads the fixes from `base..pushed`). Both optional, in
+     the loose schema.
    - `output` is the tail, as long as `LAND_OUTPUT_MAX`, and is checked for credentials like every
      remote body (`withholdBody`).
    - The host keeps each land in its SQLite store for 24 h. The new op `land_status { id: req }`

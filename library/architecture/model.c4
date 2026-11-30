@@ -69,11 +69,19 @@ model {
       }
       router = component 'Router' {
         technology 'router.ts, remote.ts, owner.ts'
-        description 'Delivers messages to its workers; takes dashboard actions and other laptops\' spawn requests, and checks who sent them'
+        description 'Delivers messages to its workers; takes dashboard actions and other laptops\' spawn, room and land requests, and checks who sent them against its grants'
       }
       slots = component 'Run slot' {
         technology 'slots.ts'
-        description 'One heavy run at a time on the laptop: a land\'s typecheck, tests and push, a rebase'
+        description 'One heavy run at a time on the laptop: a land\'s typecheck, tests and push, a rebase, or another laptop\'s land it hosts'
+      }
+      landPlacer = component 'Land placer' {
+        technology 'land-placer.ts'
+        description 'Where a worker\'s land runs (ADR 0020): asks the land hosts for room, pushes HEAD to a land ref, sends the land to the host with room and the lowest load, and follows it to its end; here, the fall-back, when no host can take it'
+      }
+      landHost = component 'Land host' {
+        technology 'land-host.ts, proc.ts'
+        description 'Runs another laptop\'s land in its own run slot (ADR 0020): fetches the land ref, checks the sha, runs its own configured prepare and land command as the worker\'s author, and reports queued, running and ended'
       }
       boardClient = component 'Board client' {
         technology 'board.ts, ci-poll.ts, events.ts'
@@ -91,7 +99,7 @@ model {
 
     supervisorStore = store 'Supervisor store' {
       technology 'SQLite, per laptop'
-      description 'Its workers and live runs, permission requests, inbox and outbox, audit, remote requests, owner keys'
+      description 'Its workers and live runs, permission requests, inbox and outbox, audit, remote requests, the lands it hosts (24 h), owner keys'
     }
 
     client = container 'Channel client' {
@@ -134,6 +142,22 @@ model {
 
   bobnet.supervisor.tools -> bobnet.supervisor.boardClient 'board tools'
   bobnet.supervisor.tools -> bobnet.supervisor.slots 'land, rebase'
+  bobnet.supervisor.tools -> bobnet.supervisor.landPlacer 'land: where it runs'
+  bobnet.supervisor.landPlacer -> bobnet.supervisor.slots 'runs it here, the fall-back'
+  bobnet.supervisor.landPlacer -> github 'pushes HEAD to its land ref, deletes it after' {
+    technology 'git'
+  }
+  bobnet.supervisor.landPlacer -> bobnet.broker.network 'room, land and land_status to its land hosts' {
+    technology 'v: 2 remote ops'
+  }
+  bobnet.broker.network -> bobnet.supervisor.landPlacer 'the land\'s queued, running and ended events'
+  bobnet.supervisor.router -> bobnet.supervisor.landHost 'room, land and land_status from a granted placer'
+  bobnet.supervisor.landHost -> bobnet.supervisor.slots 'the land, held as remote:<laptop>/<worker>'
+  bobnet.supervisor.landHost -> github 'fetches the land ref; its land command pushes to the line' {
+    technology 'git'
+  }
+  bobnet.supervisor.landHost -> bobnet.supervisorStore 'the lands it hosts, 24 h'
+  bobnet.supervisor.landHost -> bobnet.broker.network 'the land\'s events, to its placer'
   bobnet.supervisor.tools -> bobnet.supervisor.workers 'spawn and stop (the lead\'s)'
   bobnet.supervisor.router -> bobnet.supervisor.workers 'delivers a message as a user turn'
   bobnet.supervisor.workers -> bobnet.supervisorStore 'workers, runs, requests'
@@ -160,7 +184,7 @@ deployment {
       instanceOf bobnet.store
     }
     node laptop 'Each of Casper\'s laptops' {
-      description 'macOS or Linux; the supervisor runs an installed release (~/.local/share/bobnet/<tag>)'
+      description 'macOS or Linux; the supervisor runs an installed release (~/.local/share/bobnet/<tag>). A Linux laptop with room (ubu1, ubu2) may run another laptop\'s land; the Mac is the fall-back (ADR 0020)'
       instanceOf bobnet.supervisor
       instanceOf bobnet.supervisorStore
       instanceOf bobnet.client

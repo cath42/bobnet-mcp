@@ -55,10 +55,20 @@ views {
   dynamic view uc0004 {
     title 'Land committed work'
     agent -> bobnet.supervisor.tools 'land'
-    bobnet.supervisor.tools -> bobnet.supervisor.slots 'waits for the run slot'
-    bobnet.supervisor.slots -> github 'typecheck, tests, then pushes to the line'
-    bobnet.supervisor.boardClient -> bobnet.broker.board 'the push; a Fixes: trailer marks its bug'
-    bobnet.supervisor.slots -> bobnet.supervisor.tools 'rebases the branch; the outcome'
+    bobnet.supervisor.tools -> bobnet.supervisor.landPlacer 'where it runs: here, unless the project declared Linux and there are land hosts (ADR 0020)'
+    bobnet.supervisor.landPlacer -> bobnet.broker.network 'room, to each land host at once'
+    bobnet.broker.network -> bobnet.supervisor.router 'on each host'
+    bobnet.supervisor.router -> bobnet.supervisor.landHost 'its load, run slot and grant: room or not'
+    bobnet.supervisor.landPlacer -> github 'pushes HEAD to refs/bobnet/land/<laptop>/<worker>'
+    bobnet.supervisor.landPlacer -> bobnet.broker.network 'land, to the host with room and the lowest load'
+    bobnet.supervisor.router -> bobnet.supervisor.landHost 'checks the grant, repo, ref and sha; queued'
+    bobnet.supervisor.landHost -> bobnet.supervisor.slots 'its own run slot, as remote:<laptop>/<worker>'
+    bobnet.supervisor.slots -> github 'the tip check and rebase, prepare, typecheck, tests, then pushes to the line'
+    bobnet.supervisor.landHost -> bobnet.broker.network 'running, then ended with the outcome'
+    bobnet.broker.network -> bobnet.supervisor.landPlacer 'the events, on the placer\'s laptop'
+    bobnet.supervisor.landPlacer -> github 'deletes the land ref'
+    bobnet.supervisor.boardClient -> bobnet.broker.board 'the push and the slot run land@<host>; a Fixes: trailer marks its bug'
+    bobnet.supervisor.landPlacer -> bobnet.supervisor.tools 'rebases the branch; where it ran, then the outcome'
   }
 
   dynamic view uc0005 {
