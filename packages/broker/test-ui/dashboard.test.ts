@@ -23,7 +23,11 @@ class FakeSocket extends EventTarget {
   }
 }
 
+// Date is held for the whole file, before iso() stamps the fixtures: the suite runs past a minute, and
+// minute-granular text would drift from them (BOB-160). Timers stay real, so settle() still waits.
+vi.useFakeTimers({ toFake: ["Date"] });
 const now = new Date();
+vi.setSystemTime(now);
 const iso = (minAgo: number) => new Date(now.getTime() - minAgo * 60_000).toISOString();
 const tokens = (input: number) => ({ input, output: 100, cache_read: 0, cache_write: 0 });
 /** Live frames re-render after a short debounce. */
@@ -213,6 +217,25 @@ describe("Laptops (BOB-175)", () => {
     FakeSocket.last.frame({ t: "update", item: { seq: 2, from: "Bob@mbp-1", laptop: "mbp-1", text: "LAND-41.16 · landed", at: iso(0) } });
     await settle();
     expect(view().textContent).not.toContain("landed");
+  });
+
+  it("reads fixtures stamped at load in their minutes as stamped: two minutes on they'd say two more, and the held clock keeps them (BOB-160)", async () => {
+    await go("#laptops");
+    const tick = () => new Promise((r) => setTimeout(r, 1100));
+    const fmt = (m: number) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`);
+    const stamped = [...view().querySelectorAll<HTMLElement>("[data-ago]")]
+      .filter((el) => /^(\d+h )?\d+m$/.test(el.textContent!))
+      .map((el) => [el, Math.floor((now.getTime() - Date.parse(el.dataset["ago"]!)) / 60_000)] as const);
+    expect(stamped.length).toBeGreaterThan(0);
+    for (const [el, m] of stamped) expect(el.textContent).toBe(fmt(m));
+    // Two minutes on, as the suite's own run would be without the hold: each reads two more.
+    vi.setSystemTime(now.getTime() + 2 * 60_000);
+    await tick();
+    for (const [el, m] of stamped) expect(el.textContent).toBe(fmt(m + 2));
+    // Held where the file stamped them, they match again.
+    vi.setSystemTime(now);
+    await tick();
+    for (const [el, m] of stamped) expect(el.textContent).toBe(fmt(m));
   });
 
   it("keeps the message log open across a redraw, and takes messages as they come", async () => {
@@ -1681,14 +1704,7 @@ describe("the overview: needs you, working now, projects (BOB-3 #7)", () => {
       const q15 = wait("Q-15", "question", "Keep the old tab?", false, { feature: "BOB-6", since: iso(60 * 30), kept: { by: "Mario@mbp-1", at: iso(90), reason: "Still waits on the move, which is Friday" } });
       const meta = (ref: string) => item(ref).querySelector(".m-row")!;
 
-      // Its rows' times are from when the file loaded, and the suite runs past a minute: the clock is held there.
-      afterAll(() => {
-        vi.useRealTimers();
-      });
-
       beforeAll(async () => {
-        vi.useFakeTimers({ toFake: ["Date"] });
-        vi.setSystemTime(now);
         // Luigi in BOB-6 build A, so Q-14 holds him up by name.
         const snap = structuredClone(dashboard.laptops[0]!.snapshot);
         snap.workers = [worker({ id: "w_6", name: "Luigi", project: "bobnet", role: "engineer", session: "BOB-6 build A", task_ref: null, task_refs: [] })] as never;
@@ -2311,8 +2327,8 @@ describe("the steps view: a feature's sessions, outcomes and tasks (BOB-4)", () 
   it("opens an agent's line on the Overview too: quiet in its state, a lead's permission as waiting on Mario with Allow and Deny, the queued named", async () => {
     await go("#overview");
     const line = (name: string) => [...$("working").querySelectorAll(".a-line")].find((li) => li.querySelector(".l-who b")!.textContent === name)!;
-    // 23 min before the suite started; the suite itself takes a minute or more.
-    expect(line("Toad").querySelector(".l-m")!.textContent).toBe(`quiet ${Math.floor((Date.now() - Date.parse(toad.last_event_at as string)) / 60_000)} min · 1.5M tokens`);
+    // 23 min before the file loaded; the clock is held there, however long the suite has run (BOB-160).
+    expect(line("Toad").querySelector(".l-m")!.textContent).toBe("quiet 23 min · 1.5M tokens");
     expect(line("Toad").querySelector(".a-st")!.classList.contains("warn")).toBe(true);
     expect(line("Daisy").querySelector(".l-m")!.textContent).toBe("waiting on Mario · 1.5M tokens");
     expect(line("Daisy").querySelector(".a-st")!.classList.contains("muted")).toBe(true);
@@ -2476,7 +2492,8 @@ describe("the Status tab (BOB-39, BOB-40; design/BOB-33/spec.md)", () => {
   it("refetches on board_changed at most once per 5 s while Status shows (c4)", async () => {
     await answerStatus();
     const count = () => FakeSocket.last.sent.filter((f) => f["t"] === "board_op" && (f["op"] as { op: string }).op === "status").length;
-    await new Promise((r) => setTimeout(r, 5100));
+    // The page's 5 s is on the held clock (BOB-160): moved past it, then back where the file holds it.
+    vi.setSystemTime(now.getTime() + 5100);
     const n = count();
     for (let i = 0; i < 3; i++) FakeSocket.last.frame({ t: "board_changed", project: "bobnet", seq: 100 + i, refs: [] });
     await settle();
@@ -2484,8 +2501,9 @@ describe("the Status tab (BOB-39, BOB-40; design/BOB-33/spec.md)", () => {
     await answerStatus();
     FakeSocket.last.frame({ t: "board_changed", project: "bobnet", seq: 200, refs: [] });
     await settle();
-    // Inside the 5 s: it waits, then reads once.
+    // Inside the 5 s: it waits, then reads once (at the held clock again, so the page's last read is no later than it).
     expect(count()).toBe(n + 1);
+    vi.setSystemTime(now);
     await new Promise((r) => setTimeout(r, 5000));
     expect(count()).toBe(n + 2);
     await answerStatus();
@@ -2528,8 +2546,10 @@ describe("the Status tab (BOB-39, BOB-40; design/BOB-33/spec.md)", () => {
     expect(line.dataset["tone"]).toBe("bad");
     expect(line.textContent).toMatch(/^Since .+: 2 done, 2 stuckStatus →$/);
     // A read the board refuses: no line on the Overview, the banner on Status with what it said last.
-    await new Promise((r) => setTimeout(r, 5100));
+    // Past the page's 5 s on the held clock (BOB-160), then back where the file holds it; that read's 5 s ends 5.1 s later.
+    vi.setSystemTime(now.getTime() + 5100);
     FakeSocket.last.frame({ t: "board_changed", project: "bobnet", seq: 300, refs: [] });
+    vi.setSystemTime(now);
     await settle();
     for (const f of statusOps()) {
       answered.add(f.rid);
@@ -3157,14 +3177,6 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
   const refs = (id: string) => [...($(id)?.querySelectorAll("li.need") ?? [])].map((li) => li.getAttribute("data-ref"));
   const segs = () => [...view().querySelectorAll(".bar-row .seg button")].map((b) => b.textContent);
   const click = (el: Element | null | undefined) => (el as HTMLElement).click();
-
-  beforeAll(() => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(now);
-  });
-  afterAll(() => {
-    vi.useRealTimers();
-  });
 
   it("shows a live request only under a day old, from a laptop that reports, while its worker runs; every count is what is shown (c1)", async () => {
     waits = [wait("Q-2", 30), wait("Q-1", 3 * H), wait("A-1", 5 * H, { kind: "action", blocking: false, project: "helix", feature: null }), wait("A-0", 9 * H, { kind: "action", blocking: false, project: "helix", feature: null })];
