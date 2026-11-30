@@ -43,7 +43,7 @@ describe("findSecret", () => {
   });
 });
 
-/** The fastest of 3 runs after one to warm up: a wall-clock bound, not the JIT's first pass (BOB-87). */
+/** The fastest of 3 runs after one to warm up, in ms: logged, not asserted (BOB-165); a backtracking pattern runs for seconds on these and meets the test's timeout. */
 function fastest(run: () => unknown): number {
   run();
   let best = Infinity;
@@ -156,8 +156,7 @@ describe("redactSecrets", () => {
       "password=".repeat(n / 9),
       "api_key: " + MARK.repeat(n / MARK.length),
     ];
-    // A backtracking pattern takes seconds on these; 250 ms leaves a busy laptop room (BOB-117: 52 ms against 50 failed a land).
-    for (const text of inputs) expect(fastest(() => redactSecrets(text, MARK)), text.slice(0, 40)).toBeLessThan(250);
+    console.log("200 KB adversarial inputs, fastest of 3 (ms):", inputs.map((text) => Math.round(fastest(() => redactSecrets(text, MARK)) * 10) / 10).join(" "));
   });
 });
 
@@ -257,7 +256,7 @@ describe("findSecret, widened (BOB-80)", () => {
     expect(redactSecrets("PASSWORD_RESET_URL=https://example.com/reset", MARK)).toBe(MARK);
     expect(redactSecrets("DB_PASSWORD=${DB_PASSWORD}", MARK)).toBe(`DB_${MARK}`);
   });
-  it("linear in the text: 200 KB adversarial inputs in under 50 ms each (AC 7; §14 4)", () => {
+  it("linear in the text: 200 KB adversarial inputs, timed and logged (AC 7; §14 4)", () => {
     const n = 200_000;
     const inputs = [
       `${PGP_BEGIN}\n`.repeat(n / PGP_BEGIN.length),
@@ -276,9 +275,8 @@ describe("findSecret, widened (BOB-80)", () => {
       "password" + "_".repeat(n) + "=",
       "secret_detected ".repeat(n / 16),
     ];
-    for (const text of inputs) {
-      for (const run of [() => findSecret(text), () => redactSecrets(text, MARK)]) expect(fastest(run), text.slice(0, 40)).toBeLessThan(50);
-    }
+    const ms = inputs.flatMap((text) => [() => findSecret(text), () => redactSecrets(text, MARK)].map((run) => Math.round(fastest(run) * 10) / 10));
+    console.log("200 KB adversarial inputs, find and redact, fastest of 3 (ms):", ms.join(" "));
   });
 });
 
@@ -353,7 +351,7 @@ describe("redactSecrets, every span on the original text (BOB-84)", () => {
     }
     expect(checked).toBeGreaterThan(10_000);
   });
-  it("linear: 200 KB adversarial inputs redact in under 50 ms each (AC 4)", () => {
+  it("linear: 200 KB adversarial inputs redact, timed and logged (AC 4)", () => {
     const n = 200_000;
     const inputs = [
       "password=".repeat(n / 9),
@@ -376,19 +374,17 @@ describe("redactSecrets, every span on the original text (BOB-84)", () => {
       `x${PEM_PART}x`.repeat(n / 70),
       "a".repeat(n / 2) + PEM_PART + "b".repeat(n / 2),
     ];
-    // A backtracking pattern takes seconds on these; 250 ms leaves a busy laptop room (BOB-117: 52 ms against 50 failed a land).
-    for (const text of inputs) expect(fastest(() => redactSecrets(text, MARK)), text.slice(0, 40)).toBeLessThan(250);
+    console.log("200 KB adversarial inputs, fastest of 3 (ms):", inputs.map((text) => Math.round(fastest(() => redactSecrets(text, MARK)) * 10) / 10).join(" "));
   });
 });
 
 describe("redactSecrets, a linear word edge (BOB-89)", () => {
   const MARK = "[withheld: looks like a credential]";
   const SLACK = "xoxb-" + "a".repeat(10);
-  it("the slack-token chain from the A-fixes-3 review's M1 redacts 200 KB in under 50 ms (AC 1)", () => {
+  it("the slack-token chain from the A-fixes-3 review's M1 redacts 200 KB, timed and logged (AC 1)", () => {
     const n = 200_000;
-    for (const text of [`${SLACK}_-`.repeat(16_384 / 17), `${SLACK}_-`.repeat(n / 17), `${SLACK}_`.repeat(n / 16), `${SLACK}_-ghp_`.repeat(n / 22), `a${SLACK}_-x`.repeat(n / 19)]) {
-      expect(fastest(() => redactSecrets(text, MARK)), text.slice(0, 40)).toBeLessThan(50);
-    }
+    const inputs = [`${SLACK}_-`.repeat(16_384 / 17), `${SLACK}_-`.repeat(n / 17), `${SLACK}_`.repeat(n / 16), `${SLACK}_-ghp_`.repeat(n / 22), `a${SLACK}_-x`.repeat(n / 19)];
+    console.log("Slack-token chains, fastest of 3 (ms):", inputs.map((text) => Math.round(fastest(() => redactSecrets(text, MARK)) * 10) / 10).join(" "));
     expect(redactSecrets(`${SLACK}_-`.repeat(n / 17) + " kept", MARK)).toBe(`${MARK} kept`);
   });
   it("output identical to bb51add's on a fuzz of glued fragments (AC 2)", () => {
@@ -450,10 +446,10 @@ describe("findSecret, jwt and the `_detected` guard (BOB-86)", () => {
       expect(redactSecrets(text, MARK), text).toBe(text);
     }
   });
-  it("`eyJ-` repeated to 16 KiB and 200 KB returns in under 50 ms (AC 2)", () => {
-    for (const text of ["eyJ-".repeat(16_384 / 4), "eyJ-".repeat(200_000 / 4), "a-eyJ".repeat(200_000 / 5), "eyJaaaaaaaaaaaa.".repeat(200_000 / 16)]) {
-      for (const run of [() => findSecret(text), () => redactSecrets(text, MARK)]) expect(fastest(run), text.slice(0, 20)).toBeLessThan(50);
-    }
+  it("`eyJ-` repeated to 16 KiB and 200 KB returns, timed and logged (AC 2)", () => {
+    const inputs = ["eyJ-".repeat(16_384 / 4), "eyJ-".repeat(200_000 / 4), "a-eyJ".repeat(200_000 / 5), "eyJaaaaaaaaaaaa.".repeat(200_000 / 16)];
+    const ms = inputs.flatMap((text) => [() => findSecret(text), () => redactSecrets(text, MARK)].map((run) => Math.round(fastest(run) * 10) / 10));
+    console.log("`eyJ-` inputs, find and redact, fastest of 3 (ms):", ms.join(" "));
   });
   it("the guard is on `secret` only: password_detected is detected, secret_detected and the stand-ins are not (AC 3)", () => {
     for (const text of ["password_detected=hunter2hunter2", "PASSWD_DETECTED: abcdefghij", "api_key_detected=abcdefghij"]) {

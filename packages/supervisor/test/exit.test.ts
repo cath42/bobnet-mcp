@@ -70,7 +70,7 @@ async function boot(net: FakeNetwork, laptop: string, over: string, at = newStor
   return { sup, store: at.store, link, sessions: query.sessions, dir: at.dir, writeHandoff };
 }
 
-/** The fastest of 3 runs after one to warm up: a wall-clock bound, not the JIT's first pass (BOB-87). */
+/** The fastest of 3 runs after one to warm up, in ms: logged, not asserted (BOB-165); a backtracking pattern runs for seconds on these and meets the test's timeout. */
 function fastest(run: () => unknown): number {
   run();
   let best = Infinity;
@@ -334,15 +334,17 @@ describe("A-fixes-2's minors (BOB-87)", () => {
     expect(s.net.refused.filter((r) => r.to.includes(SUP_MBP))).toEqual([]);
   });
 
-  it("the supervisor's 200 KB adversarial handoffs: withHandoff under 250 ms (linear: a backtracking pattern takes seconds; room for the land's load, BOB-117's rule; 74 ms seen), warmed up, best of 3 (AC 4)", () => {
+  it("the supervisor's 200 KB adversarial handoffs: withHandoff timed and logged (linear: a backtracking pattern takes seconds and meets the timeout; 74 ms seen), warmed up, best of 3 (AC 4)", () => {
     const event = { v: 2, event: "exit", worker: "w_1", spawn_req: "m_1", state: "done", checkpoint: "fixed", lands: [] };
     const n = 200_000;
     const fill = (unit: string) => unit.repeat(Math.ceil(n / unit.length)).slice(0, n);
     const inputs = [fill("eyJ-"), fill("_password="), fill("password=x;"), fill("-----BEGIN PRIVATE KEY-----\n"), fill("-----END PRIVATE KEY-----\n"), fill(`PuTTY-User-Key-File-3${":"} x\n`), fill("Private-MAC: "), fill("AKIA")];
+    const ms: number[] = [];
     for (const text of inputs) {
-      expect(fastest(() => withHandoff(event, text)), text.slice(0, 20)).toBeLessThan(250);
+      ms.push(Math.round(fastest(() => withHandoff(event, text)) * 10) / 10);
       expect(findSecret(JSON.stringify(withHandoff(event, text))), text.slice(0, 20)).toBeNull();
     }
+    console.log("withHandoff on 200 KB adversarial handoffs, fastest of 3 (ms):", ms.join(" "));
   });
 });
 

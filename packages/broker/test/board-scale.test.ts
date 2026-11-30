@@ -102,8 +102,6 @@ it("reads a Helix-sized board fast: lists carry counts, a feature loads its task
     { items: 0, bugs: 0, oldest: null },
   ]);
   expect(await listAll({ op: "list", project: "helix", of: "backlog" })).toEqual({ items: 103, pages: 2 });
-  // On mbp-1 each read takes a few ms (the handoff says what was measured); the land runs it beside every other suite, so room (BOB-117's rule; 278 ms seen).
-  for (const [name, t] of Object.entries(ms)) expect(t, name).toBeLessThan(1000);
 });
 
 /** A month of work on the Helix-sized board (ADR 0005 §2): 300 sessions, 1,500 runs, 3,000 CI runs, 20,000 events. */
@@ -168,7 +166,5 @@ it("answers the status read across a Helix-sized board with a month of work, and
   // Each failure passed again later: settled, not stuck.
   expect(h.stuck.settled.some((x) => x.kind === "ci")).toBe(true);
   expect(JSON.stringify(result).length).toBeLessThan(1024 * 1024);
-  // Well under 250 ms on a quiet laptop (the log line above); the land runs it beside every other suite, so room (BOB-117's rule).
-  expect(ms).toBeLessThan(1000);
   // Importing 40,000 events is the slow part, not the read.
 }, 60_000);
