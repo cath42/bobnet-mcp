@@ -274,3 +274,122 @@ describe("the host, serving (ADR 0020 §1, §4 steps 3-4; BOB-291)", SLOW, () =>
     expect(f.tip()).toBe(before);
   });
 });
+
+describe("the host, running (ADR 0020 §4 steps 4-5, §6; BOB-292)", SLOW, () => {
+  async function host(extra = "") {
+    const f = fixture();
+    const net = new FakeNetwork();
+    const ubu = await boot(net, "ubu1", HOST_YAML(f, f.host, "$STATE", extra), { machine: linux() });
+    const p = await rawPlacer(net);
+    return { f, net, ubu, p };
+  }
+
+  it("landed: prepare first, then the command as the worker's author; a tip behind is rebased onto the target as that author", async () => {
+    const { f, p } = await host();
+    const sha = f.commit(f.worker, "a.txt", "a\n");
+    const base = f.advance("other.txt", "theirs\n");
+    const e = await p.ended(await p.send(landOf(f, { author: { name: "Toad", email: "toad@x" } })));
+    expect(e).toMatchObject({ stage: "ended", outcome: "landed", code: 0, timed_out: false, base, rebased: { from: sha, to: e["pushed"] }, output: expect.stringMatching(/^author=Toad committer=Toad /) });
+    expect(e["pushed"]).not.toBe(sha);
+    expect(f.tip()).toBe(e["pushed"]);
+    expect(g(f.origin, "log", "-1", "--format=%an %cn", "v2")).toBe("Luigi Toad");
+    expect(g(f.origin, "rev-parse", "v2~1")).toBe(base);
+    expect(execFileSync("cat", [join(f.root, "prepared")], { encoding: "utf8" })).toBe("prepared\n");
+  });
+
+  it.each([
+    ["held", "held", 4, /held by the hold/],
+    ["flaky", "flaky", 3, /a flake/],
+    ["failed", "fail", 1, /tests failed/],
+  ])("%s: the command's exit says so", async (outcome, mode, code, output) => {
+    const { f, p } = await host();
+    f.commit(f.worker, "a.txt", "a\n");
+    const before = f.tip();
+    f.mode(mode);
+    expect(await p.ended(await p.send(landOf(f)))).toMatchObject({ stage: "ended", outcome, code, timed_out: false, pushed: null, output: expect.stringMatching(output) });
+    expect(f.tip()).toBe(before);
+  });
+
+  it("stale, behind: a tip that doesn't rebase onto the target; the command never runs", async () => {
+    const { f, p } = await host();
+    f.commit(f.worker, "README", "mine\n");
+    const base = f.advance("README", "theirs\n");
+    const e = await p.ended(await p.send(landOf(f)));
+    expect(e).toMatchObject({ stage: "ended", outcome: "stale", stale: "behind", base, output: expect.stringMatching(/CONFLICT/) });
+    expect(e).not.toHaveProperty("code");
+    expect(p.events(e["req"] as string).map((x) => x["stage"])).toEqual(["ended"]);
+    expect(f.tip()).toBe(base);
+  });
+
+  it("stale, moved: the target moved during the run and HEAD lacks it, told by git", async () => {
+    const { f, p } = await host();
+    f.commit(f.worker, "a.txt", "a\n");
+    const before = f.tip();
+    f.mode("move");
+    const e = await p.ended(await p.send(landOf(f)));
+    expect(e).toMatchObject({ stage: "ended", outcome: "stale", stale: "moved", code: 1, base: before });
+    expect(f.tip()).not.toBe(before);
+  });
+
+  it("refused: prepare fails, naming the step; the command never runs", async () => {
+    const { f, p } = await host();
+    f.commit(f.worker, "a.txt", "a\n");
+    writeFileSync(join(f.root, "prepare-fails"), "");
+    const e = await p.ended(await p.send(landOf(f)));
+    expect(e).toMatchObject({ stage: "ended", outcome: "refused", output: expect.stringMatching(/^prepare: \S+prepare\.sh failed \(exit 1\)/) });
+    expect(p.events(e["req"] as string).map((x) => x["stage"])).toEqual(["ended"]);
+  });
+
+  it("refused: the host's own env_command and requires_env, as ADR 0002 §4.4 has them", async () => {
+    const f = fixture();
+    const envSh = join(f.root, "env.sh");
+    writeFileSync(envSh, "#!/bin/sh\necho \"export PGHOST='db'\"\n");
+    chmodSync(envSh, 0o755);
+    const net = new FakeNetwork();
+    const yaml = HOST_YAML(f, f.host, "$STATE").replace("prepare: [", `env_command: [${envSh}], requires_env: [PGHOST, PGPASSWORD], prepare: [`);
+    await boot(net, "ubu1", yaml, { machine: linux() });
+    const p = await rawPlacer(net);
+    f.commit(f.worker, "a.txt", "a\n");
+    expect(await p.ended(await p.send(landOf(f)))).toMatchObject({ outcome: "refused", output: "the environment: PGPASSWORD must be set on ubu1" });
+  });
+
+  it("land_status answers a land's latest stage to its placer, and unknown to anyone else or for an id it doesn't know", async () => {
+    const { f, net, p } = await host();
+    f.commit(f.worker, "a.txt", "a\n");
+    f.mode("gate");
+    const id = await p.send(landOf(f));
+    await until(() => p.events(id).length === 1, 20_000);
+    expect(await p.replyTo(await p.send({ v: 2, op: "land_status", id }))).toMatchObject({ ok: true, id, stage: "running", head: expect.stringMatching(/^[0-9a-f]{40}$/) });
+    f.go();
+    await p.ended(id);
+    expect(await p.replyTo(await p.send({ v: 2, op: "land_status", id }))).toMatchObject({ ok: true, id, stage: "ended", outcome: "landed", pushed: expect.stringMatching(/^[0-9a-f]{40}$/) });
+    expect(await p.replyTo(await p.send({ v: 2, op: "land_status", id: "m_nope" }))).toMatchObject({ ok: true, id: "m_nope", stage: "unknown" });
+    const other = await rawPlacer(net, "mbp-2");
+    expect(await other.replyTo(await other.send({ v: 2, op: "land_status", id }))).toMatchObject({ ok: true, stage: "unknown" });
+  });
+
+  it("keeps its lands 24 h: an older one is gone from the store at the next land", async () => {
+    const { f, ubu, p } = await host();
+    ubu.store.putRemoteLand({ req: "m_old", sender: "supervisor@mbp-1", project: "bobnet", worker: "w_0", sha: "a".repeat(40), stage: "ended", event: "{}" });
+    const db = (ubu.store as unknown as { db: { prepare(s: string): { run(...a: unknown[]): void } } }).db;
+    db.prepare("UPDATE remote_lands SET created_at = ? WHERE req = 'm_old'").run(new Date(Date.now() - 25 * 3_600_000).toISOString());
+    f.commit(f.worker, "a.txt", "a\n");
+    const id = await p.send(landOf(f));
+    await p.ended(id);
+    expect(ubu.store.remoteLand("m_old")).toBeNull();
+    expect(ubu.store.remoteLand(id)).toMatchObject({ stage: "ended" });
+  });
+
+  it("lost at start: a land it was running when it stopped ends lost, and the placer hears it", async () => {
+    const f = fixture();
+    const net = new FakeNetwork();
+    const p = await rawPlacer(net);
+    const dir = temp("bobnet-landr-state-");
+    const first = new Store(join(dir, "supervisor.db"));
+    first.putRemoteLand({ req: "m_mid", sender: "supervisor@mbp-1", project: "bobnet", worker: "w_1", sha: "a".repeat(40), stage: "running", event: JSON.stringify({ v: 2, event: "land", req: "m_mid", stage: "running" }) });
+    first.close();
+    const ubu = await boot(net, "ubu1", HOST_YAML(f, f.host, "$STATE"), { machine: linux(), dir });
+    expect(await p.ended("m_mid")).toEqual({ v: 2, event: "land", req: "m_mid", stage: "ended", outcome: "lost", output: expect.stringMatching(/restarted mid-land/) });
+    expect(ubu.store.openRemoteLands()).toEqual([]);
+  });
+});

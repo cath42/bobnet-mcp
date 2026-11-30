@@ -743,6 +743,8 @@ export class Supervisor {
       this.store.markOrphaned(r.id);
     }
     this.expireOrphans();
+    // Lands this supervisor was running for another laptop died with it (ADR 0020 §6): lost, the placer told once registered.
+    this.landHost.lostAtStart((to, body) => this.store.addOutbox(to, reply(withholdBody(body, this.detect)), "remote", { inReplyTo: null, ttlSeconds: REMOTE_ANSWER_TTL_S }));
     // Requests this supervisor sent whose tool died with it (§14): no wait is left, so reconcile tells what ran.
     this.store.remoteSentAtStart();
     // Remote requests this supervisor died handling: whether they ran, list says (ADR 0007 §2).
@@ -2380,7 +2382,7 @@ export class Supervisor {
           throw err instanceof LandRefused ? new SupervisorError(err.message) : err;
         }
       case "land_status":
-        throw new SupervisorError(`bad request: op land_status isn't served by this supervisor yet`);
+        return this.landHost.status(from, req.id);
     }
   }
 

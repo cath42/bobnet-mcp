@@ -109,6 +109,25 @@ export class LandHost {
     return { stage: "queued", position };
   }
 
+  /** `land_status` (§4 step 5): the latest stage of a land `from` asked for, or unknown. */
+  status(from: string, id: string): Record<string, unknown> {
+    const row = this.deps.store.remoteLand(id);
+    if (!row || row.sender.toLowerCase() !== from.toLowerCase()) return { id, stage: "unknown" };
+    const { v: _v, event: _e, req: _r, ...latest } = JSON.parse(row.event) as Record<string, unknown>;
+    return { id, ...latest };
+  }
+
+  /** At start (§6): a land this supervisor was running when it stopped ended with it, `lost`; the placer hears it once registered. */
+  lostAtStart(queue: (to: string, body: Record<string, unknown>) => void): void {
+    for (const row of this.deps.store.openRemoteLands()) {
+      const ended = { v: 2, event: "land", req: row.req, stage: "ended", outcome: "lost", output: "This host's supervisor restarted mid-land, so the land's run died with it." };
+      this.deps.store.putRemoteLand({ ...row, stage: "ended", event: JSON.stringify(ended) });
+      this.deps.audit(row.sender, "remote:land:lost", { message: row.req, worker: row.worker });
+      queue(row.sender, ended);
+    }
+    this.deps.store.pruneRemoteLands(new Date(Date.now() - LAND_KEEP_MS).toISOString());
+  }
+
   /** The land in the slot (§4 step 4): the worktree at the sha, the tip check, prepare, env, the command, then its outcome. */
   private async run(from: string, req: string, r: LandRequest, laptop: string): Promise<void> {
     const { config, slots } = this.deps;
