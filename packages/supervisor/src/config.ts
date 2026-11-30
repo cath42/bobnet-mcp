@@ -149,6 +149,10 @@ const Project = z.object({
        * refused. Unset (Helix: its integrator replays onto main), neither.
        */
       target: z.string().regex(/^[\w.-]+\/[\w./-]+$/, "must be remote/branch, e.g. origin/main").optional(),
+      /** The project's declaration that its land can run on Linux (ADR 0020 §2, §7): only then is it placed on a land host. */
+      linux: z.boolean().default(false),
+      /** On a land host: what brings its land worktree up to date before the land (e.g. pnpm install --frozen-lockfile). */
+      prepare: z.array(z.string()).min(1).optional(),
     })
     .optional(),
   /**
@@ -203,6 +207,13 @@ const SupervisorFile = z.object({
   mcp_port: z.number().int().min(1024).max(65535).default(7425),
   /** Heavy runs (tests, probes, landing) at once on this laptop (ADR 0094 §2: one). */
   run_slots: z.number().int().positive().default(1),
+  /**
+   * The laptops whose supervisors may run this laptop's lands (ADR 0020 §2), in preference order for
+   * ties. Empty, every land runs here, as before.
+   */
+  land_hosts: z.array(z.string().refine(isValidSegment, "must be a laptop name")).default([]),
+  /** As a land host: it has room while its 1-minute load per core is under this and a run slot is free (§1). */
+  land_room_load: z.number().positive().default(0.7),
   /** How long a consulted role has to answer. */
   consult_timeout_minutes: z.number().positive().default(10),
   /** What a consult runs on: a short advisory answer needs less than the role's own work. */
@@ -227,14 +238,20 @@ const SupervisorFile = z.object({
    * read then), whenever the worker was spawned. It changes no policy or role.
    * Anyone else is refused.
    * `upgrade: true` also lets it upgrade and restart this supervisor (ADR 0008 §2): off unless said,
-   * apart from `spawn`; an entry has either or both.
+   * apart from `spawn`; an entry has either or both. `land: [projects]` lets it run those projects'
+   * lands here (ADR 0020 §7), each with this laptop's own land config for the project.
    */
   remote: z
     .record(
       z.string().refine((a) => a.split("@").length === 2 && a.split("@").every(isValidSegment), "must be name@laptop"),
       z
-        .object({ spawn: z.record(z.string(), z.array(z.string()).min(1)).optional(), upgrade: z.boolean().default(false), cleanup: z.boolean().default(false) })
-        .refine((e) => e.spawn !== undefined || e.upgrade || e.cleanup, "must grant spawn, upgrade: true, cleanup: true, or more than one"),
+        .object({
+          spawn: z.record(z.string(), z.array(z.string()).min(1)).optional(),
+          upgrade: z.boolean().default(false),
+          cleanup: z.boolean().default(false),
+          land: z.array(z.string()).min(1).optional(),
+        })
+        .refine((e) => e.spawn !== undefined || e.upgrade || e.cleanup || e.land !== undefined, "must grant spawn, upgrade: true, cleanup: true, land, or more than one"),
     )
     .default({}),
   /**
@@ -334,7 +351,23 @@ export interface ProjectConfig {
   team: string | undefined;
   orchestrator: string;
   orchestratorDir: string | undefined;
-  land: { command: string[]; timeoutMinutes: number; envCommand: string[] | undefined; requiresEnv: string[]; heldExit: number | undefined; flakyExit: number | undefined; target?: { remote: string; branch: string } | undefined } | undefined;
+  land:
+    | {
+        command: string[];
+        timeoutMinutes: number;
+        envCommand: string[] | undefined;
+        requiresEnv: string[];
+        heldExit: number | undefined;
+        flakyExit: number | undefined;
+        target?: { remote: string; branch: string } | undefined;
+        /** Placed on a land host when there is one (ADR 0020 §2); unset is false. */
+        linux?: boolean;
+        /** On a land host, run in the land worktree before the land (§4). */
+        prepare?: string[] | undefined;
+      }
+    | undefined;
+  /** The project's own env, under each role's: a land on this laptop as a host runs with it (ADR 0020 §4). */
+  env: Record<string, string>;
   rebase: { remote: string; branch: string } | undefined;
   runs: Map<string, RunConfig>;
   holdFile: string | undefined;
@@ -389,6 +422,12 @@ export interface SupervisorConfig {
   remoteUpgrade: Set<string>;
   /** The remote requesters, by lowercase address, that may run a cleanup here (BOB-123). */
   remoteCleanup: Set<string>;
+  /** The remote requesters, by lowercase address, and the projects each may land here (ADR 0020 §7). */
+  remoteLand: Map<string, Set<string>>;
+  /** The laptops this one places its lands on, in order (§2); empty, none. */
+  landHosts: string[];
+  /** As a host, the load per core under which it has room (§1). */
+  landRoomLoad: number;
   /** When the cleanup runs by itself; undefined, only when asked. */
   cleanup: CleanupConfig | undefined;
   /** Where upgrades come from and go (§3); undefined without an `upgrade` section, and then none runs. */
@@ -524,8 +563,19 @@ export function parseSupervisorConfig(
       orchestrator,
       orchestratorDir: p.orchestrator_dir,
       land: p.land
-        ? { command: p.land.command, timeoutMinutes: p.land.timeout_minutes, envCommand: p.land.env_command, requiresEnv: p.land.requires_env, heldExit: p.land.held_exit, flakyExit: p.land.flaky_exit, target: p.land.target ? remoteBranch(p.land.target) : undefined }
+        ? {
+            command: p.land.command,
+            timeoutMinutes: p.land.timeout_minutes,
+            envCommand: p.land.env_command,
+            requiresEnv: p.land.requires_env,
+            heldExit: p.land.held_exit,
+            flakyExit: p.land.flaky_exit,
+            target: p.land.target ? remoteBranch(p.land.target) : undefined,
+            linux: p.land.linux,
+            prepare: p.land.prepare,
+          }
         : undefined,
+      env: p.env,
       rebase: p.rebase ? remoteBranch(p.rebase.onto) : undefined,
       runs,
       holdFile: p.hold_file,
@@ -540,10 +590,18 @@ export function parseSupervisorConfig(
   const remote = new Map<string, Map<string, Set<string>>>();
   const remoteUpgrade = new Set<string>();
   const remoteCleanup = new Set<string>();
+  const remoteLand = new Map<string, Set<string>>();
   for (const [address, r] of Object.entries(file.remote)) {
     const may = new Map<string, Set<string>>();
     if (r.upgrade) remoteUpgrade.add(address.toLowerCase());
     if (r.cleanup) remoteCleanup.add(address.toLowerCase());
+    // As spawn's: a grant names a project configured here, and one this laptop can land (its own land command).
+    for (const pKey of r.land ?? []) {
+      const p = projects.get(pKey);
+      if (!p) throw new Error(`remote.${address}.land: no project ${pKey}`);
+      if (!p.land) throw new Error(`remote.${address}.land: ${pKey} has no land command here`);
+    }
+    if (r.land) remoteLand.set(address.toLowerCase(), new Set(r.land));
     for (const [pKey, roles] of Object.entries(r.spawn ?? {})) {
       const p = projects.get(pKey);
       if (!p) throw new Error(`remote.${address}: no project ${pKey}`);
@@ -571,6 +629,9 @@ export function parseSupervisorConfig(
     remote,
     remoteUpgrade,
     remoteCleanup,
+    remoteLand,
+    landHosts: file.land_hosts,
+    landRoomLoad: file.land_room_load,
     cleanup: file.cleanup
       ? {
           schedule: file.cleanup.schedule,
