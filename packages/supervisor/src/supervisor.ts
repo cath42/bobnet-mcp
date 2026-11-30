@@ -3149,7 +3149,7 @@ export class Supervisor {
       case "refused":
         return say(false, `Not landed. ${host} refused it before the command, so nothing of yours counts against your HEAD: ${output}`);
       case "lost":
-        return say(false, `Lost, not refused: ${output}. This run doesn't count against your HEAD; land again.`);
+        return say(false, `Lost, not refused: ${output.replace(/\.$/, "")}. This run doesn't count against your HEAD; land again.`);
       default:
         if (oneMore) return say(false, `Flaky, not refused (exit ${e.code}): nothing of yours is wrong, so this same commit may land once more (ADR 0093 §4 (d)). Land again now; if it fails again, it is refused and goes in your handoff.\n\n${output}`);
         return say(false, `${rebased}The land command on ${host} exited ${e.timed_out ? "on timeout" : e.code}\n\n${output}`);

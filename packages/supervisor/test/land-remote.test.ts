@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Logger } from "@bobnet/client/log";
 import type { BoardOpInput } from "@bobnet/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { GhCiPoll } from "../src/ci-poll.ts";
@@ -80,7 +81,7 @@ case $mode in
   flaky) echo "a flake"; exit 3;;
   fail) echo "tests failed"; exit 1;;
   move) git -C ${seed} pull -q --rebase origin v2 && echo moved > ${seed}/moved && git -C ${seed} add moved && git -C ${seed} -c user.name=Seed -c user.email=s@x commit -qm moved && git -C ${seed} push -q origin HEAD:v2; echo "tests failed"; exit 1;;
-  gate) while [ ! -f ${root}/go ]; do sleep 0.05; done; git push -q origin HEAD:v2 && echo "landed: $(git rev-parse --short HEAD)";;
+  gate) while [ ! -f ${root}/go ]; do sleep 0.05; done; [ -f ${root}/abort ] && exit 9; git push -q origin HEAD:v2 && echo "landed: $(git rev-parse --short HEAD)";;
 esac`,
   );
   const prepare = script("prepare.sh", `echo prepared >> ${root}/prepared\n[ ! -f ${root}/prepare-fails ]`);
@@ -101,7 +102,13 @@ esac`,
   };
   const tip = () => g(origin, "rev-parse", "v2");
   const refs = (prefix = "refs/bobnet/land") => g(origin, "for-each-ref", "--format=%(refname)", prefix).split("\n").filter(Boolean);
-  return { root, origin, seed, host, host2, worker, land, prepare, mode, commit, advance, tip, refs, go: () => writeFileSync(join(root, "go"), "") };
+  const go = () => writeFileSync(join(root, "go"), "");
+  /** The gated run gives up instead of pushing. */
+  const abort = () => {
+    writeFileSync(join(root, "abort"), "");
+    go();
+  };
+  return { root, origin, seed, host, host2, worker, land, prepare, mode, commit, advance, tip, refs, go, abort };
 }
 type Fixture = ReturnType<typeof fixture>;
 
@@ -120,7 +127,7 @@ projects:
 ${extra}`;
 
 /** A supervisor on `laptop`, its machine as `machine()` says. */
-async function boot(net: FakeNetwork, laptop: string, yaml: string, opts: { machine?: () => Machine; dir?: string } = {}) {
+async function boot(net: FakeNetwork, laptop: string, yaml: string, opts: { machine?: () => Machine; dir?: string; log?: Logger } = {}) {
   const dir = opts.dir ?? temp("bobnet-landr-state-");
   const store = new Store(join(dir, "supervisor.db"));
   stores.add(store);
@@ -132,7 +139,7 @@ async function boot(net: FakeNetwork, laptop: string, yaml: string, opts: { mach
     store,
     broker: link,
     queryFn,
-    log: quiet,
+    log: opts.log ?? quiet,
     sandboxCheck: async () => null,
     ownerCheck: async () => false,
     sleep: net.sleep,
@@ -413,7 +420,7 @@ projects:
 `;
 
 /** ubu1 and ubu2 as hosts (each its own clone and load), mbp-1 placing; a worker of mbp-1's with a commit to land. */
-async function placing(opts: { loads?: [number, number]; placer?: Parameters<typeof PLACER_YAML>[1]; ubu2?: (f: Fixture) => string } = {}) {
+async function placing(opts: { loads?: [number, number]; placer?: Parameters<typeof PLACER_YAML>[1]; ubu2?: (f: Fixture) => string; log?: Logger } = {}) {
   const f = fixture();
   writeFileSync(join(f.root, "here.sh"), `#!/bin/sh\necho "ran here"\ngit push -q origin HEAD:v2 && echo "landed: $(git rev-parse --short HEAD)"\n`);
   chmodSync(join(f.root, "here.sh"), 0o755);
@@ -421,7 +428,7 @@ async function placing(opts: { loads?: [number, number]; placer?: Parameters<typ
   const loads = [...(opts.loads ?? [0.2, 0.2])];
   const ubu1 = await boot(net, "ubu1", HOST_YAML(f, f.host, "$STATE"), { machine: () => ({ platform: "linux", cpus: 16, load_per_core: loads[0]! }) });
   const ubu2 = await boot(net, "ubu2", opts.ubu2?.(f) ?? HOST_YAML(f, f.host2, "$STATE"), { machine: () => ({ platform: "linux", cpus: 8, load_per_core: loads[1]! }) });
-  const mbp = await boot(net, "mbp-1", PLACER_YAML(f, opts.placer), { machine: () => ({ platform: "darwin", cpus: 8, load_per_core: 3 }) });
+  const mbp = await boot(net, "mbp-1", PLACER_YAML(f, opts.placer), { machine: () => ({ platform: "darwin", cpus: 8, load_per_core: 3 }), ...(opts.log ? { log: opts.log } : {}) });
   const w = mbp.sup.spawn({ project: "bobnet", role: "luigi", task: "BOB-7 a fix", tasks: [], session: null });
   await until(() => mbp.sessions.length === 1);
   const land = () => mbp.sup.land(w.id);
@@ -556,5 +563,163 @@ describe("the placer (ADR 0020 §2-§5, design §3, §4 step 6, §5; BOB-293)", 
     expect(await s.land()).toMatchObject({ ok: false, output: expect.stringMatching(/^Ran on ubu1 [^\n]+\n\nThe land command on ubu1 exited 1\n\n[\s\S]*tests failed/) });
     expect(await s.land()).toMatchObject({ ok: false, output: expect.stringMatching(/^Not landed\. Nothing has changed since your last land was refused/) });
     expect(s.sent("ubu1", "land")).toHaveLength(2);
+  });
+});
+
+/** Moves the network's clock `step` s at a time until `p` settles: the placer's waits are on it. */
+async function drive<T>(net: FakeNetwork, p: Promise<T>, step = 10): Promise<T> {
+  let done = false;
+  void p.finally(() => (done = true)).catch(() => {});
+  while (!done) {
+    net.advance(step);
+    await tick(20);
+  }
+  return p;
+}
+
+/** Drops what reaches `laptop` from `from` while `on()` says so: a host or a placer gone deaf to the other. */
+function deafen(sup: Supervisor, link: FakeNetwork["link"] extends (l: string) => infer L ? L : never, from: string, on: () => boolean, only: (body: string) => boolean = () => true) {
+  link.onPush = (f) => {
+    if (on() && f.t === "deliver" && f.msg.from === from && only(f.msg.body)) return;
+    sup.onPush(f);
+  };
+}
+
+describe("failures: design §6's table, the git check and lost (ADR 0020 §6; BOB-294)", SLOW, () => {
+  it("room gets no answer in 10 s: that host isn't a candidate, and the land goes elsewhere", async () => {
+    const s = await placing({ loads: [0.1, 0.5] });
+    deafen(s.ubu1.sup, s.ubu1.link, "supervisor@mbp-1", () => true, (b) => b.includes('"op":"room"'));
+    const sha = s.f.commit(s.f.worker, "a.txt", "a\n");
+    const r = await drive(s.net, s.land());
+    expect(r.output).toMatch(/^Ran on ubu2 \(load 0\.5\/core, slot free; ubu1 didn't answer; mbp-1 is the fall-back\)\./);
+    expect(s.f.tip()).toBe(sha);
+  });
+
+  it("the push of the land ref fails: refused, naming the push; nothing ran, so the HEAD isn't burnt", async () => {
+    const s = await placing();
+    const hook = join(s.f.origin, "hooks", "pre-receive");
+    writeFileSync(hook, "#!/bin/sh\necho 'no land refs here' >&2\nexit 1\n");
+    chmodSync(hook, 0o755);
+    const sha = s.f.commit(s.f.worker, "a.txt", "a\n");
+    expect(await s.land()).toMatchObject({ ok: false, output: expect.stringMatching(/^Not landed\. The land ref: git push --force origin HEAD:refs\/bobnet\/land\/mbp-1\/w_\w+ failed \(exit 1\), so nothing ran:[\s\S]*no land refs here/) });
+    expect(s.sent("ubu1", "land")).toEqual([]);
+    rmSync(hook);
+    expect(await s.land()).toMatchObject({ ok: true, output: expect.stringMatching(/^Ran on ubu1 /) });
+    expect(s.f.tip()).toBe(sha);
+  });
+
+  it("land is refused by every candidate: each in turn, then the Mac, the fall-back, naming each refusal", async () => {
+    const s = await placing({ loads: [0.1, 0.4] });
+    for (const clone of [s.f.host, s.f.host2]) g(clone, "remote", "set-url", "origin", "https://github.com/cath42/elsewhere.git");
+    const sha = s.f.commit(s.f.worker, "a.txt", "a\n");
+    const r = await s.land();
+    expect(r).toMatchObject({ ok: true, output: expect.stringMatching(/^Ran on mbp-1, the fall-back: ubu1 refused: this laptop's clone of bobnet .* is cath42\/elsewhere on origin, not \S+; ubu2 refused: [^\n]+\.\n\n\S+here\.sh exited 0\n\nran here/) });
+    expect(s.f.tip()).toBe(sha);
+    await until(() => s.f.refs().length === 0, 10_000);
+  });
+
+  it("land gets no reply, and it ran: land_status after 60 s, and the land is followed to its end", async () => {
+    const s = await placing();
+    // The host's reply to the land is lost; its events come.
+    deafen(s.mbp.sup, s.mbp.link, "supervisor@ubu1", () => true, (b) => b.includes('"re":"land"'));
+    const sha = s.f.commit(s.f.worker, "a.txt", "a\n");
+    const landing = s.land();
+    await until(() => s.ubu1.store.openRemoteLands().length === 0 && s.ubu1.store.auditLog(50).some((a) => a.action === "remote:land:landed"), 20_000);
+    const r = await drive(s.net, landing);
+    expect(r).toMatchObject({ ok: true, output: expect.stringMatching(/^Ran on ubu1 \(load 0\.2\/core, slot free; mbp-1 is the fall-back\)\.\n\nThe land command on ubu1 exited 0/) });
+    expect(s.sent("ubu1", "land_status").length).toBeGreaterThanOrEqual(1);
+    expect(s.sent("ubu2", "land")).toEqual([]);
+    expect(s.f.tip()).toBe(sha);
+  });
+
+  it("land gets no reply, and it didn't run: land_status says unknown, and the next candidate takes it", async () => {
+    const s = await placing();
+    // ubu1 never hears the land, but answers everything else.
+    deafen(s.ubu1.sup, s.ubu1.link, "supervisor@mbp-1", () => true, (b) => b.includes('"op":"land"'));
+    const sha = s.f.commit(s.f.worker, "a.txt", "a\n");
+    const r = await drive(s.net, s.land());
+    expect(r.output).toMatch(/^Ran on ubu2 \(load 0\.2\/core, slot free; ubu1 didn't answer the land; mbp-1 is the fall-back\)\./);
+    expect(s.sent("ubu1", "land_status")).toHaveLength(1);
+    expect(s.f.tip()).toBe(sha);
+  });
+
+  it("the host goes quiet mid-land, 3 asks 60 s apart unanswered, and git shows the commits on the line: landed", async () => {
+    const s = await placing();
+    let quiet = false;
+    deafen(s.ubu1.sup, s.ubu1.link, "supervisor@mbp-1", () => quiet);
+    deafen(s.mbp.sup, s.mbp.link, "supervisor@ubu1", () => quiet);
+    const sha = s.f.commit(s.f.worker, "a.txt", "a\n");
+    s.f.mode("gate");
+    const landing = s.land();
+    await until(() => s.ubu1.store.openRemoteLands()[0]?.stage === "running", 20_000);
+    quiet = true;
+    s.f.go();
+    await until(() => s.f.tip() === sha, 20_000);
+    const r = await drive(s.net, landing);
+    expect(r).toMatchObject({ ok: true, output: expect.stringMatching(/^Ran on ubu1 [^\n]+\n\nThe land command on ubu1 exited 0\n\nubu1 went quiet mid-land, but git shows your commits on origin\/v2\./) });
+    expect(s.sent("ubu1", "land_status")).toHaveLength(3);
+    expect(s.mbp.store.auditLog(50).some((a) => a.action === "land:ok")).toBe(true);
+  });
+
+  it("the host goes quiet mid-land and git shows the commits aren't on the line: lost, which doesn't burn the HEAD", async () => {
+    const s = await placing();
+    let quiet = false;
+    deafen(s.ubu1.sup, s.ubu1.link, "supervisor@mbp-1", () => quiet);
+    deafen(s.mbp.sup, s.mbp.link, "supervisor@ubu1", () => quiet);
+    const sha = s.f.commit(s.f.worker, "a.txt", "a\n");
+    s.f.mode("gate");
+    const landing = s.land();
+    await until(() => s.ubu1.store.openRemoteLands()[0]?.stage === "running", 20_000);
+    quiet = true;
+    const r = await drive(s.net, landing);
+    expect(r).toMatchObject({ ok: false, output: expect.stringMatching(/^Ran on ubu1 [^\n]+\n\nLost, not refused: ubu1 went quiet mid-land; git shows your commits aren't on origin\/v2\. This run doesn't count against your HEAD; land again\.$/) });
+    expect(s.sent("ubu1", "land_status")).toHaveLength(3);
+    // The host comes back, its run gives up; the same HEAD lands.
+    s.f.abort();
+    await until(() => s.ubu1.sup.slotStatus().holders.length === 0, 20_000);
+    quiet = false;
+    rmSync(join(s.f.root, "abort"));
+    s.f.mode("ok");
+    expect(await s.land()).toMatchObject({ ok: true, output: expect.stringMatching(/^Ran on ubu1 /) });
+    expect(s.f.tip()).toBe(sha);
+  });
+
+  it("the host restarted mid-land: at its start the land ends lost, and the placer says so", async () => {
+    const s = await placing();
+    const sha = s.f.commit(s.f.worker, "a.txt", "a\n");
+    s.f.mode("gate");
+    const landing = s.land();
+    await until(() => s.ubu1.store.openRemoteLands()[0]?.stage === "running", 20_000);
+    // ubu1's supervisor dies (its run's child is told to give up), and starts again on the same state.
+    await s.ubu1.sup.shutdown();
+    s.net.disconnect("ubu1");
+    s.net.link("ubu1").connected = true;
+    await boot(s.net, "ubu1", HOST_YAML(s.f, s.f.host, "$STATE"), { machine: linux(), dir: s.ubu1.dir });
+    const r = await landing;
+    expect(r).toMatchObject({ ok: false, output: expect.stringMatching(/^Ran on ubu1 [^\n]+\n\nLost, not refused: This host's supervisor restarted mid-land, so the land's run died with it\. This run doesn't count against your HEAD/) });
+    // The old run's child gives up, and its slot is freed before the test's stores close.
+    s.f.abort();
+    await until(() => s.ubu1.sup.slotStatus().holders.length === 0, 20_000);
+    expect(s.f.tip()).not.toBe(sha);
+  });
+
+  it("the placer restarted mid-land: what the host pushes stays pushed, its ended event is logged and dropped, and the sweep deletes the ref", async () => {
+    const logged: string[] = [];
+    const log: Logger = { ...quiet, info: (msg: string) => void logged.push(msg) };
+    const s = await placing();
+    const sha = s.f.commit(s.f.worker, "a.txt", "a\n");
+    s.f.mode("gate");
+    void s.land().catch(() => {});
+    await until(() => s.ubu1.store.openRemoteLands()[0]?.stage === "running", 20_000);
+    await s.mbp.sup.shutdown();
+    s.net.disconnect("mbp-1");
+    s.net.link("mbp-1").connected = true;
+    await boot(s.net, "mbp-1", PLACER_YAML(s.f), { machine: linux(), log });
+    await until(() => s.f.refs().length === 0, 10_000);
+    s.f.go();
+    await until(() => logged.includes("a land event for no land placed here; dropped"), 20_000);
+    expect(s.f.tip()).toBe(sha);
+    expect(s.ubu1.store.auditLog(50).some((a) => a.action === "remote:land:landed")).toBe(true);
+    await until(() => s.ubu1.sup.slotStatus().holders.length === 0, 20_000);
   });
 });

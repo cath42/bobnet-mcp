@@ -139,10 +139,9 @@ export class LandHost {
       if (row) this.deps.store.putRemoteLand({ ...row, stage: String(fields["stage"]), event: JSON.stringify(body) });
       this.deps.emit(from, body);
     };
-    const end = (outcome: LandOutcome, fields: Record<string, unknown> = {}) => {
-      this.deps.audit(from, `remote:land:${outcome}`, { message: req, worker: r.worker, ...(fields["code"] !== undefined ? { code: fields["code"] } : {}) });
-      say({ stage: "ended", outcome, ...fields });
-    };
+    // Said once the slot is free and the fetched ref gone: the placer that hears it ended can land again here.
+    let ended: [LandOutcome, Record<string, unknown>] = ["refused", { output: "the land ended without an outcome" }];
+    const end = (outcome: LandOutcome, fields: Record<string, unknown> = {}) => void (ended = [outcome, fields]);
     const release = await slots.acquire(`remote:${laptop}/${r.worker}`, r.author.name, `land ${r.project} for ${r.by}@${laptop}`);
     const index = this.takeIndex(r.project);
     try {
@@ -216,6 +215,9 @@ export class LandHost {
       this.busy.get(r.project)?.delete(index);
       release();
       await git(project.path, ["update-ref", "-d", landingRef(laptop, r.worker)]).catch(() => "");
+      const [outcome, fields] = ended;
+      this.deps.audit(from, `remote:land:${outcome}`, { message: req, worker: r.worker, ...(fields["code"] !== undefined ? { code: fields["code"] } : {}) });
+      say({ stage: "ended", outcome, ...fields });
     }
   }
 
