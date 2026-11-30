@@ -38,8 +38,10 @@ const temp = (prefix: string) => {
   return d;
 };
 
-/** git in `cwd`, as Luigi unless the env says otherwise. */
-const g = (cwd: string, ...args: string[]) => execFileSync("git", ["-C", cwd, "-c", "user.name=Luigi", "-c", "user.email=luigi@x", ...args], { encoding: "utf8" }).trim();
+/** The env without git's author and committer, so `-c user.name` holds whoever runs the suite (a land sets them to its worker). */
+const gitEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_(AUTHOR|COMMITTER)_/.test(k)));
+/** git in `cwd`, as Luigi. */
+const g = (cwd: string, ...args: string[]) => execFileSync("git", ["-C", cwd, "-c", "user.name=Luigi", "-c", "user.email=luigi@x", ...args], { encoding: "utf8", env: gitEnv }).trim();
 
 /**
  * A bare origin with v2, the seed clone that moves it, the host's clone and the worker's worktree on

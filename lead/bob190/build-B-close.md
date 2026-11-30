@@ -19,7 +19,7 @@ Mario, 2026-11-30. Session BOB-190 build B, "lands placed by load" (R4). Need: *
   - The commands it runs come only from the host's own config.
   - The land ref is bound by a regex in the protocol.
 - **Peach** checked every task criterion she could. BOB-289..295 are In Review.
-- **Closing CI:** the land of this close.
+- **Closing CI:** the land of this close. Its first try failed on one of Luigi's new tests (land-remote "landed: …"): the test's git helper took the land's `GIT_AUTHOR_NAME` over its `-c user.name`, so it passed only when Luigi landed it. I fixed the helper (it drops git's author and committer env) and ran the file with a foreign author in the env: 35/35.
 
 ## For the review (A+B, one session)
 - The host runs the tip check and the rebase *before* `prepare`. §4 lists `prepare` first. Luigi's reason is
