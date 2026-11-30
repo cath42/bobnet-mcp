@@ -17,8 +17,10 @@ const SAMPLE = new URL("../../architecture/spikes/bob212/sample/", import.meta.u
 const walk = (dir: string): string[] => readdirSync(dir).flatMap((n) => (statSync(join(dir, n)).isDirectory() ? walk(join(dir, n)) : [join(dir, n)]));
 const toolshed = walk(join(SAMPLE, "library")).sort().map((f) => ({ path: relative(SAMPLE, f), text: readFileSync(f, "utf8") }));
 
+// A land runs every package's suite at once; under that load the board fixtures here have outrun
+// vitest's 5 s test and 10 s hook defaults (BOB-124's board.test cases), as the supervisor's did.
 export default defineConfig({
-  test: { setupFiles: ["./test/setup.ts"], include: ["test/**/*.test.ts"] },
+  test: { setupFiles: ["./test/setup.ts"], include: ["test/**/*.test.ts"], testTimeout: 30_000, hookTimeout: 30_000 },
   plugins: [
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },
