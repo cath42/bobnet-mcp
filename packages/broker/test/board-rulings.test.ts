@@ -282,6 +282,25 @@ describe("drop and move (ADR 0018; BOB-259)", () => {
     expect((await crits("LAND-1")).map((c) => c["ord"])).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
   });
 
+  it("moves on his ruling with criteria on the source only; without one, both items are needed (BOB-253 AC 4)", async () => {
+    await land232();
+    // Riker as Helix's session PO: criteria on LAND-1 while his session is on it, nothing on LAND-2.
+    await ok(owner, { op: "grant", project: "helix", agent: "Riker", role: "session PO", read: true, items: "open_feature", fields: ["criteria"], questions: true });
+    const session = { feature: "LAND-1", kind: "build" as const, label: "1" };
+    await ok(agent("Sup", { worker: "w_sup", role: "sup", project: "helix", session, tasks: [] }), { op: "session_join", project: "helix", session });
+    const inLand1 = agent("Riker", { worker: "w_riker", role: "po", project: "helix", session, tasks: [] });
+    const move = (n: number, ruling?: Ruling) =>
+      call(inLand1, { op: "criteria", project: "helix", ref: "LAND-1", change: { action: "move", n, to: "LAND-2", reason: "Casper moved it", ...(ruling ? { ruling } : {}) } });
+    expect(await move(1)).toMatchObject({ ok: false, code: "forbidden", message: expect.stringContaining("on LAND-2 in helix") });
+    expect(await move(7)).toMatchObject({ ok: false, code: "forbidden", message: expect.stringContaining("LAND-1 AC 7 is Casper's acceptance") });
+    expect((await crits("LAND-2")).map((c) => c["ord"])).toEqual([1, 2]);
+    expect(await move(7, WORDS)).toMatchObject({ ok: true });
+    expect((await crits("LAND-2")).at(-1)).toMatchObject({ ord: 3, text: "Moved to LAND-2 by Casper", casper_gate: 1, moved_from: (await crits("LAND-1")).at(-1)!["pk"] });
+    // The source is still his to hold, ruling or not.
+    const back = await call(inLand1, { op: "criteria", project: "helix", ref: "LAND-2", change: { action: "move", n: 3, to: "LAND-1", reason: "r", ruling: WORDS } });
+    expect(back).toMatchObject({ ok: false, code: "forbidden", message: expect.stringContaining("on LAND-2 in helix") });
+  });
+
   it("refuses a move across projects, to itself, to an archived item or open to a Done one, and a bug's last AC (AC 3)", async () => {
     await land232();
     await ok(owner, { op: "create_project", key: "solo", name: "Solo", prefix: "SOLO" });

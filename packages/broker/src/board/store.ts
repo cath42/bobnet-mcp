@@ -2058,7 +2058,8 @@ export class BoardStore {
     const toRef = this.refOf(to.pk);
     if (to.pk === row.pk) throw new BoardError("invalid", `${said} is on ${ref} already: a move is to another item`);
     if (to.archived_at) throw new BoardError("invalid", `${toRef} is archived; restore it first`);
-    this.rules.require(tx.caller, p, "criteria", this.scope(to), toRef);
+    // On his ruling the move is his: criteria on the source item is enough (BOB-253 AC 4, design A §1).
+    if (!ruling) this.rules.require(tx.caller, p, "criteria", this.scope(to), toRef);
     if (crit.state === "open" && to.status === "Done") throw new BoardError("conflict", `${toRef} is Done: a Done item never gets an open criterion`);
     const ord = this.sql.exec<{ n: number }>("SELECT coalesce(max(ord), 0) + 1 AS n FROM criteria WHERE item = ? AND section = ?", to.pk, c.section).one().n;
     const moved = this.sql
