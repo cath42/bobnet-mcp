@@ -110,7 +110,10 @@ esac`,
     writeFileSync(join(root, "abort"), "");
     go();
   };
-  return { root, origin, seed, host, host2, worker, land, prepare, mode, commit, advance, tip, refs, go, abort };
+  /** `clone`'s fetches from origin wait until the fetch-go file is there: a host's slow fetch (BOB-301). */
+  const slowFetch = (clone: string) => g(clone, "config", "remote.origin.uploadpack", script("upload-pack.sh", `while [ ! -f ${root}/fetch-go ]; do sleep 0.05; done\nexec git upload-pack "$@"`));
+  const fetchGo = () => writeFileSync(join(root, "fetch-go"), "");
+  return { root, origin, seed, host, host2, worker, land, prepare, mode, commit, advance, tip, refs, go, abort, slowFetch, fetchGo };
 }
 type Fixture = ReturnType<typeof fixture>;
 
@@ -260,7 +263,7 @@ describe("the host, serving (ADR 0020 §1, §4 steps 3-4; BOB-291)", SLOW, () =>
     expect(g(wt, "status", "--porcelain")).toBe("");
   });
 
-  it("refuses a wrong sha, repo, ref or grant before the slot: nothing queues, nothing runs", async () => {
+  it("refuses a wrong sha, repo, ref or grant before the slot: nothing queues, nothing runs; a refusal after the land is recorded is also its ended event", async () => {
     const f = fixture();
     const net = new FakeNetwork();
     const ubu = await boot(net, "ubu1", HOST_YAML(f, f.host, "$STATE"), { machine: linux() });
@@ -274,14 +277,21 @@ describe("the host, serving (ADR 0020 §1, §4 steps 3-4; BOB-291)", SLOW, () =>
       [{ project: "helix" }, /supervisor@mbp-1 may not land helix here/],
       [{ ref: "refs/bobnet/land/mbp-1/w_9", worker: "w_9" }, /git fetch origin refs\/bobnet\/land\/mbp-1\/w_9 failed/],
     ];
+    const recorded: string[] = [];
     for (const [over, error] of refusals) {
       const body = { ...landOf(f), ...over };
-      expect(await p.replyTo(await p.send(body))).toMatchObject({ re: "land", ok: false, error: expect.stringMatching(error) });
+      const id = await p.send(body);
+      expect(await p.replyTo(id)).toMatchObject({ re: "land", ok: false, error: expect.stringMatching(error) });
+      if (ubu.store.remoteLand(id)) recorded.push(id);
     }
     const asker = await rawPlacer(net, "mbp-2");
     expect(await asker.replyTo(await asker.send({ ...landOf(f), ref: "refs/bobnet/land/mbp-2/w_1" }))).toMatchObject({ ok: false, error: "supervisor@mbp-2 may not land bobnet here: its remote entry's land doesn't list it" });
     await tick(50);
-    expect(p.got.filter((b) => b["event"] === "land")).toEqual([]);
+    // The sha, repo and fetch refusals come after the land is recorded (BOB-301): each is its ended event, refused, and nothing else.
+    expect(recorded).toHaveLength(3);
+    for (const id of recorded) expect(p.events(id)).toEqual([expect.objectContaining({ stage: "ended", outcome: "refused" })]);
+    expect(p.got.filter((b) => b["event"] === "land")).toHaveLength(3);
+    expect(ubu.store.openRemoteLands()).toEqual([]);
     expect(ubu.store.auditLog(100).filter((a) => a.action === "slot")).toEqual([]);
     expect(existsSync(join(ubu.dir, "land"))).toBe(false);
     expect(f.tip()).toBe(before);
@@ -364,6 +374,23 @@ describe("the host, running (ADR 0020 §4 steps 4-5, §6; BOB-292)", SLOW, () =>
     const p = await rawPlacer(net);
     f.commit(f.worker, "a.txt", "a\n");
     expect(await p.ended(await p.send(landOf(f)))).toMatchObject({ outcome: "refused", output: "the environment: PGPASSWORD must be set on ubu1" });
+  });
+
+  it("a land is recorded before its fetch: land_status answers it queued through a slow fetch, and another land of the same worker is refused (BOB-301)", async () => {
+    const { f, ubu, p } = await host();
+    f.commit(f.worker, "a.txt", "a\n");
+    f.slowFetch(f.host);
+    const id = await p.send(landOf(f));
+    await until(() => ubu.store.openRemoteLands().length === 1, 20_000);
+    expect(await p.replyTo(await p.send({ v: 2, op: "land_status", id }))).toMatchObject({ ok: true, id, stage: "queued", position: 0 });
+    const again = await p.send(landOf(f));
+    expect(await p.replyTo(again)).toMatchObject({ ok: false, error: "a land of w_1 is already here" });
+    expect(p.got.some((b) => b["req"] === id && "re" in b)).toBe(false);
+    f.fetchGo();
+    expect(await p.replyTo(id)).toMatchObject({ ok: true, stage: "queued", position: 0 });
+    expect(await p.ended(id)).toMatchObject({ outcome: "landed" });
+    expect(p.events(again)).toEqual([]);
+    expect(ubu.store.auditLog(100).filter((a) => a.action.startsWith("remote:land:"))).toHaveLength(1);
   });
 
   it("land_status answers a land's latest stage to its placer, and unknown to anyone else or for an id it doesn't know", async () => {
@@ -631,6 +658,30 @@ describe("failures: design §6's table, the git check and lost (ADR 0020 §6; BO
     expect(r).toMatchObject({ ok: true, output: expect.stringMatching(/^Ran on ubu1 \(load 0\.2\/core, slot free; mbp-1 is the fall-back\)\.\n\nThe land command on ubu1 exited 0/) });
     expect(s.sent("ubu1", "land_status").length).toBeGreaterThanOrEqual(1);
     expect(s.sent("ubu2", "land")).toEqual([]);
+    expect(s.f.tip()).toBe(sha);
+  });
+
+  it("the host's fetch outlasts the land reply wait: land_status says queued, so the placer follows it there, and it runs once (BOB-301)", async () => {
+    const s = await placing();
+    s.f.slowFetch(s.f.host);
+    const sha = s.f.commit(s.f.worker, "a.txt", "a\n");
+    const landing = s.land();
+    await until(() => s.ubu1.store.openRemoteLands().length === 1, 20_000);
+    // Past the 60 s reply wait and a few quiet asks, the host still fetching.
+    for (let i = 0; i < 30; i++) {
+      s.net.advance(10);
+      await tick(20);
+    }
+    expect(s.sent("ubu1", "land_status").length).toBeGreaterThanOrEqual(1);
+    expect(s.ubu1.store.openRemoteLands()).toEqual([expect.objectContaining({ stage: "queued" })]);
+    s.f.fetchGo();
+    const r = await drive(s.net, landing);
+    expect(r).toMatchObject({ ok: true, output: expect.stringMatching(/^Ran on ubu1 \(load 0\.2\/core, slot free; mbp-1 is the fall-back\)\.\n\nThe land command on ubu1 exited 0/) });
+    expect(r.output).not.toMatch(/ran here/);
+    expect(s.sent("ubu1", "land")).toHaveLength(1);
+    expect(s.sent("ubu2", "land")).toEqual([]);
+    expect(s.ubu1.store.auditLog(50).filter((a) => a.action.startsWith("remote:land:"))).toEqual([expect.objectContaining({ action: "remote:land:landed" })]);
+    expect(s.ubu2.store.auditLog(50).filter((a) => a.action.startsWith("remote:land:"))).toEqual([]);
     expect(s.f.tip()).toBe(sha);
   });
 

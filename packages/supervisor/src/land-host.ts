@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { isValidSegment, type LandOutcome, type RemoteRequestV2, type RoomReply } from "@bobnet/protocol";
 import type { Logger } from "@bobnet/client/log";
 import { repoName } from "./ci-poll.ts";
-import type { SupervisorConfig } from "./config.ts";
+import type { ProjectConfig, SupervisorConfig } from "./config.ts";
 import { git, LAND_OUTPUT_MAX, parseExports, runCommand } from "./proc.ts";
 import type { RunSlots } from "./slots.ts";
 import type { Store } from "./store.ts";
@@ -74,6 +74,10 @@ export class LandHost {
    * `land` (§4 step 3): checked and its ref fetched before the slot, so a wrong grant, repo, ref or sha
    * is refused at once and costs the placer a round trip, not a run. Accepted, it queues for the slot
    * (once the reply has gone) and answers its place in the queue.
+   *
+   * The land is recorded before the first await (BOB-301): through a fetch slower than the placer's
+   * reply wait, `land_status` answers it queued, so the placer follows it rather than placing it again,
+   * and another land of the same worker is refused. A refusal after that is also the land's ended event.
    */
   async accept(from: string, req: string, r: LandRequest): Promise<{ stage: "queued"; position: number }> {
     const { config, store } = this.deps;
@@ -85,7 +89,37 @@ export class LandHost {
     const ref = `refs/bobnet/land/${laptop}/${r.worker}`;
     if (r.ref.toLowerCase() !== ref.toLowerCase()) throw new LandRefused(`the land ref of ${r.worker} from ${laptop} is ${ref}, not ${r.ref}`);
     if (store.openRemoteLands().some((l) => l.sender.toLowerCase() === from.toLowerCase() && l.worker === r.worker)) throw new LandRefused(`a land of ${r.worker} is already here`);
-    const remote = land.target?.remote ?? "origin";
+    store.pruneRemoteLands(new Date(Date.now() - LAND_KEEP_MS).toISOString());
+    const record = (stage: string, fields: Record<string, unknown>) => {
+      const event = { v: 2, event: "land", req, stage, ...fields };
+      store.putRemoteLand({ req, sender: from, project: r.project, worker: r.worker, sha: r.sha, stage, event: JSON.stringify(event) });
+      return event;
+    };
+    record("queued", { position: this.position() });
+    try {
+      await this.check(r, laptop, project, land.target?.remote ?? "origin");
+    } catch (err) {
+      const why = err instanceof LandRefused ? err.message : `the land on ${this.laptopName()} failed to start: ${(err as Error).message}`;
+      const ended = record("ended", { outcome: "refused", output: why });
+      // After the refusal's reply: a placer still waiting for that drops this; one that asked land_status meanwhile follows the land to here.
+      setImmediate(() => this.deps.emit(from, ended));
+      throw err;
+    }
+    const position = this.position();
+    record("queued", { position });
+    // After this turn, so the reply goes first: every event comes after it.
+    setImmediate(() => void this.run(from, req, r, laptop));
+    return { stage: "queued", position };
+  }
+
+  /** Where a land queued now stands: 0 with the slot free and none waiting for it. */
+  private position(): number {
+    const st = this.deps.slots.status();
+    return st.holders.length < st.size && st.queue.length === 0 ? 0 : st.queue.length + 1;
+  }
+
+  /** `land`'s checks that wait (§4 step 3): the repo against this laptop's clone, the ref fetched, and its sha. */
+  private async check(r: LandRequest, laptop: string, project: ProjectConfig, remote: string): Promise<void> {
     const clone = project.path;
     const url = await git(clone, ["remote", "get-url", remote]).catch(() => "");
     const mine = repoName(url);
@@ -99,14 +133,6 @@ export class LandHost {
       await git(clone, ["update-ref", "-d", local]).catch(() => "");
       throw new LandRefused(`${r.ref} is at ${got.slice(0, 12) || "nothing"}, not the sha sent (${r.sha.slice(0, 12)})`);
     }
-    store.pruneRemoteLands(new Date(Date.now() - LAND_KEEP_MS).toISOString());
-    const st = this.deps.slots.status();
-    const position = st.holders.length < st.size && st.queue.length === 0 ? 0 : st.queue.length + 1;
-    const queued = { v: 2, event: "land", req, stage: "queued", position };
-    store.putRemoteLand({ req, sender: from, project: r.project, worker: r.worker, sha: r.sha, stage: "queued", event: JSON.stringify(queued) });
-    // After this turn, so the reply goes first: every event comes after it.
-    setImmediate(() => void this.run(from, req, r, laptop));
-    return { stage: "queued", position };
   }
 
   /** `land_status` (§4 step 5): the latest stage of a land `from` asked for, or unknown. */
