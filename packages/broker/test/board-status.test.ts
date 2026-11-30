@@ -1,4 +1,4 @@
-import type { BoardCaller, BoardCtx, BoardOpInput, BoardReply, BoardResults, GrantField, SessionRef, StatusRow } from "@bobnet/protocol";
+import { BoardExportV1, type BoardCaller, type BoardCtx, type BoardOpInput, type BoardReply, type BoardResults, type GrantField, type SessionRef, type StatusRow } from "@bobnet/protocol";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
@@ -196,15 +196,24 @@ describe("the status read (BOB-37)", () => {
     expect(h.backlog).toMatchObject({ sessions_estimate: 4, thin: false, release: { ref: r1, todo: 4, ready: 2 } });
   });
 
-  // 103 writes: under the land's load they pass 5 s (BOB-118 land).
   it("cuts a list at 100 and says how many more, keeping counts whole", async () => {
+    // Helix, exported, with 103 features more, into a fresh board in one import: 103 creates outran the land's load (BOB-112).
     await helix();
-    for (let n = 0; n < 103; n++) await ok(owner, { op: "create", project: "helix", kind: "feature", type: "increment", title: `F${n}` });
-    const h = row(await status(ago(60)));
+    const doc = BoardExportV1.parse(await board().exportBoard(owner));
+    const project = doc.projects[0]!;
+    const roadmap = project.items.find((i) => i.title === "Roadmap")!;
+    const extra = Array.from({ length: 103 }, (_, n) => ({ ...roadmap, ref: `LAND-${project.next.item + n}`, title: `F${n}`, release: null, ord: null }));
+    project.items.push(...extra);
+    project.next.item += extra.length;
+    const fresh = env.BOARD.getByName("board-112");
+    expect(await fresh.importBoard({ kind: "owner", email: "owner@example.com" }, doc)).toMatchObject({ ok: true });
+    const reply = (await fresh.apply(owner, { op: "status", since: ago(60) })) as unknown as BoardReply;
+    if (!reply.ok) throw new Error(`status refused: ${reply.code}: ${reply.message}`);
+    const h = row(reply.result as BoardResults["status"]);
     expect(h.backlog.no_criteria).toHaveLength(100);
     // 103 and Steps; Roadmap's task has a criterion.
     expect(h.more).toEqual({ "backlog.no_criteria": 4 });
-  }, 30_000);
+  });
 
   it("marks heavy a session over twice its kind's usual of the 30 days before, with at least 5 to compare", async () => {
     const { f1 } = await helix();
