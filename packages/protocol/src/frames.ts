@@ -211,6 +211,19 @@ export const LaptopSnapshot = z.object({
     concurrency: z.number().int().positive(),
     active: z.number().int().nonnegative(),
     queued: z.number().int().nonnegative(),
+    /** Its platform, cores and 1-minute load per core (ADR 0020 §1, §5); absent from a supervisor before 0020. */
+    platform: z.string().max(20).optional(),
+    cpus: z.number().int().positive().optional(),
+    load_per_core: z.number().nonnegative().optional(),
+    /** Its run slots: how many, busy and queued, and what holds them; absent from a supervisor before 0020. */
+    slots: z
+      .object({
+        size: z.number().int().positive(),
+        busy: z.number().int().nonnegative(),
+        queued: z.number().int().nonnegative(),
+        holders: z.array(z.object({ label: z.string().max(120), since: z.string().max(40) })).max(20),
+      })
+      .optional(),
   }),
   /** Active workers plus those that ended in the last 24 hours. */
   workers: z.array(WorkerSnapshot).max(100),

@@ -664,3 +664,28 @@ describe("ADR 0013: the whole ask, decided and note_delivered (BOB-51)", () => {
     expect(ClientFrame.parse({ ...r, note_delivered: true })).toMatchObject({ note_delivered: true });
   });
 });
+
+describe("ADR 0020: a laptop's load and slots in its snapshot (BOB-289)", () => {
+  const snap = { supervisor: { started_at: "x", concurrency: 1, active: 1, queued: 0 }, workers: [], pending: [], usage: [] };
+  const machine = { platform: "linux", cpus: 16, load_per_core: 0.21, slots: { size: 1, busy: 1, queued: 2, holders: [{ label: "land bobnet for Toad@mbp-1", since: "2026-11-30T10:00:00.000Z" }] } };
+
+  it("carries platform, cpus, load_per_core and slots", () => {
+    expect(LaptopSnapshot.parse({ ...snap, supervisor: { ...snap.supervisor, ...machine } }).supervisor).toEqual({ ...snap.supervisor, ...machine });
+  });
+
+  it("an old supervisor's snapshot, without them, parses and has none", () => {
+    const got = LaptopSnapshot.parse(snap).supervisor;
+    for (const k of ["platform", "cpus", "load_per_core", "slots"]) expect(got).not.toHaveProperty(k);
+  });
+
+  it("an old broker's schema drops them and still takes the snapshot", () => {
+    const old = LaptopSnapshot.shape.supervisor.omit({ platform: true, cpus: true, load_per_core: true, slots: true });
+    expect(old.parse({ ...snap.supervisor, ...machine })).toEqual(snap.supervisor);
+  });
+
+  it("refuses a bad value", () => {
+    for (const bad of [{ cpus: 0 }, { load_per_core: -0.1 }, { slots: { size: 1, busy: 0, queued: 0 } }]) {
+      expect(LaptopSnapshot.safeParse({ ...snap, supervisor: { ...snap.supervisor, ...bad } }).success).toBe(false);
+    }
+  });
+});

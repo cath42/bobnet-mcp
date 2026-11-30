@@ -40,6 +40,9 @@ export const UPGRADE_TAG = /^v\d+\.\d+\.\d+(-rc\.\d+)?$/;
 export const UPGRADE_RESTARTS = ["when_idle", "now", "no"] as const;
 export type UpgradeRestart = (typeof UPGRADE_RESTARTS)[number];
 
+/** Where a placer pushes a land's commits (ADR 0020 §3): outside refs/heads, one ref per laptop and worker. */
+export const LAND_REF = /^refs\/bobnet\/land\/[\w.-]+\/[\w.-]+$/;
+
 /** A `v: 2` request (§2's table). `id` is a worker id, or a request id for `request` and `answer`. */
 export const RemoteRequestV2 = z.discriminatedUnion("op", [
   // Never a lead from afar; `by` is the requester's orchestrator, kept for the record, never authorised on.
@@ -75,6 +78,25 @@ export const RemoteRequestV2 = z.discriminatedUnion("op", [
     .strict(),
   // A disk cleanup on the target (BOB-123), its own grant beside upgrade's: a dry run unless `dry_run: false`.
   z.object({ v, op: z.literal("cleanup"), dry_run: z.boolean().optional(), project: z.string().min(1).max(40).optional() }).strict(),
+  // Whether the target has room for a land (ADR 0020 §1), and which of `projects` it may land for the asker.
+  z.object({ v, op: z.literal("room"), projects: z.array(z.string().min(1).max(40)).max(20).optional() }).strict(),
+  // A land of the sha at `ref` on the project's remote, run by the target's own config for the project (§3):
+  // never a command, a path, an env or a file. `author` is the worker's git author, not a credential.
+  z
+    .object({
+      v,
+      op: z.literal("land"),
+      project: z.string().min(1).max(40),
+      repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/, "must be owner/name"),
+      ref: z.string().regex(LAND_REF, "must be refs/bobnet/land/<laptop>/<worker>"),
+      sha: z.string().regex(/^[0-9a-f]{40}$/, "must be a full sha"),
+      author: z.object({ name: z.string().min(1).max(100), email: z.string().min(1).max(200) }).strict(),
+      worker: id,
+      by: z.string().min(1),
+    })
+    .strict(),
+  // A land's latest stage (§4), by the land request's message id.
+  z.object({ v, op: z.literal("land_status"), id }).strict(),
 ]);
 export type RemoteRequestV2 = z.infer<typeof RemoteRequestV2>;
 export type RemoteOp = RemoteRequestV2["op"];
@@ -109,6 +131,53 @@ export type UpgradeStage = (typeof UPGRADE_STAGES)[number];
  */
 export const RemoteUpgrade = z.looseObject({ v, event: z.literal("upgrade"), req: id, stage: z.enum(UPGRADE_STAGES), from: z.string().nullable(), to: z.string() });
 export type RemoteUpgrade = z.infer<typeof RemoteUpgrade>;
+
+/** What a host answers to `room` (ADR 0020 §1), read loosely: a newer host's extra fields pass. */
+export const RoomReply = z.looseObject({
+  platform: z.string(),
+  cpus: z.number().int().positive(),
+  load_per_core: z.number().nonnegative(),
+  slots: z.looseObject({ size: z.number().int().positive(), busy: z.number().int().nonnegative(), queued: z.number().int().nonnegative() }),
+  lands: z.array(z.string()),
+  room: z.boolean(),
+});
+export type RoomReply = z.infer<typeof RoomReply>;
+
+/** A land's stages, as its events report them to the placer (ADR 0020 §4). */
+export const LAND_STAGES = ["queued", "running", "ended"] as const;
+export type LandStage = (typeof LAND_STAGES)[number];
+
+/**
+ * How a land ended (ADR 0002 §5, ADR 0020 §6): `refused` names a step that failed before the command
+ * (nothing burnt); `lost` is a host that went quiet or restarted mid-land, the commits not on the line.
+ */
+export const LAND_OUTCOMES = ["landed", "held", "stale", "flaky", "failed", "refused", "lost"] as const;
+export type LandOutcome = (typeof LAND_OUTCOMES)[number];
+
+/**
+ * A land's event (§4): about a land, not a worker, so not a RemoteEvent; a placer routes `event: "land"`
+ * here first, as it does an upgrade's. `req` is the land request's message id. `ended` carries the
+ * outcome, and for `stale` whether the tip was `behind` (it didn't rebase) or the target `moved` during
+ * the run; `pushed` the sha pushed when landed, `base` the target's tip it was rebased onto or found.
+ * An older placer's RemoteEvent refuses it (no worker, an unknown event), and it is dropped.
+ */
+export const RemoteLand = z.looseObject({
+  v,
+  event: z.literal("land"),
+  req: id,
+  stage: z.enum(LAND_STAGES),
+  position: z.number().int().nonnegative().optional(),
+  head: z.string().optional(),
+  outcome: z.enum(LAND_OUTCOMES).optional(),
+  stale: z.enum(["behind", "moved"]).optional(),
+  code: z.number().int().nullable().optional(),
+  timed_out: z.boolean().optional(),
+  output: z.string().optional(),
+  pushed: z.string().nullable().optional(),
+  base: z.string().nullable().optional(),
+  rebased: z.looseObject({ from: z.string(), to: z.string() }).nullable().optional(),
+});
+export type RemoteLand = z.infer<typeof RemoteLand>;
 
 /** What an answer to a board question or action is now (ADR 0009 §3): answered, done (an action), or withdrawn by an undo. */
 export const BOARD_ANSWER_STATES = ["answered", "done", "withdrawn"] as const;

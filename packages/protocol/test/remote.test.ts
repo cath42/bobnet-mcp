@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BoardAnswerEvent, BoardNoticeEvent, classifyRemote, compareVersions, parseRemoteRequest, readRemoteRequest, RemoteEvent, RemoteExit, RemoteReply, RemoteRequestV1, RemoteRequestV2, RemoteUpgrade, RemoteWithheld, UPGRADE_TAG } from "../src/index.ts";
+import { BoardAnswerEvent, BoardNoticeEvent, classifyRemote, compareVersions, LAND_OUTCOMES, parseRemoteRequest, readRemoteRequest, RemoteEvent, RemoteExit, RemoteLand, RemoteReply, RemoteRequestV1, RemoteRequestV2, RemoteUpgrade, RemoteWithheld, RoomReply, UPGRADE_TAG } from "../src/index.ts";
 import * as rc41 from "./fixtures/remote-rc41.ts";
 
 // The wire between supervisors (ADR 0007 §2, §9).
@@ -177,6 +177,73 @@ describe("upgrade (ADR 0008 §2, §3, §5; BOB-83 AC 1, AC 3)", () => {
   it("every op the old wire takes, this one takes the same: the change is additive", () => {
     const bodies = [SPAWN, { v: 2, op: "list", ids: ["w_1"] }, { v: 2, op: "tail", id: "w_1", n: 3 }, { op: "spawn", project: "p", role: "r", task: "t" }];
     for (const b of bodies) expect(parseRemoteRequest(b)).toEqual(rc41.parseRemoteRequest(b));
+  });
+});
+
+describe("room, land and land_status (ADR 0020 §1, §3, §4; BOB-289)", () => {
+  const SHA = "a".repeat(40);
+  const LAND = { v: 2, op: "land", project: "bobnet", repo: "cath42/bobnet-mcp", ref: "refs/bobnet/land/mbp-1/w_5d5a2233", sha: SHA, author: { name: "Toad", email: "t@x" }, worker: "w_5d5a2233", by: "Toad" };
+  it.each([
+    ["room", { v: 2, op: "room" }],
+    ["room with projects", { v: 2, op: "room", projects: ["bobnet"] }],
+    ["land", LAND],
+    ["land_status", { v: 2, op: "land_status", id: "m_1" }],
+  ])("parses a valid %s", (_what, body) => {
+    expect(parseRemoteRequest(body)).toEqual({ v: 2, request: body });
+  });
+
+  const invalid: Array<[string, Record<string, unknown>, RegExp]> = [
+    ["room with a number for a project", { v: 2, op: "room", projects: [1] }, /^bad request: projects\.0 /],
+    ["land with a command", { ...LAND, command: ["sh", "-c", "x"] }, /^bad request: command is not allowed$/],
+    ["land with a path", { ...LAND, path: "/tmp/x" }, /^bad request: path is not allowed$/],
+    ["land with an env", { ...LAND, env: { A: "1" } }, /^bad request: env is not allowed$/],
+    ["land with a short sha", { ...LAND, sha: "abc123" }, /^bad request: sha must be a full sha$/],
+    ["land with a branch for a ref", { ...LAND, ref: "refs/heads/v2" }, /^bad request: ref must be refs\/bobnet\/land/],
+    ["land with a url for a repo", { ...LAND, repo: "https://github.com/cath42/bobnet-mcp.git" }, /^bad request: repo must be owner\/name$/],
+    ["land with a key in its author", { ...LAND, author: { name: "Toad", email: "t@x", token: "x" } }, /^bad request: author\.token is not allowed$/],
+    ["land without by", { ...LAND, by: undefined }, /^bad request: by /],
+    ["land_status without id", { v: 2, op: "land_status" }, /^bad request: id /],
+  ];
+  it.each(invalid)("refuses %s", (_what, body, error) => {
+    expect(parseRemoteRequest(JSON.parse(JSON.stringify(body)))).toEqual({ v: 2, re: body["op"], error: expect.stringMatching(error) });
+  });
+
+  it("a room reply carries platform, cpus, load per core, slots, lands and room; extra fields pass", () => {
+    const r = { platform: "linux", cpus: 16, load_per_core: 0.21, slots: { size: 1, busy: 0, queued: 0 }, lands: ["bobnet"], room: true, newer: 1 };
+    expect(RoomReply.parse(r)).toEqual(r);
+    for (const bad of [{ cpus: 0 }, { load_per_core: -1 }, { slots: { size: 1 } }, { lands: "bobnet" }, { room: "yes" }]) expect(RoomReply.safeParse({ ...r, ...bad }).success).toBe(false);
+  });
+
+  it("a land event is { v: 2, event: land, req, stage, ... }: queued, running, and ended with each outcome", () => {
+    expect(RemoteLand.parse({ v: 2, event: "land", req: "m_1", stage: "queued", position: 2 })).toMatchObject({ position: 2 });
+    expect(RemoteLand.parse({ v: 2, event: "land", req: "m_1", stage: "running", head: SHA })).toMatchObject({ head: SHA });
+    for (const outcome of LAND_OUTCOMES) {
+      const ended = { v: 2, event: "land", req: "m_1", stage: "ended", outcome, code: 0, timed_out: false, output: "ok", pushed: outcome === "landed" ? SHA : null, base: SHA, rebased: null };
+      expect(RemoteLand.parse(ended)).toEqual(ended);
+    }
+    expect(RemoteLand.parse({ v: 2, event: "land", req: "m_1", stage: "ended", outcome: "stale", stale: "moved", rebased: { from: SHA, to: SHA } })).toMatchObject({ stale: "moved" });
+    for (const bad of [{ stage: "installed" }, { outcome: "maybe" }, { req: undefined }, { v: 1 }, { stale: "late" }]) expect(RemoteLand.safeParse({ v: 2, event: "land", req: "m_1", stage: "ended", ...bad }).success).toBe(false);
+  });
+
+  it("it is no RemoteEvent nor an upgrade's: it names no worker", () => {
+    const body = { v: 2, event: "land", req: "m_1", stage: "running" };
+    expect(RemoteEvent.safeParse(body).success).toBe(false);
+    expect(RemoteUpgrade.safeParse(body).success).toBe(false);
+    expect(classifyRemote(JSON.stringify(body))?.kind).toBe("event");
+  });
+
+  it("an old target (rc.41's wire) refuses each new op as a bad request, so it is never a candidate and runs nothing", () => {
+    for (const body of [{ v: 2, op: "room", projects: ["bobnet"] }, LAND, { v: 2, op: "land_status", id: "m_1" }]) {
+      expect(rc41.parseRemoteRequest(body)).toEqual({ v: 2, re: body.op, error: expect.stringMatching(/^bad request: op /) });
+    }
+  });
+
+  it("an old placer (rc.41's wire) refuses the land event, so it is logged and dropped", () => {
+    for (const stage of ["queued", "running", "ended"]) {
+      const body = { v: 2, event: "land", req: "m_1", stage, outcome: "landed" };
+      expect(rc41.RemoteEvent.safeParse(body).success).toBe(false);
+      expect(rc41.RemoteExit.safeParse(body).success).toBe(false);
+    }
   });
 });
 

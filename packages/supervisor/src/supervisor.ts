@@ -2344,6 +2344,10 @@ export class Supervisor {
         if (!this.config.remoteCleanup.has(from.toLowerCase())) throw new SupervisorError(`${from} may not run a cleanup here: its remote entry has no cleanup: true`);
         return this.cleanupHere(req.dry_run ?? true, req.project, `remote:${from}`);
       }
+      case "room":
+      case "land":
+      case "land_status":
+        throw new SupervisorError(`bad request: op ${req.op} isn't served by this supervisor yet`);
     }
   }
 
