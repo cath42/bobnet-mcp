@@ -50,6 +50,13 @@ BOB-124's board.test cases and BOB-112's "cuts a list at 100" ran in every one o
 
   Captured as BOB-298: hold Date in those files, as BOB-160 did for dashboard.test.ts.
 
+  The first land, at 00:05, failed on the same 3 tests, so they fail after midnight, not only
+  across it. I ran the two files with TZ shifted. They fail at local 00:05 and 00:10, and at 00:27
+  only usage-sessions:439 still fails. They pass at 01:27, 02:28, 03:20, 05:21, 06:22, 08:13, 10:14
+  and 12:15. Under TZ=Etc/GMT+12 (local Sun 18:19), project.test.ts "the release block: each earlier
+  one all done waits for his close … (c3)" failed alone, which is another clock dependence (for BOB-298;
+  I can't edit that item). The land went again after 01:30 local.
+
 ## BOB-165: the grep
 
 `grep -rn toBeLessThan packages/*/test*`, filtered for a measured duration (`fastest`, `ms)`,
