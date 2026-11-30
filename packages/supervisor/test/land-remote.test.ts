@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BoardOpInput } from "@bobnet/protocol";
 import { afterEach, describe, expect, it } from "vitest";
+import { GhCiPoll } from "../src/ci-poll.ts";
 import { parseSupervisorConfig } from "../src/config.ts";
 import type { Machine } from "../src/land-host.ts";
 import { Policy } from "../src/policy.ts";
@@ -136,6 +137,9 @@ async function boot(net: FakeNetwork, laptop: string, yaml: string, opts: { mach
     ownerCheck: async () => false,
     sleep: net.sleep,
     releases: null,
+    ciPoll: new GhCiPoll(quiet, async () => {
+      throw new Error("no gh in tests");
+    }),
     ...(opts.machine ? { machine: opts.machine } : {}),
   });
   const boardOps: BoardOpInput[] = [];
@@ -391,5 +395,166 @@ describe("the host, running (ADR 0020 §4 steps 4-5, §6; BOB-292)", SLOW, () =>
     const ubu = await boot(net, "ubu1", HOST_YAML(f, f.host, "$STATE"), { machine: linux(), dir });
     expect(await p.ended("m_mid")).toEqual({ v: 2, event: "land", req: "m_mid", stage: "ended", outcome: "lost", output: expect.stringMatching(/restarted mid-land/) });
     expect(ubu.store.openRemoteLands()).toEqual([]);
+  });
+});
+
+const PLACER_YAML = (f: Fixture, opts: { hosts?: string; linux?: boolean; hold?: string } = {}) => `
+orchestrator: Bob
+state_dir: $STATE
+land_hosts: ${opts.hosts ?? "[ubu1, ubu2]"}
+projects:
+  bobnet:
+    path: ${f.worker}
+    board: service
+    ${opts.hold ? `hold_file: ${opts.hold}` : ""}
+    land: { command: [${f.root}/here.sh], target: origin/v2, flaky_exit: 3, linux: ${opts.linux ?? true} }
+    rebase: { onto: origin/v2 }
+    roles: { luigi: { dir: ${f.worker}, name: Luigi } }
+`;
+
+/** ubu1 and ubu2 as hosts (each its own clone and load), mbp-1 placing; a worker of mbp-1's with a commit to land. */
+async function placing(opts: { loads?: [number, number]; placer?: Parameters<typeof PLACER_YAML>[1]; ubu2?: (f: Fixture) => string } = {}) {
+  const f = fixture();
+  writeFileSync(join(f.root, "here.sh"), `#!/bin/sh\necho "ran here"\ngit push -q origin HEAD:v2 && echo "landed: $(git rev-parse --short HEAD)"\n`);
+  chmodSync(join(f.root, "here.sh"), 0o755);
+  const net = new FakeNetwork();
+  const loads = [...(opts.loads ?? [0.2, 0.2])];
+  const ubu1 = await boot(net, "ubu1", HOST_YAML(f, f.host, "$STATE"), { machine: () => ({ platform: "linux", cpus: 16, load_per_core: loads[0]! }) });
+  const ubu2 = await boot(net, "ubu2", opts.ubu2?.(f) ?? HOST_YAML(f, f.host2, "$STATE"), { machine: () => ({ platform: "linux", cpus: 8, load_per_core: loads[1]! }) });
+  const mbp = await boot(net, "mbp-1", PLACER_YAML(f, opts.placer), { machine: () => ({ platform: "darwin", cpus: 8, load_per_core: 3 }) });
+  const w = mbp.sup.spawn({ project: "bobnet", role: "luigi", task: "BOB-7 a fix", tasks: [], session: null });
+  await until(() => mbp.sessions.length === 1);
+  const land = () => mbp.sup.land(w.id);
+  /** What mbp-1 sent each host, by op. */
+  const sent = (host: string, op: string) => net.between("supervisor@mbp-1", `supervisor@${host}`).filter((b) => JSON.parse(b)["op"] === op);
+  return { f, net, ubu1, ubu2, mbp, w, land, loads, sent };
+}
+
+const slotRuns = (ops: BoardOpInput[]) => ops.filter((o): o is Extract<BoardOpInput, { op: "slot_run" }> => o.op === "slot_run");
+
+describe("the placer (ADR 0020 §2-§5, design §3, §4 step 6, §5; BOB-293)", SLOW, () => {
+  it("of two hosts with room, the lower load wins, and the land runs there, not here", async () => {
+    const s = await placing({ loads: [0.5, 0.2] });
+    const sha = s.f.commit(s.f.worker, "a.txt", "a\n", "BOB-7 a fix\n\nFixes: BOB-7");
+    const r = await s.land();
+    expect(r).toMatchObject({ ok: true, output: expect.stringMatching(/^Ran on ubu2 \(load 0\.2\/core, slot free; mbp-1 is the fall-back\)\.\n\n/) });
+    expect(r.output).not.toMatch(/ran here/);
+    expect(s.f.tip()).toBe(sha);
+    expect(s.sent("ubu1", "room")).toHaveLength(1);
+    expect(s.sent("ubu1", "land")).toHaveLength(0);
+    expect(s.sent("ubu2", "land")).toHaveLength(1);
+    expect(s.ubu2.store.auditLog(50).some((a) => a.action === "remote:land:landed")).toBe(true);
+  });
+
+  it("with room on both, a tie goes to the list's order", async () => {
+    const s = await placing({ loads: [0.3, 0.3] });
+    s.f.commit(s.f.worker, "a.txt", "a\n");
+    expect((await s.land()).output).toMatch(/^Ran on ubu1 /);
+  });
+
+  it("with no room anywhere, it queues on the host with the shortest queue, and says so", async () => {
+    const s = await placing({ loads: [0.9, 0.1] });
+    // ubu1: over its load, its slot busy, none queued. ubu2: slot busy and one queued.
+    s.ubu1.sup.takeSlot("bobnet", "Casper", "a probe");
+    s.ubu2.sup.takeSlot("bobnet", "Casper", "a probe");
+    s.ubu2.sup.takeSlot("bobnet", "Homer", "a probe");
+    const sha = s.f.commit(s.f.worker, "a.txt", "a\n");
+    const landing = s.land();
+    await until(() => s.ubu1.sup.slotStatus().queue.length === 1, 20_000);
+    expect(s.ubu1.sup.slotStatus().queue[0]).toMatchObject({ holder: "remote:mbp-1/" + s.w.id, label: "land bobnet for Luigi@mbp-1" });
+    s.ubu1.sup.freeSlot("Casper");
+    const r = await landing;
+    expect(r.output).toMatch(/^Ran on ubu1 \(load 0\.9\/core, queued 1st; no land host had room; mbp-1 is the fall-back\)\.\n\n/);
+    expect(s.f.tip()).toBe(sha);
+    expect(s.sent("ubu2", "land")).toHaveLength(0);
+  });
+
+  it("a held project lands here, and says why; the hosts aren't asked", async () => {
+    const f0 = temp("bobnet-hold-");
+    const hold = join(f0, "land-hold");
+    writeFileSync(hold, JSON.stringify({ reason: "red main" }));
+    const s = await placing({ placer: { hold } });
+    s.f.commit(s.f.worker, "a.txt", "a\n");
+    const r = await s.land();
+    expect(r.output).toMatch(/^Ran on mbp-1: bobnet is held \(red main\), and the hold is read here\.\n\n\S+here\.sh exited 0\n\nran here/);
+    expect(s.sent("ubu1", "room")).toEqual([]);
+  });
+
+  it.each([
+    ["hasn't declared linux", { linux: false }],
+    ["has no land_hosts", { hosts: "[]" }],
+  ])("a project that %s lands here as before: no hosts asked, no first line", async (_what, placer) => {
+    const s = await placing({ placer });
+    const sha = s.f.commit(s.f.worker, "a.txt", "a\n");
+    const r = await s.land();
+    expect(r).toMatchObject({ ok: true, output: expect.stringMatching(/^\S+here\.sh exited 0\n\nran here/) });
+    expect(s.f.tip()).toBe(sha);
+    expect(s.net.log.filter((m) => m.from === "supervisor@mbp-1" && m.to.some((t) => t.startsWith("supervisor@ubu")))).toEqual([]);
+    expect(s.f.refs()).toEqual([]);
+  });
+
+  it("one refusal goes to the next host, and the first line names it", async () => {
+    // ubu1's clone is of another repository: it refuses the land before its slot.
+    const s = await placing({ loads: [0.1, 0.4] });
+    g(s.f.host, "remote", "set-url", "origin", join(s.f.root, "other", "elsewhere.git"));
+    execFileSync("git", ["init", "-q", "--bare", join(s.f.root, "other", "elsewhere.git")]);
+    s.f.commit(s.f.worker, "a.txt", "a\n");
+    const r = await s.land();
+    expect(r.output).toMatch(/^Ran on ubu2 \(load 0\.4\/core, slot free; ubu1 refused: this laptop's clone of bobnet .* is other\/elsewhere on origin, not \S+; mbp-1 is the fall-back\)\.\n\n/);
+    expect(s.sent("ubu1", "land")).toHaveLength(1);
+    expect(s.sent("ubu2", "land")).toHaveLength(1);
+  });
+
+  it("with no candidate, it lands here, the fall-back, and says why for each host", async () => {
+    // ubu2 grants mbp-1 nothing to land; ubu1 drops off.
+    const s = await placing({ ubu2: (f) => HOST_YAML(f, f.host2, "$STATE").replace("supervisor@mbp-1: { land: [bobnet] }", "supervisor@mbp-1: { upgrade: true }") });
+    s.net.disconnect("ubu1");
+    s.f.commit(s.f.worker, "a.txt", "a\n");
+    const r = await s.land();
+    expect(r).toMatchObject({ ok: true, output: expect.stringMatching(/^Ran on mbp-1, the fall-back: ubu1 is offline; ubu2 has no grant for bobnet\.\n\n\S+here\.sh exited 0\n\nran here/) });
+    expect(s.f.refs()).toEqual([]);
+  });
+
+  it("reports the land's slot run for its worker as land@<host>, and the push with the fixes the host's commits carry", async () => {
+    const s = await placing({ loads: [0.1, 0.5] });
+    s.f.advance("other.txt", "theirs\n");
+    s.f.commit(s.f.worker, "a.txt", "a\n", "BOB-7 a fix\n\nFixes: BOB-7");
+    const r = await s.land();
+    expect(r.output).toMatch(/^Ran on ubu1 \(load 0\.1\/core, slot free; mbp-1 is the fall-back\)\.\n\nYour tip was behind origin\/v2, so ubu1 rebased it first: [0-9a-f]{8} → [0-9a-f]{8}/);
+    await until(() => slotRuns(s.mbp.boardOps).length === 2 && s.mbp.boardOps.some((o) => o.op === "push"), 10_000);
+    expect(slotRuns(s.mbp.boardOps).map((o) => [o.name, o.status])).toEqual([["land@ubu1", "running"], ["land@ubu1", "passed"]]);
+    expect(slotRuns(s.ubu1.boardOps)).toEqual([]);
+    const push = s.mbp.boardOps.find((o): o is Extract<BoardOpInput, { op: "push" }> => o.op === "push")!;
+    expect(push).toMatchObject({ project: "bobnet", branch: "v2", sha: s.f.tip(), fixes: [{ ref: "BOB-7", sha: s.f.tip(), subject: "BOB-7 a fix" }] });
+    // The worker's branch is rebased onto v2 after the land, as for a local one: the landed commit drops out.
+    expect(r.output).toMatch(/Then: Rebased luigi\/work onto origin\/v2/);
+    expect(g(s.f.worker, "rev-parse", "HEAD")).toBe(s.f.tip());
+  });
+
+  it("pushes HEAD to its land ref for the host and deletes it after; at start it deletes any of its own left behind", async () => {
+    const s = await placing();
+    s.f.commit(s.f.worker, "a.txt", "a\n");
+    await s.land();
+    await until(() => s.f.refs().length === 0, 10_000);
+    // A ref of a run that is gone, and another laptop's, on the remote.
+    g(s.f.worker, "push", "-q", "origin", "HEAD:refs/bobnet/land/mbp-1/w_gone");
+    g(s.f.worker, "push", "-q", "origin", "HEAD:refs/bobnet/land/mbp-2/w_theirs");
+    await s.mbp.sup.shutdown();
+    s.net.disconnect("mbp-1");
+    s.net.link("mbp-1").connected = true;
+    await boot(s.net, "mbp-1", PLACER_YAML(s.f), { machine: linux() });
+    await until(() => s.f.refs().length === 1, 10_000);
+    expect(s.f.refs()).toEqual(["refs/bobnet/land/mbp-2/w_theirs"]);
+  });
+
+  it("finishes as a local land: a failed run there refuses that HEAD here; a flaky one gets one more run", async () => {
+    const s = await placing();
+    s.f.commit(s.f.worker, "a.txt", "a\n");
+    s.f.mode("flaky");
+    expect(await s.land()).toMatchObject({ ok: false, output: expect.stringMatching(/^Ran on ubu1 [^\n]+\n\nFlaky, not refused \(exit 3\)/) });
+    s.f.mode("fail");
+    expect(await s.land()).toMatchObject({ ok: false, output: expect.stringMatching(/^Ran on ubu1 [^\n]+\n\nThe land command on ubu1 exited 1\n\n[\s\S]*tests failed/) });
+    expect(await s.land()).toMatchObject({ ok: false, output: expect.stringMatching(/^Not landed\. Nothing has changed since your last land was refused/) });
+    expect(s.sent("ubu1", "land")).toHaveLength(2);
   });
 });

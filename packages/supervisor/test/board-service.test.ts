@@ -537,7 +537,7 @@ projects:
     await sup.spawnJoined(spawn);
     await until(() => sessions.length === 1);
     const tools = (sessions[0]!.options.mcpServers!["bobnet"] as unknown as { instance: { _registeredTools: Record<string, { description: string }> } }).instance._registeredTools;
-    expect(tools["land"]!.description).toMatch(/A commit that fixes a bug carries the trailer Fixes: <REF>\.$/);
+    expect(tools["land"]!.description).toMatch(/A commit that fixes a bug carries the trailer Fixes: <REF>\. It may run on another laptop\. You wait the same way\.$/);
     expect(tools["board_ask"]!.description).toContain("A lead waiting on Casper asks here, with holds_sessions, never only in plain text.");
     expect(tools["board_write"]!.description).toMatch(/keep \{ref, reason\}.*withdraw \{ref, reason\}/);
   });

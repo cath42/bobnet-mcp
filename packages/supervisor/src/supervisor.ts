@@ -31,6 +31,7 @@ import {
   RemoteExit,
   RemoteReply,
   RemoteRequestV2,
+  RemoteLand,
   RemoteUpgrade,
   RemoteWithheld,
   RUN_CTX_MAX,
@@ -63,6 +64,7 @@ import { type Answer, authorOf, Router } from "./router.ts";
 import { holdReader, RunSlots, type SlotEntry } from "./slots.ts";
 import { git, LAND_OUTPUT_MAX, parseExports, runCommand } from "./proc.ts";
 import { LandHost, LandRefused, type Machine, ownMachine } from "./land-host.ts";
+import { LandPlacer, type Placed } from "./land-placer.ts";
 export { parseExports } from "./proc.ts";
 import { type Episode, holds, KIND_NAME, type LimitHit, limitKey, MAX_ATTEMPTS, onHit, onOk, onTick } from "./limits.ts";
 import { ACTIVE_STATES, type HoldRow, newWorkerId, type ParkedRow, type RemoteAskRow, type RemoteSentRow, type RemoteWorkerRow, type RequestRow, type Store, type WorkerRow, type WorkerState } from "./store.ts";
@@ -555,6 +557,8 @@ export class Supervisor {
   private readonly landHost: LandHost;
   /** This laptop's platform, cores and load (§2); tests give their own. */
   private readonly machine: () => Machine;
+  /** This supervisor as a placer (ADR 0020 §2-§6): where its workers' lands run. */
+  private readonly placer: LandPlacer;
   /** The tag an upgrade has switched to, from the switch to the exit: nothing new starts meanwhile. */
   private restartingInto: string | null = null;
   /** What an upgrade's exit runs: the shutdown, with EXIT_UPGRADE (bin.ts). */
@@ -655,6 +659,16 @@ export class Supervisor {
       emit: (to, body) => this.sendRemote(to, reply(withholdBody(body, this.detect))),
       audit: (actor, action, detail) => this.store.audit(actor, action, null, detail),
       laptop: () => this.laptop,
+      log: deps.log,
+    });
+    this.placer = new LandPlacer({
+      config: deps.config,
+      laptop: () => this.laptop,
+      platform: () => this.machine().platform,
+      target: (laptop) => this.remoteTarget(laptop),
+      ask: async (to, body, opts) => (await this.remoteAsk(to, body, opts)).reply,
+      same: (a, b) => this.sameAddress(a, b),
+      sleep: (ms, signal) => this.sleep(ms, signal),
       log: deps.log,
     });
     this.cleanup = new Cleanup({
@@ -774,6 +788,8 @@ export class Supervisor {
       });
       this.roleStatus(role, this.activeRun(role.project, role.key));
     }
+    // Land refs a run that is gone left on the remote (ADR 0020 §4 step 6).
+    void this.placer.sweep().catch((err: Error) => this.log.warn("the land ref sweep failed", { err: err.message }));
     // An upgrade this process was started for says ready, once registered (ADR 0008 §4).
     this.upgrades.resume();
     this.registered = true;
@@ -1533,7 +1549,9 @@ export class Supervisor {
     // Read against the wire's schemas (§2), loose so a newer target's extra fields pass; what fails is dropped.
     // An upgrade's event is about the supervisor, not a worker (ADR 0008 §5): its own schema, before RemoteEvent's.
     const upgrade = !answers && read.json["event"] === "upgrade";
-    const schema = withheld ? RemoteWithheld : upgrade ? RemoteUpgrade : !answers ? (read.json["event"] === "exit" ? RemoteExit : RemoteEvent) : RemoteReply;
+    // A land's event is about a land, not a worker (ADR 0020 §4): its own schema too.
+    const land = !answers && read.json["event"] === "land";
+    const schema = withheld ? RemoteWithheld : upgrade ? RemoteUpgrade : land ? RemoteLand : !answers ? (read.json["event"] === "exit" ? RemoteExit : RemoteEvent) : RemoteReply;
     if (!answers && read.json["v"] !== 2) {
       this.log.info("an event from another supervisor without v: 2", { from: msg.from, id: msg.id });
       return;
@@ -1544,6 +1562,7 @@ export class Supervisor {
       return;
     }
     if (upgrade) return this.onUpgradeEvent(msg.from, read.json);
+    if (land) return this.placer.onEvent(msg.from, checked.data as RemoteLand);
     if (!answers) return this.onRemoteEvent(msg.from, read.json);
     const req = read.json["req"];
     const sent = typeof req === "string" ? this.store.remoteSentByMessage(req) : null;
@@ -2079,7 +2098,7 @@ export class Supervisor {
    * the broker only queued (the target dropped between the peer check and the send, §3) is refused
    * with that text and not waited for; should it still run, its reply is a late one.
    */
-  private async remoteAsk(to: string, body: RemoteRequestV2, opts: { deciding?: string[]; refuseQueued?: string } = {}): Promise<{ id: string; reply: Record<string, unknown> | null }> {
+  private async remoteAsk(to: string, body: RemoteRequestV2, opts: { deciding?: string[]; refuseQueued?: string; onSent?: (messageId: string) => void } = {}): Promise<{ id: string; reply: Record<string, unknown> | null }> {
     const id = `rs_${randomUUID().slice(0, 8)}`;
     const text = reply(body);
     const waitMs = remoteWaitMs(body.op);
@@ -2092,6 +2111,7 @@ export class Supervisor {
     try {
       const sent = await this.broker.request<{ id: string; queued_for?: string[] }>({ t: "send", as: this.config.name, to: [to], body: text, ttl_seconds: remoteTtl(body.op) });
       this.store.remoteSentAs(id, sent.id);
+      opts.onSent?.(sent.id);
       if (opts.refuseQueued && sent.queued_for?.some((a) => a.toLowerCase() === to.toLowerCase())) {
         this.remoteWaits.delete(id);
         this.store.settleRemoteSent(id, { state: "unanswered" });
@@ -2967,84 +2987,172 @@ export class Supervisor {
     const missing = land.requiresEnv.filter((k) => !env[k]);
     if (missing.length > 0) return refuse(`Precondition: ${missing.join(", ")} must be set (the Postgres environment). Ask ${project.orchestrator}; the local database may be down.`);
 
-    const waiting = new AbortController();
-    this.landWaits.set(workerId, waiting);
-    let release: () => void;
-    try {
-      release = await this.slots.acquire(workerId, authorOf(role), "land", waiting.signal);
-    } finally {
-      this.landWaits.delete(workerId);
-    }
-    try {
-      // Main may have moved while this land queued: a tip behind it is rebased here, in the
-      // slot, before the check, so the check runs on what is pushed. Stale is never a refusal.
-      let rebased = "";
-      const target = land.target;
-      const onto = target && `${target.remote}/${target.branch}`;
-      // The target's tip as fetched now, or why it couldn't be.
-      const fetchTarget = async (): Promise<{ tip: string } | { error: string }> => {
-        const f = await runCommand(["git", "fetch", target!.remote, target!.branch], worktree, env, 120_000);
-        if (f.code !== 0) return { error: `git fetch ${target!.remote} ${target!.branch} failed (exit ${f.code}):\n${f.output.slice(-2000)}` };
-        return { tip: await git(worktree, ["rev-parse", onto!]) };
-      };
-      const contains = async (tip: string) => (await runCommand(["git", "merge-base", "--is-ancestor", tip, "HEAD"], worktree, env, 60_000)).code === 0;
-      let tipBefore = "";
-      if (target) {
-        const fetched = await fetchTarget();
-        if ("error" in fetched) return refuse(fetched.error);
-        tipBefore = fetched.tip;
-        if (!(await contains(tipBefore))) {
-          const rb = await this.doRebase(workerId, target);
-          if (!rb.ok) {
-            this.store.audit("supervisor", "land:stale", workerId, { head, rebased: false });
-            this.progress(w, `stale, behind ${onto}`);
-            this.landResults.set(workerId, [...(this.landResults.get(workerId) ?? []), `stale, behind ${onto}`]);
-            return { ok: false, landed: false, output: `Stale, not refused: your tip is behind ${onto} and doesn't rebase onto it, so the check didn't run. Bring your branch up to date with ${onto}, commit, then land.\n\n${rb.output}` };
+    // Where it runs (ADR 0020 §3): here, unless the project declared Linux and a land host takes it.
+    let slotRun: { id: string; host: string; started_at: string } | null = null;
+    const placed = await this.placer.place({
+      project,
+      worker: workerId,
+      worktree,
+      head,
+      // The role's git author (not a credential): its name as a local land runs it, its email its commits'.
+      author: { name: authorOf(role), email: role.env["GIT_AUTHOR_EMAIL"] ?? (this.placer.placeable(project) ? await git(worktree, ["log", "-1", "--format=%ae"]) : "") },
+      by: role.name,
+      env,
+      progress: (line) => this.progress(w, line),
+      accepted: (host) => (slotRun = this.remoteSlotRun(w, host)),
+    });
+    if (placed.where === "refused") return refuse(placed.why);
+    if (placed.where === "there") return this.landedThere(w, worktree, head, again, placed, slotRun);
+
+    const ran = await (async (): Promise<{ ok: boolean; output: string; landed?: boolean }> => {
+      const waiting = new AbortController();
+      this.landWaits.set(workerId, waiting);
+      let release: () => void;
+      try {
+        release = await this.slots.acquire(workerId, authorOf(role), "land", waiting.signal);
+      } finally {
+        this.landWaits.delete(workerId);
+      }
+      try {
+        // Main may have moved while this land queued: a tip behind it is rebased here, in the
+        // slot, before the check, so the check runs on what is pushed. Stale is never a refusal.
+        let rebased = "";
+        const target = land.target;
+        const onto = target && `${target.remote}/${target.branch}`;
+        // The target's tip as fetched now, or why it couldn't be.
+        const fetchTarget = async (): Promise<{ tip: string } | { error: string }> => {
+          const f = await runCommand(["git", "fetch", target!.remote, target!.branch], worktree, env, 120_000);
+          if (f.code !== 0) return { error: `git fetch ${target!.remote} ${target!.branch} failed (exit ${f.code}):\n${f.output.slice(-2000)}` };
+          return { tip: await git(worktree, ["rev-parse", onto!]) };
+        };
+        const contains = async (tip: string) => (await runCommand(["git", "merge-base", "--is-ancestor", tip, "HEAD"], worktree, env, 60_000)).code === 0;
+        let tipBefore = "";
+        if (target) {
+          const fetched = await fetchTarget();
+          if ("error" in fetched) return refuse(fetched.error);
+          tipBefore = fetched.tip;
+          if (!(await contains(tipBefore))) {
+            const rb = await this.doRebase(workerId, target);
+            if (!rb.ok) {
+              this.store.audit("supervisor", "land:stale", workerId, { head, rebased: false });
+              this.progress(w, `stale, behind ${onto}`);
+              this.landResults.set(workerId, [...(this.landResults.get(workerId) ?? []), `stale, behind ${onto}`]);
+              return { ok: false, landed: false, output: `Stale, not refused: your tip is behind ${onto} and doesn't rebase onto it, so the check didn't run. Bring your branch up to date with ${onto}, commit, then land.\n\n${rb.output}` };
+            }
+            head = await git(worktree, ["rev-parse", "HEAD"]);
+            rebased = `Your tip was behind ${onto}, so it was rebased first: ${rb.output.split("\n")[0]}\n\n`;
           }
-          head = await git(worktree, ["rev-parse", "HEAD"]);
-          rebased = `Your tip was behind ${onto}, so it was rebased first: ${rb.output.split("\n")[0]}\n\n`;
         }
+        this.store.audit("supervisor", "land:start", workerId, { command: land.command, head });
+        // A land command that throws failed; one that returns says how below.
+        this.slotOutcomes.set(workerId, "failed");
+        const r = await runCommand(land.command, worktree, env, land.timeoutMinutes * 60_000);
+        const output = r.output.length > LAND_OUTPUT_MAX ? `…${r.output.slice(-LAND_OUTPUT_MAX)}` : r.output;
+        const ok = r.code === 0;
+        const held = !ok && !r.timedOut && land.heldExit !== undefined && r.code === land.heldExit;
+        // The target moved during the run and HEAD lacks its new tip: told by git, not by the command's words.
+        let stale = false;
+        if (!ok && !held && target) {
+          const after = await fetchTarget();
+          stale = "tip" in after && after.tip !== tipBefore && !(await contains(after.tip));
+        }
+        const flaky = !ok && !held && !stale && !r.timedOut && land.flakyExit !== undefined && r.code === land.flakyExit;
+        // A flaky failure gives the same HEAD one more run, once: a second failure is a refusal (no retry loop).
+        const oneMore = flaky && !again;
+        if (ok || held || stale) this.refusedHeads.delete(worktree);
+        else this.refusedHeads.set(worktree, { head, oneMore });
+        this.store.audit("supervisor", ok ? "land:ok" : held ? "land:held" : stale ? "land:stale" : flaky ? "land:flaky" : "land:failed", workerId, { code: r.code, head });
+        this.slotOutcomes.set(workerId, ok ? "passed" : held || stale ? "cancelled" : "failed");
+        if (ok) await this.reportPush(w, worktree, target ?? project.rebase, tipBefore);
+        // The push moved the clone's ref, so the library is read again with no fetch (ADR 0015 §1).
+        if (ok && project.board === "service" && !this.closing) void this.library.sync(project, false);
+        const last = landSummary(r.output);
+        const moved = `stale, ${onto} moved during the land`;
+        const failed = `${flaky ? "flaky" : "could not land"} (${r.timedOut ? "timed out" : `exit ${r.code}`})`;
+        const result = ok ? `landed: ${last}` : held ? `held, lands after the hold: ${last}` : stale ? moved : `${failed}: ${last}`;
+        this.progress(w, ok ? `landed: ${last}` : held ? "held: lands after the hold" : stale ? moved : failed);
+        // Told with the run's end, not now: one wake per worker for the orchestrator.
+        this.landResults.set(workerId, [...(this.landResults.get(workerId) ?? []), result]);
+        if (held) return { ok: true, output: `${rebased}Held, not refused: your tip waits and lands when the hold is released; don't land again.\n\n${output}` };
+        if (stale) {
+          return { ok: false, landed: false, output: `Stale, not refused: ${onto} moved while your land ran, so this run doesn't count against your HEAD. Land again: it rebases onto ${onto} first. If the output below shows a failure of yours, fix it first.\n\n${output}` };
+        }
+        if (oneMore) {
+          return { ok: false, landed: false, output: `Flaky, not refused (exit ${r.code}): nothing of yours is wrong, so this same commit may land once more (ADR 0093 §4 (d)). Land again now; if it fails again, it is refused and goes in your handoff.\n\n${output}` };
+        }
+        return { ok, landed: ok, output: `${rebased}${land.command.join(" ")} exited ${r.timedOut ? "on timeout" : r.code}\n\n${output}` };
+      } finally {
+        release();
       }
-      this.store.audit("supervisor", "land:start", workerId, { command: land.command, head });
-      // A land command that throws failed; one that returns says how below.
-      this.slotOutcomes.set(workerId, "failed");
-      const r = await runCommand(land.command, worktree, env, land.timeoutMinutes * 60_000);
-      const output = r.output.length > LAND_OUTPUT_MAX ? `…${r.output.slice(-LAND_OUTPUT_MAX)}` : r.output;
-      const ok = r.code === 0;
-      const held = !ok && !r.timedOut && land.heldExit !== undefined && r.code === land.heldExit;
-      // The target moved during the run and HEAD lacks its new tip: told by git, not by the command's words.
-      let stale = false;
-      if (!ok && !held && target) {
-        const after = await fetchTarget();
-        stale = "tip" in after && after.tip !== tipBefore && !(await contains(after.tip));
-      }
-      const flaky = !ok && !held && !stale && !r.timedOut && land.flakyExit !== undefined && r.code === land.flakyExit;
-      // A flaky failure gives the same HEAD one more run, once: a second failure is a refusal (no retry loop).
-      const oneMore = flaky && !again;
-      if (ok || held || stale) this.refusedHeads.delete(worktree);
-      else this.refusedHeads.set(worktree, { head, oneMore });
-      this.store.audit("supervisor", ok ? "land:ok" : held ? "land:held" : stale ? "land:stale" : flaky ? "land:flaky" : "land:failed", workerId, { code: r.code, head });
-      this.slotOutcomes.set(workerId, ok ? "passed" : held || stale ? "cancelled" : "failed");
-      if (ok) await this.reportPush(w, worktree, target ?? project.rebase, tipBefore);
-      // The push moved the clone's ref, so the library is read again with no fetch (ADR 0015 §1).
-      if (ok && project.board === "service" && !this.closing) void this.library.sync(project, false);
-      const last = landSummary(r.output);
-      const moved = `stale, ${onto} moved during the land`;
-      const failed = `${flaky ? "flaky" : "could not land"} (${r.timedOut ? "timed out" : `exit ${r.code}`})`;
-      const result = ok ? `landed: ${last}` : held ? `held, lands after the hold: ${last}` : stale ? moved : `${failed}: ${last}`;
-      this.progress(w, ok ? `landed: ${last}` : held ? "held: lands after the hold" : stale ? moved : failed);
-      // Told with the run's end, not now: one wake per worker for the orchestrator.
-      this.landResults.set(workerId, [...(this.landResults.get(workerId) ?? []), result]);
-      if (held) return { ok: true, output: `${rebased}Held, not refused: your tip waits and lands when the hold is released; don't land again.\n\n${output}` };
-      if (stale) {
-        return { ok: false, landed: false, output: `Stale, not refused: ${onto} moved while your land ran, so this run doesn't count against your HEAD. Land again: it rebases onto ${onto} first. If the output below shows a failure of yours, fix it first.\n\n${output}` };
-      }
-      if (oneMore) {
-        return { ok: false, landed: false, output: `Flaky, not refused (exit ${r.code}): nothing of yours is wrong, so this same commit may land once more (ADR 0093 §4 (d)). Land again now; if it fails again, it is refused and goes in your handoff.\n\n${output}` };
-      }
-      return { ok, landed: ok, output: `${rebased}${land.command.join(" ")} exited ${r.timedOut ? "on timeout" : r.code}\n\n${output}` };
-    } finally {
-      release();
+    })();
+    return placed.line ? { ...ran, output: `${placed.line}\n\n${ran.output}` } : ran;
+  }
+
+  /** A remote land's slot run, reported for its worker as a local one is (design A §5), named land@<host>; the host reports none. */
+  private remoteSlotRun(w: WorkerRow, host: string): { id: string; host: string; started_at: string } | null {
+    if (this.config.projects.get(w.project)?.board !== "service") return null;
+    const run = { id: `${this.laptop ?? "laptop"}:${randomUUID()}`, host, started_at: new Date().toISOString() };
+    this.boardReport(w, { op: "slot_run", project: w.project, external_id: run.id, name: `land@${host}`, status: "running", started_at: run.started_at });
+    return run;
+  }
+
+  /**
+   * A land that ran on a host, finished here as a local one is (ADR 0020 §4 step 6): the HEAD it sent
+   * refused or not as ADR 0002 §5 says, the result and the progress line, the push reported with the
+   * fixes read from what the host pushed, then the slot run's end. `lost` is like stale: nothing burnt.
+   */
+  private async landedThere(w: WorkerRow, worktree: string, head: string, again: boolean, placed: Extract<Placed, { where: "there" }>, slotRun: { id: string; host: string; started_at: string } | null): Promise<{ ok: boolean; output: string; landed?: boolean }> {
+    const project = this.project(w.project);
+    const land = project.land!;
+    const { host, line, event: e } = placed;
+    const target = land.target;
+    const onto = target && `${target.remote}/${target.branch}`;
+    const output = e.output ?? "";
+    const outcome = e.outcome ?? "lost";
+    const last = landSummary(output);
+    const flaky = outcome === "flaky";
+    const oneMore = flaky && !again;
+    if (outcome === "landed" || outcome === "held" || (outcome === "stale" && e.stale === "moved")) this.refusedHeads.delete(worktree);
+    else if (outcome === "flaky" || outcome === "failed") this.refusedHeads.set(worktree, { head, oneMore });
+    this.store.audit("supervisor", `land:${outcome === "landed" ? "ok" : outcome}`, w.id, { host, code: e.code ?? null, head });
+    if (slotRun) {
+      const status: CiStatus = outcome === "landed" ? "passed" : outcome === "flaky" || outcome === "failed" ? "failed" : "cancelled";
+      this.boardReport(w, { op: "slot_run", project: w.project, external_id: slotRun.id, name: `land@${host}`, status, started_at: slotRun.started_at, ended_at: new Date().toISOString() });
+    }
+    if (outcome === "landed" && e.pushed) {
+      // What the host pushed is read here after a fetch (§4 step 6), so the fixes are its commits on the line.
+      if (target) await runCommand(["git", "fetch", target.remote, target.branch], worktree, workerEnv(process.env), 120_000);
+      await this.reportPush(w, worktree, target ?? project.rebase, e.base ?? "", e.pushed);
+      if (project.board === "service" && !this.closing) void this.library.sync(project, false);
+    }
+    const code = e.timed_out ? "timed out" : `exit ${e.code}`;
+    const result =
+      outcome === "landed" ? `landed on ${host}: ${last}`
+      : outcome === "held" ? `held on ${host}, lands after the hold: ${last}`
+      : outcome === "stale" ? (e.stale === "behind" ? `stale, behind ${onto}` : `stale, ${onto} moved during the land on ${host}`)
+      : outcome === "refused" ? `refused on ${host}: ${cut(output, 200)}`
+      : outcome === "lost" ? `lost on ${host}: ${cut(output, 200)}`
+      : `${flaky ? "flaky" : "could not land"} on ${host} (${code}): ${last}`;
+    this.progress(w, outcome === "landed" ? `landed on ${host}: ${last}` : outcome === "held" ? `held on ${host}: lands after the hold` : result);
+    this.landResults.set(w.id, [...(this.landResults.get(w.id) ?? []), result]);
+    const rebased = e.rebased ? `Your tip was behind ${onto}, so ${host} rebased it first: ${e.rebased.from.slice(0, 8)} → ${e.rebased.to.slice(0, 8)}\n\n` : "";
+    const say = (ok: boolean, text: string, landed = false) => ({ ok, landed, output: `${line}\n\n${text}` });
+    switch (outcome) {
+      case "landed":
+        return say(true, `${rebased}The land command on ${host} exited 0\n\n${output}`, true);
+      case "held":
+        return say(true, `${rebased}Held, not refused: your tip waits and lands when the hold is released; don't land again.\n\n${output}`);
+      case "stale":
+        return e.stale === "behind"
+          ? say(false, `Stale, not refused: your tip is behind ${onto} and doesn't rebase onto it, so the check didn't run. Bring your branch up to date with ${onto}, commit, then land.\n\n${output}`)
+          : say(false, `Stale, not refused: ${onto} moved while your land ran, so this run doesn't count against your HEAD. Land again: it rebases onto ${onto} first. If the output below shows a failure of yours, fix it first.\n\n${output}`);
+      case "refused":
+        return say(false, `Not landed. ${host} refused it before the command, so nothing of yours counts against your HEAD: ${output}`);
+      case "lost":
+        return say(false, `Lost, not refused: ${output}. This run doesn't count against your HEAD; land again.`);
+      default:
+        if (oneMore) return say(false, `Flaky, not refused (exit ${e.code}): nothing of yours is wrong, so this same commit may land once more (ADR 0093 §4 (d)). Land again now; if it fails again, it is refused and goes in your handoff.\n\n${output}`);
+        return say(false, `${rebased}The land command on ${host} exited ${e.timed_out ? "on timeout" : e.code}\n\n${output}`);
     }
   }
 
@@ -4128,15 +4236,15 @@ export class Supervisor {
    * landed, `tipBefore..HEAD` (HEAD alone with no target), name the bugs they fix with a `Fixes:`
    * trailer (ADR 0011 §1), and the board marks them.
    */
-  private async reportPush(w: WorkerRow, worktree: string, target: { remote: string; branch: string } | undefined, tipBefore: string): Promise<void> {
+  private async reportPush(w: WorkerRow, worktree: string, target: { remote: string; branch: string } | undefined, tipBefore: string, head = "HEAD"): Promise<void> {
     if (this.config.projects.get(w.project)?.board !== "service") return;
     try {
       const remote = target?.remote ?? "origin";
-      const sha = await git(worktree, ["rev-parse", "HEAD"]);
+      const sha = await git(worktree, ["rev-parse", head]);
       const url = await git(worktree, ["remote", "get-url", remote]);
       const repo = repoName(url);
       if (!repo) return;
-      const fixes = await landedFixes(worktree, tipBefore);
+      const fixes = await landedFixes(worktree, tipBefore, head);
       this.boardReport(w, { op: "push", project: w.project, repo, branch: target?.branch ?? "main", sha, ...(fixes.length > 0 ? { fixes } : {}) });
     } catch (err) {
       this.log.warn("couldn't read what the land pushed", { worker: w.id, err: (err as Error).message });
@@ -4715,8 +4823,8 @@ const MAX_FIXES = 20;
  * The bugs the landed commits fix (ADR 0011 §1): each commit's `Fixes:` trailer, repeated or comma
  * separated, that parses as a ref. Only that key counts, never a ref in the subject.
  */
-export async function landedFixes(worktree: string, tipBefore: string): Promise<{ ref: string; sha: string; subject: string }[]> {
-  const range = tipBefore ? [`${tipBefore}..HEAD`] : ["-1", "HEAD"];
+export async function landedFixes(worktree: string, tipBefore: string, head = "HEAD"): Promise<{ ref: string; sha: string; subject: string }[]> {
+  const range = tipBefore ? [`${tipBefore}..${head}`] : ["-1", head];
   const out = await git(worktree, ["log", "--format=%H%x1f%s%x1f%(trailers:key=Fixes,valueonly,separator=%x2C)%x1e", ...range]);
   const fixes: { ref: string; sha: string; subject: string }[] = [];
   for (const record of out.split("\x1e")) {
