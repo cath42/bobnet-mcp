@@ -78,7 +78,8 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function setup(opts: { store?: Store; broker?: FakeBroker; config?: SupervisorConfig } = {}) {
+/** gate: held before each fake sleep returns, for a test that needs a state reached first. */
+async function setup(opts: { store?: Store; broker?: FakeBroker; config?: SupervisorConfig; gate?: (ms: number) => Promise<void> } = {}) {
   const broker = opts.broker ?? new FakeBroker();
   const { queryFn, sessions } = fakeQuery();
   const sup = new Supervisor({
@@ -94,6 +95,7 @@ async function setup(opts: { store?: Store; broker?: FakeBroker; config?: Superv
     sleep: async (ms) => {
       sleeps.push(ms);
       await tick(15);
+      await opts.gate?.(ms);
     },
   });
   await sup.start();
@@ -552,7 +554,8 @@ describe("the Waits ask's sessions (BOB-188 review B M1, BOB-287)", () => {
     const config = { ...testConfig(dir, `${BOBNET}${roles}\n`), concurrency: 12 };
     const broker = new FakeBroker();
     broker.board = brokerRules;
-    const s = await setup({ broker, config });
+    // The settle sleep (§7, 5 s) holds until all eleven are parked, as the real one gives them time to.
+    const s: Setup = await setup({ broker, config, gate: (ms) => (ms === 5_000 ? until(() => s.view().parked?.filter((u) => u.state === "parked").length === 11) : Promise.resolve()) });
     const runs: Awaited<ReturnType<typeof startWorker>>[] = [];
     for (let i = 0; i < 11; i++) runs.push(await startWorker(s, `w${i}`, { session: { feature: `BOB-${300 + i}`, kind: "build", label: "A" } }));
     for (const r of runs) play(r.session, limit("seven-day", WEEKLY_RESET));
