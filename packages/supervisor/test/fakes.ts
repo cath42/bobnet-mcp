@@ -246,7 +246,7 @@ export async function until(cond: () => boolean, ms = 2000): Promise<void> {
 }
 
 /** A usage-limit sequence cut from the real logs (BOB-188 design §11): only the fields detection reads, no session content. */
-export function fixture(name: "five-hour" | "seven-day" | "subagent"): SDKMessage[] {
+export function fixture(name: "five-hour" | "seven-day" | "subagent" | "readings"): SDKMessage[] {
   return readFileSync(join(import.meta.dirname, "fixtures", "usage-limit", `${name}.jsonl`), "utf8")
     .split("\n")
     .filter(Boolean)

@@ -59,6 +59,10 @@ export interface WorkerRow {
  */
 export interface HoldRow extends Episode {
   id: number;
+  threshold: number | null;
+  pct: number | null;
+  /** poe cleared it: a threshold hold's window doesn't hold again before its reset (BOB-321). */
+  cleared: number;
   told_paused: number;
   waits_key: string | null;
   waits_ref: string | null;
@@ -159,7 +163,8 @@ CREATE TABLE IF NOT EXISTS upgrades (
 CREATE TABLE IF NOT EXISTS usage_holds (
   id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, limit_type TEXT, resets_at TEXT, wake_at TEXT,
   attempt INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL, hit_at TEXT NOT NULL, closed_at TEXT,
-  told_paused INTEGER NOT NULL DEFAULT 0, waits_key TEXT, waits_ref TEXT, first_resets_at TEXT, waits_why TEXT
+  told_paused INTEGER NOT NULL DEFAULT 0, waits_key TEXT, waits_ref TEXT, first_resets_at TEXT, waits_why TEXT,
+  threshold INTEGER, pct INTEGER, cleared INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS limit_parked (
   hold_id INTEGER NOT NULL, unit TEXT NOT NULL, worker_id TEXT NOT NULL, state TEXT NOT NULL,
@@ -337,6 +342,10 @@ export class Store {
     if (!cols.has("remote_by")) this.db.exec("ALTER TABLE workers ADD COLUMN remote_by TEXT");
     if (!cols.has("spawn_req")) this.db.exec("ALTER TABLE workers ADD COLUMN spawn_req TEXT");
     if (!cols.has("limit_root")) this.db.exec("ALTER TABLE workers ADD COLUMN limit_root TEXT");
+    const holdCols = new Set((this.db.prepare("PRAGMA table_info(usage_holds)").all() as Array<{ name: string }>).map((c) => c.name));
+    if (!holdCols.has("threshold")) this.db.exec("ALTER TABLE usage_holds ADD COLUMN threshold INTEGER");
+    if (!holdCols.has("pct")) this.db.exec("ALTER TABLE usage_holds ADD COLUMN pct INTEGER");
+    if (!holdCols.has("cleared")) this.db.exec("ALTER TABLE usage_holds ADD COLUMN cleared INTEGER NOT NULL DEFAULT 0");
     const requestCols = new Set((this.db.prepare("PRAGMA table_info(requests)").all() as Array<{ name: string }>).map((c) => c.name));
     if (!requestCols.has("via")) this.db.exec("ALTER TABLE requests ADD COLUMN via TEXT");
     this.db.exec("CREATE INDEX IF NOT EXISTS requests_via ON requests (via, decided_at)");
@@ -825,11 +834,20 @@ export class Store {
   addHold(e: Episode): HoldRow {
     const r = this.db
       .prepare(
-        `INSERT INTO usage_holds (kind, limit_type, resets_at, wake_at, attempt, state, hit_at, closed_at, first_resets_at, waits_why)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO usage_holds (kind, limit_type, resets_at, wake_at, attempt, state, hit_at, closed_at, first_resets_at, waits_why, threshold, pct)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(e.kind, e.limit_type, e.resets_at, e.wake_at, e.attempt, e.state, e.hit_at, e.closed_at, e.first_resets_at, e.waits_why);
+      .run(e.kind, e.limit_type, e.resets_at, e.wake_at, e.attempt, e.state, e.hit_at, e.closed_at, e.first_resets_at, e.waits_why, e.threshold ?? null, e.pct ?? null);
     return this.hold(Number(r.lastInsertRowid))!;
+  }
+
+  /** Each window's latest reset a cleared threshold hold (BOB-321 §2) suppresses it until, if still to come. */
+  suppressed(now: string): Map<string, string> {
+    const rows = this.all<{ kind: string; until: string }>(
+      "SELECT kind, MAX(resets_at) AS until FROM usage_holds WHERE threshold IS NOT NULL AND cleared = 1 AND resets_at > ? GROUP BY kind",
+      now,
+    );
+    return new Map(rows.map((r) => [r.kind, r.until]));
   }
 
   updateHold(id: number, patch: Partial<Omit<HoldRow, "id">>): void {

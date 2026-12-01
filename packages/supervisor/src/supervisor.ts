@@ -66,7 +66,7 @@ import { git, LAND_OUTPUT_MAX, parseExports, runCommand } from "./proc.ts";
 import { LandHost, LandRefused, type Machine, ownMachine } from "./land-host.ts";
 import { LandPlacer, type Placed } from "./land-placer.ts";
 export { parseExports } from "./proc.ts";
-import { type Episode, holds, KIND_NAME, type LimitHit, limitKey, MAX_ATTEMPTS, onHit, onOk, onTick } from "./limits.ts";
+import { type Episode, holds, KIND_NAME, type LimitHit, limitKey, MAX_ATTEMPTS, onCrossing, onHit, onOk, onReading, onTick, percentOf, type Readings, type UsageReading, type UsageWindow } from "./limits.ts";
 import { ACTIVE_STATES, type HoldRow, newWorkerId, type ParkedRow, type RemoteAskRow, type RemoteSentRow, type RemoteWorkerRow, type RequestRow, type Store, type WorkerRow, type WorkerState } from "./store.ts";
 import { type Outcome, type QueryFn, sumTokens, type Usage, WorkerRun, type WorkerRunOptions, workerEnv, ZERO_USAGE } from "./worker.ts";
 import { WORKER_SERVER, workerTools } from "./worker-tools.ts";
@@ -576,6 +576,10 @@ export class Supervisor {
   private holdCleared: number | null = null;
   /** Worker runs a limit has hit and that haven't exited: poe's lines wait for them to park (§7). */
   private readonly limitHitRuns = new Set<string>();
+  /** The latest utilisation read per window (BOB-321 §2): held in memory, read afresh from the next event. */
+  private usage: Readings = {};
+  /** Worker runs a threshold hold stopped (BOB-321 §2): parked at their exit, as a limit-ended run is. */
+  private readonly holdStops = new Set<string>();
   /** The usage limits' clock (§11); tests give their own. */
   private readonly now: () => number;
 
@@ -959,7 +963,7 @@ export class Supervisor {
    */
   private refuseWhileHeld(what: string, after = ""): void {
     const h = this.limitHold;
-    if (h && holds(h)) throw new SupervisorError(`${what}: usage limit (${KIND_NAME[h.kind]}) on ${this.laptopLabel()} ${this.holdEnd(h)}${after}`);
+    if (h && holds(h)) throw new SupervisorError(`${what}: ${holdName(h)} on ${this.laptopLabel()} ${this.holdEnd(h)}${after}`);
   }
 
   /** When a hold ends, as a refusal or a queue note says it. */
@@ -1058,7 +1062,7 @@ export class Supervisor {
   private queuedBecause(w: WorkerRow): string {
     if (this.restartingInto) return `queued: this supervisor is restarting into ${this.restartingInto}; the new process starts it`;
     const h = this.limitHold;
-    if (h?.state === "holding") return `queued: usage limit (${KIND_NAME[h.kind]}) until ${whenOf(h.wake_at)}; it starts after the reset`;
+    if (h?.state === "holding") return `queued: ${holdName(h)} until ${whenOf(h.wake_at)}; it starts after the reset`;
     if (this.waking && w.limit_root === null) return "queued: the usage limit's wake is resuming what it stopped; it starts after that";
     const active = this.activeRun(w.project, w.role);
     if (active && isLead(this.store.worker(active))) return `queued: ${this.roleOf(w).name} is running as a lead (${active}), which lives until stopped; it starts after that lead is stopped, or message ${this.roleOf(w).name} instead`;
@@ -2780,6 +2784,7 @@ export class Supervisor {
       onToolResult: (toolUseId) => this.releaseCall(toolUseId),
       onInterrupted: () => this.releaseCalls(w.id),
       onLimit: (hit) => this.onLimitHit(w.id, hit),
+      onUsage: (readings) => this.onUsage(readings),
       onModelOk: () => this.onModelOk(),
       onExit: (outcome) => this.onExit(w.id, outcome),
     });
@@ -3315,12 +3320,93 @@ export class Supervisor {
     this.writeStatus();
   }
 
-  /** A worker a usage limit ended (§4): parked in the open episode; its exit notice says what follows. */
+  /**
+   * A rate_limit_event's readings (BOB-321 §2): the latest per window, and against its threshold. A
+   * crossing opens a threshold hold, or makes it last to the later reset, and stops what runs.
+   */
+  private onUsage(readings: UsageReading[]): void {
+    const now = this.iso();
+    const suppressed = this.store.suppressed(now);
+    for (const r of readings) {
+      const taken = onReading(this.usage, r, now);
+      this.usage = taken.readings;
+      const at = this.config.usageHoldAt[r.window];
+      if (!taken.fresh || at === undefined) continue;
+      // A cleared hold keeps its window suppressed: another crossing is a new episode, not that one again.
+      const open = this.limitHold?.cleared ? null : this.limitHold;
+      const { episode, change } = onCrossing(open, r, at, now, suppressed.get(r.window) ?? null);
+      if (change === "none") continue;
+      if (this.limitHold && !open) this.saveHold({ ...this.limitHold, state: "closed", closed_at: now });
+      const h = this.saveHold(episode!);
+      this.store.audit("supervisor", "limit:threshold", null, { window: r.window, pct: percentOf(r.utilization), threshold: at, resets_at: r.resets_at, change, hold: h.id });
+      this.holdRunning(h);
+      if (change !== "joined") void this.tellPaused(h.id);
+    }
+    this.writeStatus();
+  }
+
+  /**
+   * What runs when a threshold hold opens (§2): a lead mid-turn is interrupted and parked, alive; a
+   * worker is stopped, and parked at its exit; one whose land has its run slot finishes it first.
+   */
+  private holdRunning(h: HoldRow): void {
+    for (const [id, run] of this.runs) {
+      const w = this.store.worker(id);
+      if (!w || this.holdStops.has(id)) continue;
+      if (isLead(w)) {
+        if (run.idle) continue;
+        this.store.park(h.id, leadUnit(w.project, w.role), id);
+        this.store.audit("supervisor", "limit:pause", id, { hold: h.id });
+        void run.pause();
+        continue;
+      }
+      const landing = this.landing.get(id);
+      this.holdStops.add(id);
+      this.limitHitRuns.add(id);
+      if (landing && !this.landWaits.has(id)) {
+        this.store.audit("supervisor", "limit:after-land", id, { hold: h.id });
+        void landing.catch(() => {}).then(() => this.stopForHold(id));
+      } else {
+        this.stopForHold(id);
+      }
+    }
+  }
+
+  /** A worker a threshold hold stops, unless the hold is over by then (a land finished after a clear). */
+  private stopForHold(id: string): void {
+    const h = this.limitHold;
+    const run = this.runs.get(id);
+    if (!run || !h || !holds(h)) {
+      this.holdStops.delete(id);
+      this.limitHitRuns.delete(id);
+      return;
+    }
+    this.store.audit("supervisor", "limit:park", id, { hold: h.id });
+    void run.stop(`${holdName(h)} until ${whenOf(h.wake_at)}`);
+  }
+
+  /** The usage readings and thresholds as poe and status.json see them (BOB-321 §2). */
+  private usageView(): Record<string, unknown> {
+    const suppressed = this.store.suppressed(this.iso());
+    const windows = (["weekly", "five_hour"] as UsageWindow[]).map((w) => {
+      const r = this.usage[w];
+      return [w, {
+        hold_at: this.config.usageHoldAt[w] ?? null,
+        pct: r ? percentOf(r.utilization) : null,
+        resets_at: r?.resets_at ?? null,
+        read_at: r?.at ?? null,
+        suppressed_until: suppressed.get(w) ?? null,
+      }];
+    });
+    return Object.fromEntries(windows);
+  }
+
+  /** A worker a usage limit ended (§4), or a threshold hold stopped: parked in the open episode; its exit notice says what follows. */
   private parkOnExit(w: WorkerRow): string | null {
     const h = this.limitHold;
     if (!h || isLead(w) || (h.state !== "holding" && h.state !== "waits")) return null;
     this.store.park(h.id, `worker:${w.limit_root ?? w.id}`, w.id);
-    const what = `failed: usage limit (${KIND_NAME[h.kind]}), resets ${h.resets_at ? whenOf(h.resets_at) : "at an unknown time"}`;
+    const what = `${h.threshold !== null ? "stopped" : "failed"}: ${holdName(h)}, resets ${h.resets_at ? whenOf(h.resets_at) : "at an unknown time"}`;
     return h.state === "holding" ? `${what}; resumed then (attempt ${h.attempt + 1} of ${MAX_ATTEMPTS})` : `${what}; not resumed: it goes to Casper's Waits`;
   }
 
@@ -3330,7 +3416,7 @@ export class Supervisor {
 
   /** Writes an episode's change through (§2) and re-arms its timer; a closed one leaves no hold. */
   private saveHold(e: Episode): HoldRow {
-    const fields: Episode = { kind: e.kind, limit_type: e.limit_type, resets_at: e.resets_at, wake_at: e.wake_at, attempt: e.attempt, state: e.state, hit_at: e.hit_at, closed_at: e.closed_at, first_resets_at: e.first_resets_at, waits_why: e.waits_why };
+    const fields: Episode = { kind: e.kind, limit_type: e.limit_type, resets_at: e.resets_at, wake_at: e.wake_at, attempt: e.attempt, state: e.state, hit_at: e.hit_at, closed_at: e.closed_at, first_resets_at: e.first_resets_at, waits_why: e.waits_why, threshold: e.threshold ?? null, pct: e.pct ?? null };
     const open = this.limitHold;
     let row: HoldRow;
     if (open) {
@@ -3396,6 +3482,10 @@ export class Supervisor {
     this.store.updateHold(holdId, { told_paused: h.attempt + 1 });
     if (this.limitHold?.id === holdId) this.limitHold = this.store.hold(holdId);
     const parked = this.unitNames(this.store.parked(holdId).filter((u) => u.state === "parked"));
+    if (h.threshold !== null) {
+      this.notifyTo(this.config.orchestrator, `Usage at ${h.pct}% of ${KIND_NAME[h.kind]} on ${this.laptopLabel()} (hold at ${h.threshold}); paused until ${whenOf(h.wake_at)}. Parked: ${parked || "nothing"}. New spawns queue until then; usage_hold clear resumes now.`);
+      return;
+    }
     const hit = h.attempt === 0 ? `hit on ${this.laptopLabel()} at ${whenOf(h.hit_at)}` : `hit again on ${this.laptopLabel()} after resume ${h.attempt} of ${MAX_ATTEMPTS}`;
     this.notifyTo(this.config.orchestrator, `Usage limit (${KIND_NAME[h.kind]}) ${hit}; paused until ${whenOf(h.wake_at)}. Parked: ${parked || "nothing yet"}. New spawns queue until then.`);
   }
@@ -3502,6 +3592,10 @@ export class Supervisor {
       return;
     }
     this.store.audit("supervisor", "limit:wake", null, { hold: h.id, attempt: h.attempt });
+    await this.runWake(h);
+  }
+
+  private async runWake(h: HoldRow): Promise<void> {
     this.waking = true;
     try {
       await this.wake(h);
@@ -3555,7 +3649,9 @@ export class Supervisor {
       ...(respawned.length ? [`respawned ${respawned.join(", ")}`] : []),
       ...(skipped.length ? [`not resumed: ${skipped.join(", ")}`] : []),
     ];
-    this.notifyTo(this.config.orchestrator, `Usage limit reset on ${this.laptopLabel()} (attempt ${h.attempt} of ${MAX_ATTEMPTS}): ${parts.join("; ") || "nothing was parked"}.`);
+    const done = parts.join("; ") || "nothing was parked";
+    if (h.threshold !== null) this.notifyTo(this.config.orchestrator, `Usage hold at ${h.threshold}% of ${KIND_NAME[h.kind]} on ${this.laptopLabel()} ${h.cleared ? "cleared" : "over, the window reset"}: ${done}.`);
+    else this.notifyTo(this.config.orchestrator, `Usage limit reset on ${this.laptopLabel()} (attempt ${h.attempt} of ${MAX_ATTEMPTS}): ${done}.`);
   }
 
   /** Why a parked unit isn't resumed (§5), or null. */
@@ -3570,7 +3666,9 @@ export class Supervisor {
 
   /** A lead (§5): one turn if its run is alive, carrying the messages that waited; else respawned on its session. The id it goes on as. */
   private wakeLead(h: HoldRow, old: WorkerRow): string {
-    const line = `[BobNet] The ${KIND_NAME[h.kind]} usage limit reset at ${whenOf(h.resets_at)}. Continue from where you stopped.`;
+    const line = h.threshold !== null
+      ? `[BobNet] The usage hold at ${h.threshold}% of the ${KIND_NAME[h.kind]} window is over. Continue from where you stopped.`
+      : `[BobNet] The ${KIND_NAME[h.kind]} usage limit reset at ${whenOf(h.resets_at)}. Continue from where you stopped.`;
     const run = this.runs.get(old.id);
     if (run) {
       const waiting = this.store.waiting(old.project, old.role);
@@ -3601,7 +3699,10 @@ export class Supervisor {
   private respawnWorker(h: HoldRow, old: WorkerRow): WorkerRow {
     const root = (old.limit_root ? this.store.worker(old.limit_root) : undefined) ?? old;
     const handoff = this.handoffOf(old);
-    const line = `The ${KIND_NAME[h.kind]} usage limit stopped you at ${whenOf(old.ended_at)}; it reset at ${whenOf(h.resets_at)}. Continue your task from where you stopped. Your handoff: ${handoff}.`;
+    const why = h.threshold !== null
+      ? `A usage hold at ${h.threshold}% of the ${KIND_NAME[h.kind]} window stopped you at ${whenOf(old.ended_at)}; it is over.`
+      : `The ${KIND_NAME[h.kind]} usage limit stopped you at ${whenOf(old.ended_at)}; it reset at ${whenOf(h.resets_at)}.`;
+    const line = `${why} Continue your task from where you stopped. Your handoff: ${handoff}.`;
     const fresh = this.spawn({
       ...this.carried(old),
       handoff,
@@ -3648,11 +3749,19 @@ export class Supervisor {
   usageHold(clear = false): Record<string, unknown> {
     const h = this.limitHold;
     if (!clear) {
-      if (h) return this.holdView(h);
+      if (h) return { ...this.holdView(h), usage: this.usageView() };
       const last = this.store.lastHold();
-      return { hold: null, ...(last ? { last: this.holdView(last) } : {}) };
+      return { hold: null, ...(last ? { last: this.holdView(last) } : {}), usage: this.usageView() };
     }
     if (!h) throw new SupervisorError("No usage hold is open on this laptop");
+    // A threshold hold (BOB-321 §2) resumes now, and its window doesn't hold again before it resets.
+    if (h.threshold !== null && h.state === "holding") {
+      this.store.updateHold(h.id, { cleared: 1 });
+      const woken = this.saveHold({ ...h, state: "woken", attempt: h.attempt + 1 });
+      this.store.audit("orchestrator", "limit:cleared", null, { hold: h.id, state: h.state, threshold: h.threshold, until: h.resets_at });
+      void this.runWake(woken);
+      return { cleared: true, resumed: true, ...this.holdView(woken), usage: this.usageView() };
+    }
     this.holdCleared = h.id;
     this.saveHold({ ...h, state: "closed", closed_at: this.iso() });
     this.store.audit("orchestrator", "limit:cleared", null, { hold: h.id, state: h.state });
@@ -3674,6 +3783,9 @@ export class Supervisor {
       closed_at: h.closed_at,
       waits_key: h.waits_key,
       waits_ref: h.waits_ref,
+      threshold: h.threshold,
+      pct: h.pct,
+      threshold_cleared: h.cleared === 1,
       parked: this.store.parked(h.id).map((u) => {
         const w = this.store.worker(u.worker_id);
         return { unit: u.unit, name: w ? this.nameOf(w) : null, worker_id: u.worker_id, state: u.state, resumed_as: u.resumed_as, note: u.note };
@@ -3830,7 +3942,8 @@ export class Supervisor {
 
     const role = this.roleOf(w);
     // A worker a usage limit ended is parked, to be resumed at the wake (BOB-188 §4); a consult never is.
-    const limited = outcome.state === "failed" && outcome.limit && !consultWorker ? this.parkOnExit(w) : null;
+    const heldStop = this.holdStops.delete(id) && outcome.state === "stopped";
+    const limited = ((outcome.state === "failed" && outcome.limit) || heldStop) && !consultWorker ? this.parkOnExit(w) : null;
     const what =
       outcome.state === "done"
         ? `done${checkpoint ? `: ${checkpoint}` : ""}`
@@ -4488,6 +4601,7 @@ export class Supervisor {
       pending_requests: this.store.requests(["open", "orphaned"]).map((r) => ({ id: r.id, worker_id: r.worker_id, kind: r.kind, tool: r.tool, tier: r.tier })),
       run_slots: this.slots.status(),
       usage_hold: this.limitHold ? this.holdView(this.limitHold) : null,
+      usage: this.usageView(),
     };
     try {
       mkdirSync(this.config.stateDir, { recursive: true });
@@ -4725,6 +4839,9 @@ const isLead = (w: WorkerRow | undefined): boolean => w?.run_as === "lead";
 /** A lead's parked unit (BOB-188 §2): by its role, so the wake finds it whatever run it is on. */
 const leadUnit = (project: string, role: string) => `lead:${project}/${role}`;
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** What holds the laptop, as a line names it: a limit hit, or a threshold (BOB-321). */
+const holdName = (h: Pick<HoldRow, "kind" | "threshold">) => (h.threshold !== null ? `usage hold at ${h.threshold}% of ${KIND_NAME[h.kind]}` : `usage limit (${KIND_NAME[h.kind]})`);
 
 /** ADR 0019's ask as the board outbox keeps it (BOB-188 §7), with the hold it is for. */
 type WaitsAsk = Extract<BoardOpInput, { op: "supervisor_ask" }> & { kind: "action"; context: string; hold: number | null };

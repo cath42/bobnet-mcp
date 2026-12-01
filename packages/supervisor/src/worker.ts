@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 import type { CanUseTool, HookCallback, McpServerConfig, Options, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { TokenCounts } from "@bobnet/protocol";
 import { BILLING_ENV, configDir, type RoleConfig } from "./config.ts";
-import { isModelOk, type LimitHit, limitHit } from "./limits.ts";
+import { isModelOk, type LimitHit, limitHit, type UsageReading, usageReadings } from "./limits.ts";
 
 // One headless Claude Code session per worker, on the Agent SDK. Input is a
 // stream, so the supervisor can hand a running worker a message mid-task; the
@@ -142,6 +142,8 @@ export interface WorkerRunOptions {
   onLimit?: (hit: LimitHit) => void;
   /** A real model answer on the main thread, once per answer: the account answers. */
   onModelOk?: () => void;
+  /** The windows' utilisation a rate_limit_event of any status read (BOB-321 §1). */
+  onUsage?: (readings: UsageReading[]) => void;
   onExit: (outcome: Outcome) => void;
 }
 
@@ -183,6 +185,8 @@ export class WorkerRun {
   private runtimeTimer: NodeJS.Timeout | null = null;
   /** The message an interrupted turn hands over: the next turn, not the end. */
   private nextTurn: string | null = null;
+  /** A lead's turn interrupted by pause(): its result leaves it idle, its tool calls over. */
+  private pausing = false;
   private ending = false;
   /** Whether the model has answered in this run: a turn before that is the last run's leftovers, not the brief's. */
   private modelTurn = false;
@@ -336,6 +340,20 @@ export class WorkerRun {
     return this.interruptWith(lastTurn);
   }
 
+  /**
+   * Interrupts a lead's turn in progress and hands it nothing: it waits, alive and idle, for its next
+   * message (a usage hold, BOB-321 §2). Between turns, or for a run that isn't long-lived, nothing.
+   */
+  async pause(): Promise<void> {
+    if (this.idle || !this.opts.longLived || this.stopReason || this.result) return;
+    this.pausing = true;
+    try {
+      await this.query?.interrupt();
+    } catch {
+      // Already finished; its result leaves it idle.
+    }
+  }
+
   private async interruptWith(text: string): Promise<void> {
     // Between turns there is nothing to interrupt: the message is simply the next turn.
     if (this.idle) {
@@ -413,6 +431,8 @@ export class WorkerRun {
           // A lead's turn is over, not its work: it waits for its next message.
           this.idle = true;
           this.toolsInFlight = 0;
+          if (this.pausing) this.opts.onInterrupted?.();
+          this.pausing = false;
         } else if (msg.type === "result" && this.nextTurn !== null) {
           // The interrupted turn's end: its tool calls are over, and the worker gets the message.
           this.input.push(this.nextTurn);
@@ -490,6 +510,9 @@ export class WorkerRun {
         this.opts.onModelOk?.();
       }
     }
+    // After the hit: a limit read from the same event wins over a threshold it crosses (BOB-321 §2).
+    const readings = usageReadings(msg);
+    if (readings.length) this.opts.onUsage?.(readings);
   }
 
   /**

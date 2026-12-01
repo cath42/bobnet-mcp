@@ -190,6 +190,9 @@ const Project = z.object({
   roles: z.record(z.string(), Role),
 }).refine((p) => !(p.board && p.backlog), { message: "a project's board is the service or a backlog, not both", path: ["board"] });
 
+/** A usage percentage to hold at (BOB-321): a whole number, 1..100. */
+const UsagePercent = z.number().int().min(1).max(100);
+
 const SupervisorFile = z.object({
   /** BobNet name of the orchestrator session on this laptop. */
   orchestrator: z.string().refine(isValidSegment, "must be a valid BobNet name"),
@@ -214,6 +217,12 @@ const SupervisorFile = z.object({
   land_hosts: z.array(z.string().refine(isValidSegment, "must be a laptop name")).default([]),
   /** As a land host: it has room while its 1-minute load per core is under this and a run slot is free (§1). */
   land_room_load: z.number().positive().default(0.7),
+  /**
+   * Hold this laptop at a percentage of a usage window (BOB-321), as at a usage limit: spawns queue,
+   * running work parks, and it resumes by itself after that window resets. Whole percent, 1..100, each
+   * window optional; absent, it holds only at a limit. Read from every rate_limit_event the workers see.
+   */
+  usage_hold_at: z.object({ weekly: UsagePercent.optional(), five_hour: UsagePercent.optional() }).strict().optional(),
   /** How long a consulted role has to answer. */
   consult_timeout_minutes: z.number().positive().default(10),
   /** What a consult runs on: a short advisory answer needs less than the role's own work. */
@@ -428,6 +437,8 @@ export interface SupervisorConfig {
   landHosts: string[];
   /** As a host, the load per core under which it has room (§1). */
   landRoomLoad: number;
+  /** The usage percentages this laptop holds at, by window (BOB-321); an absent window never holds early. */
+  usageHoldAt: { weekly?: number | undefined; five_hour?: number | undefined };
   /** When the cleanup runs by itself; undefined, only when asked. */
   cleanup: CleanupConfig | undefined;
   /** Where upgrades come from and go (§3); undefined without an `upgrade` section, and then none runs. */
@@ -632,6 +643,7 @@ export function parseSupervisorConfig(
     remoteLand,
     landHosts: file.land_hosts,
     landRoomLoad: file.land_room_load,
+    usageHoldAt: { ...file.usage_hold_at },
     cleanup: file.cleanup
       ? {
           schedule: file.cleanup.schedule,

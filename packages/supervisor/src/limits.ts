@@ -94,6 +94,13 @@ export interface Episode {
   first_resets_at: string | null;
   /** Why it went to Waits: the limit can't be resumed, or it was hit again after the last resume. */
   waits_why: "not_resumable" | "exhausted" | null;
+  /**
+   * A hold at a usage percentage (BOB-321): the percent it holds at, its window the kind; null (or
+   * absent) for a limit hit. A real limit's hit, other than one joining it, makes it a limit's episode.
+   */
+  threshold?: number | null;
+  /** The window's percent the crossing read. */
+  pct?: number | null;
 }
 
 export const MAX_ATTEMPTS = 2;
@@ -120,6 +127,8 @@ function opened(hit: Pick<LimitHit, "kind" | "limitType" | "resetsAt">, now: str
     closed_at: null,
     first_resets_at: hit.resetsAt,
     waits_why: resumable ? null : "not_resumable",
+    threshold: null,
+    pct: null,
   };
 }
 
@@ -145,10 +154,10 @@ export function onHit(e: (Episode & { waits_key?: string | null }) | null, hit: 
     // A limit is asked once (its key). One resetting before the hold already asked leaves it as it is:
     // the longer limit's row covers it, and kind and reset only ever move together.
     if (resets_at !== hit.resetsAt || limitKey(hit.kind, hit.resetsAt) === e.waits_key) return { episode: e, change: "none" };
-    return { episode: { ...e, kind: hit.kind, limit_type: hit.limitType, resets_at, waits_why: "not_resumable" }, change: "waits" };
+    return { episode: { ...e, kind: hit.kind, limit_type: hit.limitType, resets_at, waits_why: "not_resumable", threshold: null, pct: null }, change: "waits" };
   }
   if (!resumable) {
-    return { episode: { ...e, kind: hit.kind, limit_type: hit.limitType, resets_at: hit.resetsAt, wake_at: null, state: "waits", waits_why: "not_resumable" }, change: "waits" };
+    return { episode: { ...e, kind: hit.kind, limit_type: hit.limitType, resets_at: hit.resetsAt, wake_at: null, state: "waits", waits_why: "not_resumable", threshold: null, pct: null }, change: "waits" };
   }
   if (e.state === "holding") {
     const resets_at = later(e.resets_at, hit.resetsAt);
@@ -156,9 +165,9 @@ export function onHit(e: (Episode & { waits_key?: string | null }) | null, hit: 
   }
   // Woken: the resume was refused again.
   if (e.attempt >= MAX_ATTEMPTS) {
-    return { episode: { ...e, resets_at: later(e.resets_at, hit.resetsAt), wake_at: null, state: "waits", waits_why: "exhausted" }, change: "waits" };
+    return { episode: { ...e, resets_at: later(e.resets_at, hit.resetsAt), wake_at: null, state: "waits", waits_why: "exhausted", threshold: null, pct: null }, change: "waits" };
   }
-  return { episode: { ...e, resets_at: hit.resetsAt, wake_at: wakeOf(hit.resetsAt), state: "holding" }, change: "again" };
+  return { episode: { ...e, kind: hit.kind, limit_type: hit.limitType, resets_at: hit.resetsAt, wake_at: wakeOf(hit.resetsAt), state: "holding", threshold: null, pct: null }, change: "again" };
 }
 
 /**
@@ -185,3 +194,79 @@ export function onOk(e: Episode | null, now: string): { episode: Episode | null;
 
 /** Whether spawns wait (holding) or are refused (waits); woken and closed hold nothing. */
 export const holds = (e: Episode | null): boolean => isOpen(e) && (e.state === "holding" || e.state === "waits");
+
+// ---------- Holding at a usage percentage (BOB-321 design A) ----------
+
+/** The windows a hold can be set at, as supervisor.yaml names them; each is its LimitKind too. */
+export type UsageWindow = "five_hour" | "weekly";
+
+/** unifiedWindows' keys for them; any other key (a per-model window) is ignored. */
+const WINDOW_KEY: Record<string, UsageWindow> = { five_hour: "five_hour", seven_day: "weekly" };
+const LIMIT_TYPE: Record<UsageWindow, string> = { five_hour: "five_hour", weekly: "seven_day" };
+
+/** A window's utilisation as one rate_limit_event says it: the account's, not the session's. */
+export interface UsageReading {
+  window: UsageWindow;
+  /** 0..1, as sent (two decimals; just over 1 at a hit). */
+  utilization: number;
+  /** ISO, from the window's resetsAt (epoch seconds). */
+  resets_at: string;
+}
+
+/**
+ * Every window a rate_limit_event of any status reads (design §1): its unifiedWindows, each with a
+ * utilization and a resetsAt. Anything else, or a window missing either, reads nothing.
+ */
+export function usageReadings(msg: SDKMessage): UsageReading[] {
+  const m = msg as unknown as Record<string, unknown>;
+  if (m["type"] !== "rate_limit_event") return [];
+  const info = m["rate_limit_info"];
+  const windows = isRecord(info) ? info["unifiedWindows"] : undefined;
+  if (!isRecord(windows)) return [];
+  const out: UsageReading[] = [];
+  for (const [key, v] of Object.entries(windows)) {
+    const window = WINDOW_KEY[key];
+    if (!window || !isRecord(v)) continue;
+    const u = v["utilization"];
+    const r = v["resetsAt"];
+    if (typeof u !== "number" || !Number.isFinite(u) || typeof r !== "number" || !Number.isFinite(r)) continue;
+    const at = new Date(r * 1000);
+    if (Number.isNaN(at.getTime())) continue;
+    out.push({ window, utilization: u, resets_at: at.toISOString() });
+  }
+  return out;
+}
+
+/** Utilisation as a whole percent: 0.97 is 97, never 96.99…. */
+export const percentOf = (utilization: number): number => Math.round(utilization * 100);
+
+/** The laptop's latest reading per window, with when it was read. */
+export type Readings = Partial<Record<UsageWindow, UsageReading & { at: string }>>;
+
+/** A reading taken in (§2): the latest per window, unless its window has reset already (stale). */
+export function onReading(latest: Readings, r: UsageReading, now: string): { readings: Readings; fresh: boolean } {
+  if (r.resets_at <= now) return { readings: latest, fresh: false };
+  return { readings: { ...latest, [r.window]: { ...r, at: now } }, fresh: true };
+}
+
+/** What a crossing did to the episode. */
+export type CrossChange = "opened" | "joined" | "again" | "none";
+
+/**
+ * A reading against its window's threshold (§2). At or above it, with no hold, a holding episode of
+ * that window opens, resumable at its reset, weekly included. A hold already holding takes it only
+ * when it resets later (the hold then lasts to the later reset); a woken one holds again. A limit on
+ * Waits stays as it is: it wins. Below the threshold, or suppressed (cleared until `suppressedUntil`), nothing.
+ */
+export function onCrossing(e: Episode | null, r: UsageReading, threshold: number, now: string, suppressedUntil: string | null = null): { episode: Episode | null; change: CrossChange } {
+  const pct = percentOf(r.utilization);
+  if (pct < threshold || r.resets_at <= now || (suppressedUntil !== null && r.resets_at <= suppressedUntil)) return { episode: e, change: "none" };
+  const held = { kind: r.window, limit_type: LIMIT_TYPE[r.window], resets_at: r.resets_at, wake_at: wakeOf(r.resets_at), threshold, pct };
+  if (!isOpen(e)) {
+    return { episode: { ...held, attempt: 0, state: "holding", hit_at: now, closed_at: null, first_resets_at: r.resets_at, waits_why: null }, change: "opened" };
+  }
+  if (e.state === "waits") return { episode: e, change: "none" };
+  if (e.state === "woken") return { episode: { ...e, ...held, state: "holding" }, change: "again" };
+  if (e.resets_at !== null && r.resets_at <= e.resets_at) return { episode: e, change: "none" };
+  return { episode: { ...e, ...held }, change: "joined" };
+}

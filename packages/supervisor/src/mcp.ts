@@ -218,8 +218,8 @@ export const TOOLS = [
   {
     name: "usage_hold",
     description:
-      "This laptop's usage-limit hold (BOB-188): the open episode's kind (five_hour, weekly, spend, unknown), resets_at, wake_at, attempt of 2, state (holding: spawns queue until the wake, then what it stopped resumes; waits: on Casper's Waits, spawns refused until resets_at), what it parked and what became of each, and waits_ref. With clear: true (the laptop's orchestrator only), closes it and lifts the hold without resuming anything: Casper raised his limit early, or wants a weekly hold lifted.",
-    inputSchema: obj({ clear: { type: "boolean", description: "Close the episode and lift the hold; nothing parked is resumed." }, ...HERE }),
+      "This laptop's usage-limit hold (BOB-188): the open episode's kind (five_hour, weekly, spend, unknown), resets_at, wake_at, attempt of 2, state (holding: spawns queue until the wake, then what it stopped resumes; waits: on Casper's Waits, spawns refused until resets_at), what it parked and what became of each, and waits_ref. A hold at supervisor.yaml's usage_hold_at (BOB-321) has threshold and pct set; usage shows each window's latest reading, its hold_at and suppressed_until. With clear: true (the laptop's orchestrator only), closes it and lifts the hold without resuming anything: Casper raised his limit early, or wants a weekly hold lifted. A threshold hold cleared resumes what it parked now, and its window doesn't hold again before it resets.",
+    inputSchema: obj({ clear: { type: "boolean", description: "Close the episode and lift the hold; nothing parked is resumed (a threshold hold's is, now)." }, ...HERE }),
   },
   {
     name: "cleanup",
