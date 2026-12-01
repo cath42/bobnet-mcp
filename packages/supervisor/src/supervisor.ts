@@ -3335,7 +3335,11 @@ export class Supervisor {
       // A cleared hold keeps its window suppressed: another crossing is a new episode, not that one again.
       const open = this.limitHold?.cleared ? null : this.limitHold;
       const { episode, change } = onCrossing(open, r, at, now, suppressed.get(r.window) ?? null);
-      if (change === "none") continue;
+      if (change === "none") {
+        // A turn that started after the crossing (a task notice, a pushed nextTurn) is held by the next reading.
+        if (open?.state === "holding" && open.threshold !== null && percentOf(r.utilization) >= at) this.holdRunning(open);
+        continue;
+      }
       if (this.limitHold && !open) this.saveHold({ ...this.limitHold, state: "closed", closed_at: now });
       const h = this.saveHold(episode!);
       this.store.audit("supervisor", "limit:threshold", null, { window: r.window, pct: percentOf(r.utilization), threshold: at, resets_at: r.resets_at, change, hold: h.id });
@@ -3407,6 +3411,7 @@ export class Supervisor {
     if (!h || isLead(w) || (h.state !== "holding" && h.state !== "waits")) return null;
     this.store.park(h.id, `worker:${w.limit_root ?? w.id}`, w.id);
     const what = `${h.threshold !== null ? "stopped" : "failed"}: ${holdName(h)}, resets ${h.resets_at ? whenOf(h.resets_at) : "at an unknown time"}`;
+    if (h.state === "holding" && h.threshold !== null) return `${what}; resumed then`;
     return h.state === "holding" ? `${what}; resumed then (attempt ${h.attempt + 1} of ${MAX_ATTEMPTS})` : `${what}; not resumed: it goes to Casper's Waits`;
   }
 

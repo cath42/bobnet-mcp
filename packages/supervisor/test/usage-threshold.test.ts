@@ -233,6 +233,22 @@ describe("a crossing holds the laptop (BOB-324)", () => {
     expect(s.sessions).toHaveLength(2);
   });
 
+  it("holds a lead's turn that started after the crossing at the next reading over the threshold", async () => {
+    const s = await setup();
+    const { lead, session: leadSession } = await leadBusy(s);
+    const luigi = await startWorker(s);
+    const runs = (s.sup as unknown as { runs: Map<string, { idle: boolean }> }).runs;
+    runs.get(lead.id)!.idle = true;
+    play(luigi.session, [reading(3)]);
+    await until(() => s.sup.status(luigi.w.id).state === "stopped");
+    expect(leadSession.interrupted).toBeFalsy();
+    // A turn started without inject: the lead is busy again under the hold.
+    runs.get(lead.id)!.idle = false;
+    play(leadSession, [reading(3)]);
+    await until(() => leadSession.interrupted === true);
+    expect(s.view().parked!.map((u) => [u.unit, u.state])).toContainEqual(["lead:bobnet/mario", "parked"]);
+  });
+
   it("lets a worker's land in the slot finish, then parks it", async () => {
     const s = await setup();
     const luigi = await startWorker(s);
