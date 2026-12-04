@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { CONFIG_FILE_MAX, type ConfigRestart, type ConfigRuling, type ConfigStep } from "@bobnet/protocol";
+import { CONFIG_FILE_MAX, type ConfigRestart, type ConfigRuling, type ConfigStep, findSecret } from "@bobnet/protocol";
 import { type Document, isMap, isScalar, isSeq, parseDocument, type YAMLMap } from "yaml";
 import type { z } from "zod";
 import { preflightConfigs } from "./check.ts";
@@ -62,6 +62,8 @@ export const KEY_CLASS: Readonly<Record<string, KeyClass>> = {
   "projects.*.orchestrator": "casper",
   "projects.*.env": "casper",
   "projects.*.runs": "casper",
+  // Narrowed to poe, a value at a time, by envClass (ADR 0021, amendment BOB-336); the table alone says casper.
+  "projects.*.runs.*.env": "casper",
   "projects.*.land.command": "casper",
   "projects.*.land.env_command": "casper",
   "projects.*.land.requires_env": "casper",
@@ -193,25 +195,95 @@ export function changedPaths(a: unknown, b: unknown, at: Key[] = []): Key[][] {
   return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
 }
 
-/** What a change touches, by class: each changed path as dotted text; `unknown` the keys no schema has. */
+// ---------- An env value without a secret is poe's (ADR 0021, amendment BOB-336) ----------
+
+/** The leaves classify narrows: an env value, judged by envClass. Nothing else narrows. */
+export const ENV_PATHS: readonly string[] = ["projects.*.env.*", "projects.*.roles.*.env.*", "projects.*.runs.*.env.*"];
+/** The env maps themselves: one added or removed empty is poe's. */
+const ENV_MAPS = new Set(ENV_PATHS.map((p) => p.slice(0, -2)));
+
+/**
+ * A part of an env name that makes it Casper's, in any case, anywhere in it: a substring, so KEYBOARD is
+ * his too (over-matching costs one question, under-matching a credential). Adding one is anyone's; removing one is Casper's.
+ */
+export const SECRET_NAME_PARTS = ["KEY", "TOKEN", "SECRET", "PASS", "PWD", "CRED", "AUTH", "PRIVATE", "COOKIE", "SESSION", "DSN", "CERT", "SALT", "SIGN", "BEARER", "JWT"] as const;
+const ENV_VALUE_MAX = 256;
+const USERINFO = /:\/\/[^/\s@]*@/;
+const TOKEN_RUN = /[A-Za-z0-9+/=_-]{20,}/g;
+
+/** An env value's class, and for casper the first check that failed: it names the check, never the value. */
+export type EnvVerdict = { class: "poe" } | { class: "casper"; reason: string };
+
+const envText = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v) ?? "");
+
+/** One value's check (amendment §1): one line, at most 256 characters, no secret's shape, no URL userinfo, no token-like run. */
+function envValueReason(name: string, value: unknown): string | null {
+  const v = envText(value);
+  if (/[\r\n]/.test(v)) return "value:multiline";
+  if (v.length > ENV_VALUE_MAX) return "value:long";
+  const found = findSecret(v) ?? findSecret(`${name}=${v}`);
+  if (found) return `value:${found}`;
+  if (USERINFO.test(v)) return "value:userinfo";
+  for (const m of v.matchAll(TOKEN_RUN)) if (/[A-Za-z]/.test(m[0]) && /[0-9]/.test(m[0])) return "value:token-run";
+  return null;
+}
+
+/**
+ * An env key's class (amendment §1, §2), fail-closed: poe only when its name and every value given (the old,
+ * the new, or the one there is) pass; else casper, with the first reason that failed.
+ */
+export function envClass(name: string, ...values: unknown[]): EnvVerdict {
+  const upper = name.toUpperCase();
+  const part = SECRET_NAME_PARTS.find((p) => upper.includes(p));
+  if (part) return { class: "casper", reason: `name:${part}` };
+  for (const v of values) {
+    const reason = envValueReason(name, v);
+    if (reason) return { class: "casper", reason };
+  }
+  return { class: "poe" };
+}
+
+/** A changed env key as the audit records it (amendment §5): never its value. */
+export interface EnvEntry {
+  path: string;
+  class: "poe" | "casper";
+  reason?: string;
+}
+
+/** What a change touches, by class: each changed path as dotted text; `unknown` the keys no schema has; `env` each changed env key. */
 export interface Classified {
   class: KeyClass;
   keys: Record<KeyClass, string[]>;
   unknown: string[];
+  env: EnvEntry[];
 }
 
-/** The class of each changed path, and the highest (poe when only comments changed). */
-export function classify(paths: Key[][]): Classified {
+const valueAt = (file: unknown, path: Key[]): unknown => path.reduce<unknown>((v, k) => (isObject(v) ? v[k as string] : undefined), file);
+const emptyOrAbsent = (v: unknown) => v === undefined || (isObject(v) && Object.keys(v).length === 0);
+
+/**
+ * The class of each path changed between two parsed files (before zod's defaults), and the highest (poe
+ * when only comments changed). A leaf at an ENV_PATHS path is narrowed to envClass of its name and the
+ * values on either side; an env map added or removed empty is poe; everything else is the table's.
+ */
+export function classify(a: unknown, b: unknown): Classified {
   const keys: Record<KeyClass, string[]> = { poe: [], casper: [], hand: [] };
   const unknown: string[] = [];
-  for (const p of paths) {
+  const env: EnvEntry[] = [];
+  for (const p of changedPaths(a, b)) {
     const text = p.join(".");
     const s = schemaPath(p);
-    const c = s === null ? null : keyClass(s);
+    let c = s === null ? null : keyClass(s);
+    if (s !== null && ENV_PATHS.includes(s)) {
+      const values = [valueAt(a, p), valueAt(b, p)].filter((v) => v !== undefined);
+      const v = envClass(String(p.at(-1)), ...values);
+      env.push({ path: text, ...v });
+      c = v.class;
+    } else if (s !== null && ENV_MAPS.has(s) && emptyOrAbsent(valueAt(a, p)) && emptyOrAbsent(valueAt(b, p))) c = "poe";
     if (c === null) unknown.push(text);
     else keys[c].push(text);
   }
-  return { class: highest(KEY_CLASSES.filter((c) => keys[c].length > 0)) ?? "poe", keys, unknown };
+  return { class: highest(KEY_CLASSES.filter((c) => keys[c].length > 0)) ?? "poe", keys, unknown, env };
 }
 
 // ---------- Credentials stay home (design-A §2.3) ----------
@@ -236,11 +308,20 @@ function envMaps(doc: Document): Array<{ path: Key[]; map: YAMLMap }> {
   return out;
 }
 
-/** The text with every env value replaced by REDACTED; comments and order as they were. */
+/**
+ * The text with every env value envClass makes Casper's replaced by REDACTED, and a poe one shown as it is
+ * (amendment §4): poe sees what he may change, and nothing he may not. Comments and order as they were.
+ */
 export function redact(text: string): string {
   const doc = parseDocument(text);
   if (doc.errors.length) return `# ${REDACTED}: the file doesn't parse as YAML, so none of it is shown\n`;
-  for (const { map } of envMaps(doc)) for (const pair of map.items) pair.value = doc.createNode(REDACTED);
+  for (const { map } of envMaps(doc)) {
+    for (const pair of map.items) {
+      const key = isScalar(pair.key) ? pair.key.value : pair.key;
+      const plain = isScalar(pair.value) && (typeof key === "string" || typeof key === "number") && envClass(String(key), pair.value.value).class === "poe";
+      if (!plain) pair.value = doc.createNode(REDACTED);
+    }
+  }
   return doc.toString();
 }
 
@@ -427,6 +508,8 @@ export interface CheckedChange {
   backup: string;
   class: KeyClass;
   keys: Record<KeyClass, string[]>;
+  /** Each changed env key, its class and casper's reason: no value (amendment §5). */
+  env: EnvEntry[];
   diff: string;
   restart: ConfigRestart;
 }
@@ -479,11 +562,14 @@ export function checkChange(dir: string, ask: ChangeAsk, opts: { now?: Date; env
     const paths = changedPaths(currentDoc.toJS(), parseDocument(next).toJS());
     // A whole file may change only comments; a patch that sets what is there already changes nothing.
     if (next === current || (ask.patch && paths.length === 0)) problems.push("it changes nothing");
-    classified = classify(paths);
-    const { keys, unknown } = classified;
+    classified = classify(currentDoc.toJS(), parseDocument(next).toJS());
+    const { keys, unknown, env } = classified;
     if (unknown.length) problems.push(`not a key of supervisor.yaml in this release: ${unknown.join(", ")}`);
     if (keys.hand.length) problems.push(`set by hand on the laptop, never by this op (ADR 0021 §4): ${keys.hand.join(", ")}`);
-    if (keys.casper.length && !ask.ruling) problems.push(`Casper's keys, refused without his ruling (ruling: { ref } or { words, where, when }): ${keys.casper.join(", ")}`);
+    // An env key names the check it failed, so poe knows what to ask Casper (amendment §5).
+    const why = new Map(env.flatMap((e) => (e.reason ? [[e.path, e.reason] as const] : [])));
+    const named = keys.casper.map((k) => (why.has(k) ? `${k} (${why.get(k)})` : k));
+    if (keys.casper.length && !ask.ruling) problems.push(`Casper's keys, refused without his ruling (ruling: { ref } or { words, where, when }): ${named.join(", ")}`);
     problems.push(...preflightConfigs(dir, next, opts.env, opts.ignores).map((p) => `the preflight: ${p}`));
   }
   if (problems.length || next === null || !classified) throw new ConfigRefused(problems);
@@ -494,6 +580,7 @@ export function checkChange(dir: string, ask: ChangeAsk, opts: { now?: Date; env
     backup: backupPath(dir, opts.now ?? new Date(), ask.req),
     class: classified.class,
     keys: classified.keys,
+    env: classified.env,
     diff: lineDiff(redact(current), redact(next)),
     restart: ask.restart ?? "when_idle",
   };

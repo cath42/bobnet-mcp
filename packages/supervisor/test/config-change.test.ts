@@ -12,6 +12,7 @@ import {
   checkChange,
   classify,
   DIFF_MAX,
+  envClass,
   KEY_CLASS,
   keyClass,
   lineDiff,
@@ -351,8 +352,13 @@ describe("A4 key classes (BOB-309)", () => {
   it("the highest class wins, compared on the parsed files before zod's defaults", () => {
     const paths = changedPaths({ concurrency: 2, remote: { "a@b": { spawn: { p: ["r"] } } } }, { concurrency: 3, remote: { "a@b": { spawn: { p: ["r"] }, config: true } }, mystery: 1 });
     expect(paths).toEqual([["concurrency"], ["remote", "a@b", "config"], ["mystery"]]);
-    expect(classify(paths)).toEqual({ class: "hand", keys: { poe: ["concurrency"], casper: [], hand: ["remote.a@b.config"] }, unknown: ["mystery"] });
-    expect(classify([]).class).toBe("poe");
+    expect(classify({ concurrency: 2, remote: { "a@b": { spawn: { p: ["r"] } } } }, { concurrency: 3, remote: { "a@b": { spawn: { p: ["r"] }, config: true } }, mystery: 1 })).toEqual({
+      class: "hand",
+      keys: { poe: ["concurrency"], casper: [], hand: ["remote.a@b.config"] },
+      unknown: ["mystery"],
+      env: [],
+    });
+    expect(classify({ a: 1 }, { a: 1 }).class).toBe("poe");
   });
 
   it("hand is refused, Casper's without a ruling is refused, each naming the keys; with his ruling it is staged and recorded", async () => {
@@ -528,3 +534,137 @@ describe("A7 the tools and the audit (BOB-312)", () => {
 });
 
 const cfgUnchanged = (now: string, was: string) => now === was;
+
+describe("BOB-336 an env value without a secret is poe's (ADR 0021, amendment BOB-336 §6)", () => {
+  const DB_URL = "postgres://helix:pw-of-db@db/helix";
+  /** ubu1's file with a run, and env values both plain and not: helix's run is the one poe tunes. */
+  function envFolder() {
+    const cfg = configFolder();
+    const text = cfg.text().replace(
+      `      HELIX_TOKEN: ${SECRET_1}\n`,
+      `      HELIX_TOKEN: ${SECRET_1}\n      LOG_LEVEL: debug # plain\n    runs:\n      web-browser-tests:\n        command: [/bin/echo]\n        description: the browser tests\n        env:\n          LAND_MODE: plain\n          DB_URL: ${DB_URL}\n`,
+    );
+    writeFileSync(join(cfg.dir, "supervisor.yaml"), text);
+    return cfg;
+  }
+  const RUN_ENV = ["projects", "helix", "runs", "web-browser-tests", "env"];
+  const ask = (cfg: { text: () => string }, patch: unknown[], ruling?: { ref: string }) => ({ req: "m_1", requester: SUP_MBP, base: sha256(cfg.text()), patch: patch as never, ...(ruling ? { ruling } : {}) });
+
+  it("LAND_SCREENSHOTS: container in a runs.*.env is poe's: staged with no ruling", () => {
+    const cfg = envFolder();
+    const c = checkChange(cfg.dir, ask(cfg, [{ path: [...RUN_ENV, "LAND_SCREENSHOTS"], set: "container" }]), { env: cfg.env });
+    expect(c.class).toBe("poe");
+    expect(c.keys.poe).toEqual(["projects.helix.runs.web-browser-tests.env.LAND_SCREENSHOTS"]);
+    expect(c.env).toEqual([{ path: "projects.helix.runs.web-browser-tests.env.LAND_SCREENSHOTS", class: "poe" }]);
+    expect(c.diff).toContain("LAND_SCREENSHOTS: container");
+    // So is a plain project env value, and an empty env added; the table alone still says casper.
+    expect(checkChange(cfg.dir, ask(cfg, [{ path: ["projects", "helix", "env", "LOG_LEVEL"], set: "info" }]), { env: cfg.env }).class).toBe("poe");
+    expect(classify({ projects: { h: { path: "/w" } } }, { projects: { h: { path: "/w", env: {} } } })).toMatchObject({ class: "poe", keys: { poe: ["projects.h.env"] }, env: [] });
+    expect(keyClass("projects.*.runs.*.env")).toBe("casper");
+  });
+
+  it("the name and the value checks: each failing one is casper's, with its reason and never the value", () => {
+    expect(envClass("LAND_SCREENSHOTS", "container")).toEqual({ class: "poe" });
+    expect(envClass("API_KEY", "x")).toEqual({ class: "casper", reason: "name:KEY" });
+    expect(envClass("keyboard_layout", "dk")).toEqual({ class: "casper", reason: "name:KEY" });
+    expect(envClass("GH", `ghp_${"a1B2".repeat(9)}`)).toEqual({ class: "casper", reason: "value:github_token" });
+    expect(envClass("DB_URL", DB_URL)).toEqual({ class: "casper", reason: "value:userinfo" });
+    expect(envClass("PROXY", "http://u:p@proxy:3128")).toEqual({ class: "casper", reason: "value:userinfo" });
+    expect(envClass("DIGEST", "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b")).toEqual({ class: "casper", reason: "value:token-run" });
+    expect(envClass("NOTE", "one\ntwo")).toEqual({ class: "casper", reason: "value:multiline" });
+    expect(envClass("NOTE", "x".repeat(257))).toEqual({ class: "casper", reason: "value:long" });
+    expect(envClass("NOTE", "x".repeat(256))).toEqual({ class: "poe" });
+    expect(envClass("PATH_EXTRA", "/usr/local/bin:/opt/homebrew/bin")).toEqual({ class: "poe" });
+    // Every value present: a plain new one doesn't clear an old secret.
+    expect(envClass("DB_URL", DB_URL, "plain")).toEqual({ class: "casper", reason: "value:userinfo" });
+  });
+
+  it("a plain name with a secret's value, a userinfo URL, a 40-hex value, two lines: casper's, refused naming each key's reason", () => {
+    const cfg = envFolder();
+    const at = (k: string) => [...RUN_ENV, k];
+    const err = (() => {
+      try {
+        checkChange(cfg.dir, ask(cfg, [
+          { path: at("GH"), set: `ghp_${"a1B2".repeat(9)}` },
+          { path: at("PROXY"), set: "http://u:p@proxy:3128" },
+          { path: at("DIGEST"), set: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b" },
+          { path: at("NOTE"), set: "one\ntwo" },
+        ]), { env: cfg.env });
+      } catch (e) {
+        return (e as Error).message;
+      }
+      return "";
+    })();
+    const p = "projects.helix.runs.web-browser-tests.env";
+    expect(err).toContain(`Casper's keys, refused without his ruling (ruling: { ref } or { words, where, when }): ${p}.GH (value:github_token), ${p}.PROXY (value:userinfo), ${p}.DIGEST (value:token-run), ${p}.NOTE (value:multiline)`);
+    expect(err).not.toContain("ghp_");
+    expect(err).not.toContain("u:p@");
+  });
+
+  it("removing a secret-named key, and a secret replaced by a plain value, are casper's", () => {
+    const cfg = envFolder();
+    const rm = checkChange(cfg.dir, ask(cfg, [{ path: ["projects", "helix", "env", "HELIX_TOKEN"], unset: true }], { ref: "Q-1" }), { env: cfg.env });
+    expect(rm.class).toBe("casper");
+    expect(rm.env).toEqual([{ path: "projects.helix.env.HELIX_TOKEN", class: "casper", reason: "name:TOKEN" }]);
+    const plain = checkChange(cfg.dir, ask(cfg, [{ path: [...RUN_ENV, "DB_URL"], set: "sqlite" }], { ref: "Q-1" }), { env: cfg.env });
+    expect(plain.env).toEqual([{ path: "projects.helix.runs.web-browser-tests.env.DB_URL", class: "casper", reason: "value:userinfo" }]);
+    expect(plain.class).toBe("casper");
+    expect(plain.diff).not.toContain("pw-of-db");
+    expect(plain.diff).toContain("+           DB_URL: sqlite");
+  });
+
+  it("one change with a plain and a secret env key is casper's; so is a run's command beside a plain env", () => {
+    const cfg = envFolder();
+    const mixed = checkChange(cfg.dir, ask(cfg, [{ path: [...RUN_ENV, "LAND_MODE"], set: "container" }, { path: [...RUN_ENV, "API_KEY"], set: "x" }], { ref: "Q-1" }), { env: cfg.env });
+    expect(mixed.class).toBe("casper");
+    expect(mixed.keys).toEqual({ poe: ["projects.helix.runs.web-browser-tests.env.LAND_MODE"], casper: ["projects.helix.runs.web-browser-tests.env.API_KEY"], hand: [] });
+    const cmd = checkChange(cfg.dir, ask(cfg, [{ path: [...RUN_ENV, "LAND_MODE"], set: "container" }, { path: ["projects", "helix", "runs", "web-browser-tests", "command"], set: ["/bin/cat"] }], { ref: "Q-1" }), { env: cfg.env });
+    expect(cmd.class).toBe("casper");
+    expect(cmd.keys.casper).toEqual(["projects.helix.runs.web-browser-tests.command"]);
+    expect(() => checkChange(cfg.dir, ask(cfg, [{ path: [...RUN_ENV, "LAND_MODE"], set: "container" }, { path: ["projects", "helix", "runs", "web-browser-tests", "command"], set: ["/bin/cat"] }]), { env: cfg.env })).toThrow(
+      "refused without his ruling (ruling: { ref } or { words, where, when }): projects.helix.runs.web-browser-tests.command",
+    );
+  });
+
+  it("config_show shows a plain value and redacts the other; a <redacted> and a plain value sent back as shown change nothing", () => {
+    const cfg = envFolder();
+    const shown = redact(cfg.text());
+    expect(shown).toContain("LOG_LEVEL: debug # plain");
+    expect(shown).toContain("LAND_MODE: plain");
+    expect(shown).toContain(`DB_URL: ${REDACTED}`);
+    expect(shown).toContain(`HELIX_TOKEN: ${REDACTED}`);
+    expect(shown).toContain(`HOMER_KEY: ${REDACTED}`);
+    for (const secret of [SECRET_1, SECRET_2, "pw-of-db"]) expect(shown).not.toContain(secret);
+    const c = checkChange(cfg.dir, { req: "m_1", requester: SUP_MBP, base: sha256(cfg.text()), file: shown.replace("concurrency: 2", "concurrency: 3") }, { env: cfg.env });
+    expect(c.keys).toEqual({ poe: ["concurrency"], casper: [], hand: [] });
+    expect(c.env).toEqual([]);
+    expect(c.text).toContain(`DB_URL: ${DB_URL}`);
+    expect(c.text).toContain("LAND_MODE: plain");
+    // Sent back whole as shown: no key changed, so no class beyond poe's and no env entry.
+    const same = checkChange(cfg.dir, { req: "m_2", requester: SUP_MBP, base: sha256(cfg.text()), file: shown }, { env: cfg.env });
+    expect(same).toMatchObject({ class: "poe", keys: { poe: [], casper: [], hand: [] }, env: [] });
+    expect(same.text).toContain(`HELIX_TOKEN: ${SECRET_1}`);
+    // And as a patch: the plain value set to what it is, and a <redacted> one kept, are no change.
+    expect(() => checkChange(cfg.dir, ask(cfg, [{ path: [...RUN_ENV, "LAND_MODE"], set: "plain" }, { path: [...RUN_ENV, "DB_URL"], set: REDACTED }]), { env: cfg.env })).toThrow("it changes nothing");
+  });
+
+  it("the audit row's env entries carry each changed key, its class and casper's reason, and no value", async () => {
+    const s = await setup();
+    const r = await s.change({ patch: [{ path: ["projects", "helix", "env", "LOG_LEVEL"], set: "debug-level" }] });
+    expect(r).toMatchObject({ class: "poe", env: [{ path: "projects.helix.env.LOG_LEVEL", class: "poe" }] });
+    expect(String(r["diff"])).toContain("LOG_LEVEL: debug-level");
+    const refused = await s.change({ patch: [{ path: ["projects", "helix", "env", "HELIX_TOKEN"], set: "hunter3-a-new-value" }] }).catch((e: Error) => e.message);
+    expect(refused).toContain("projects.helix.env.HELIX_TOKEN (name:TOKEN)");
+    await s.change({ patch: [{ path: ["projects", "helix", "env", "HELIX_TOKEN"], set: "hunter3-a-new-value" }, { path: ["projects", "helix", "env", "LOG_LEVEL"], set: "debug-level" }], ruling: { ref: "Q-9" } });
+    const rows = audits(s.ubu.store).filter((a) => a["ok"] === true);
+    expect(rows.map((a) => a["env"])).toEqual([
+      [{ path: "projects.helix.env.LOG_LEVEL", class: "poe" }],
+      [
+        { path: "projects.helix.env.HELIX_TOKEN", class: "casper", reason: "name:TOKEN" },
+        { path: "projects.helix.env.LOG_LEVEL", class: "poe" },
+      ],
+    ]);
+    for (const a of rows) for (const e of a["env"] as Record<string, unknown>[]) expect(Object.keys(e).sort()).toEqual(e["class"] === "casper" ? ["class", "path", "reason"] : ["class", "path"]);
+    expect(JSON.stringify(audits(s.ubu.store))).not.toContain("hunter");
+  });
+});

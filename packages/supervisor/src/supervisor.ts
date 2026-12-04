@@ -2653,7 +2653,7 @@ export class Supervisor {
 
   /**
    * A config change's audit rows (design-A §4), on this laptop: the request, accepted or refused, with
-   * the hashes, backup, class, ruling, restart and the redacted diff (or the error); once accepted, the
+   * the hashes, backup, class, ruling, restart, the changed env keys and the redacted diff (or the error); once accepted, the
    * `waiting` stage and the rest are the events' (configEmit). `ask` is null for a request that didn't parse.
    */
   private auditConfig(actor: string, req: string, ask: { ruling?: unknown; restart?: string | undefined } | null, out: Record<string, unknown>): void {
@@ -2663,7 +2663,9 @@ export class Supervisor {
       return;
     }
     const pick = { from: out["from"], to: out["to"], backup: out["backup"], class: out["class"], restart: out["restart"] };
-    this.store.audit(actor, "remote:config", null, { message: req, ok: true, ...pick, ...ruling, diff: out["diff"] });
+    // Each changed env key, its class and casper's reason, never its value (ADR 0021, amendment BOB-336 §5).
+    const env = Array.isArray(out["env"]) && out["env"].length ? { env: out["env"] } : {};
+    this.store.audit(actor, "remote:config", null, { message: req, ok: true, ...pick, ...ruling, ...env, diff: out["diff"] });
   }
 
   /**
