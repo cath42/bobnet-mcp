@@ -339,6 +339,8 @@ export interface WaitingOn {
   workers: number;
   runs: number;
   requests: number;
+  /** Lands another laptop placed here, queued for the slot or being checked (ADR 0020): a restart would end them lost. */
+  lands?: number;
   leads?: string[];
 }
 
@@ -351,6 +353,8 @@ export interface UpgradeHost {
   log: Logger;
   /** Null when idle for `restart`'s idea of it; else what it waits on. */
   waitingOn(restart: UpgradeRestart): WaitingOn | null;
+  /** The other restart under way, a supervisor.yaml change (ADR 0021 §5), in words; null for none. */
+  otherRestart?(): string | null;
   /** An event (§5) to whoever asked: another laptop's supervisor, or "orchestrator" for this laptop's own. */
   emit(requester: string, req: string, event: Record<string, unknown> & { stage: UpgradeStage }): void;
   /** From the switch to the exit: starts nothing new (no worker, no slot run), so the drain cuts nothing that began in it. */
@@ -400,6 +404,9 @@ export class Upgrades {
     if (missing) throw new UpgradeRefused(missing);
     if (!UPGRADE_TAG.test(tag)) throw new UpgradeRefused(`${tag} isn't a release tag (v<x.y.z> or v<x.y.z>-rc.<n>)`);
     if (!this.resumed) throw new UpgradeRefused("this supervisor is starting; ask again once it is ready");
+    // One restart at a time (ADR 0021 §5): a supervisor.yaml change staged or restarting refuses an upgrade.
+    const other = this.host.otherRestart?.();
+    if (other) throw new UpgradeRefused(`${other}; ask again once it has ended`);
     const c = this.current;
     if (this.verifying || (c && c.state !== "waiting")) throw new UpgradeRefused(`an upgrade${c ? ` to ${c.tag}` : ""} is under way (${this.verifying ? "checking a tag" : c!.state}); ask again once it has ended`);
     this.verifying = true;
@@ -421,6 +428,13 @@ export class Upgrades {
     // After the caller's reply is queued: the reply goes before any event (§2).
     setImmediate(() => void this.run(u));
     return { from: u.from, to };
+  }
+
+  /** The upgrade under way, in words (a config change is refused meanwhile, ADR 0021 §5); null for none. */
+  underWay(): string | null {
+    const c = this.current;
+    if (this.verifying) return "an upgrade is under way (checking a tag)";
+    return c ? `an upgrade to ${c.tag} is under way (${c.state})` : null;
   }
 
   /** A worker, a run or a request ended: an upgrade waiting for idle restarts if it now is. */
@@ -527,11 +541,12 @@ const STEPS: Record<string, string> = { wait: "the wait for idle", check: "the p
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** What it waits on, in words: "2 workers: Mario (lead), 1 run". */
-function waitingWords(w: WaitingOn): string {
+export function waitingWords(w: WaitingOn): string {
   const parts = [
     ...(w.workers ? [`${plural(w.workers, "worker")}${w.leads?.length ? `: ${w.leads.map((l) => `${l} (lead)`).join(", ")}` : ""}`] : []),
     ...(w.runs ? [plural(w.runs, "run")] : []),
     ...(w.requests ? [plural(w.requests, "remote request")] : []),
+    ...(w.lands ? [plural(w.lands, "queued land")] : []),
   ];
   return parts.join(", ");
 }

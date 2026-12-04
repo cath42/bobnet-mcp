@@ -10,7 +10,7 @@ import { SupervisorFile } from "./config.ts";
 // A change to this laptop's supervisor.yaml (ADR 0021; BOB-158 design-A §2-§5), up to its reply: the
 // patch or whole file applied to the current text, every check run on the result, and the new text
 // staged beside the file with a marker at `waiting`. Nothing here writes supervisor.yaml itself: the
-// switch, the restart, the trial start and the rollback are build B's. Everything lives in the config
+// switch, the restart, the trial start and the rollback are config-restart.ts's. Everything lives in the config
 // folder, which the builtin guard denies every worker (policy.ts, builtin:supervisor).
 
 /** Who may change a key (design-A §5), lowest first: the highest class among a change's keys wins. */
@@ -344,7 +344,7 @@ export function lineDiff(a: string, b: string, max = DIFF_MAX): string {
 export const CONFIG_FILE = "supervisor.yaml";
 /** The new text, waiting for the switch. */
 export const STAGED_FILE = "supervisor.yaml.staged";
-/** The change's marker: read at boot before the config is (build B), so in the config folder, not state_dir. */
+/** The change's marker: read at boot before the config is (config-restart.ts), so in the config folder, not state_dir. */
 export const MARKER_FILE = "supervisor.yaml.change.json";
 export const BACKUPS_DIR = "backups";
 /** The backups config_show lists, and the switch keeps. */
@@ -360,7 +360,8 @@ export interface ConfigMarker {
   restart: ConfigRestart;
   ruling?: ConfigRuling;
   class: KeyClass;
-  stage: "waiting" | "restarting" | "trying" | "rolled_back";
+  /** `failed` and `rolled_back` are a boot's to report once healthy (config-restart.ts), then the marker goes. */
+  stage: "waiting" | "restarting" | "trying" | "rolled_back" | "failed";
   at: string;
   pid?: number;
   step?: string;
@@ -373,6 +374,10 @@ export function backupPath(dir: string, at: Date, req: string): string {
   return join(dir, BACKUPS_DIR, `${CONFIG_FILE}.${stamp}.${req.replace(/[^A-Za-z0-9]/g, "").slice(-8)}`);
 }
 
+export function writeMarker(dir: string, marker: ConfigMarker): void {
+  writeAtomic(join(dir, MARKER_FILE), `${JSON.stringify(marker, null, 2)}\n`);
+}
+
 export function readMarker(dir: string): ConfigMarker | null {
   try {
     return JSON.parse(readFileSync(join(dir, MARKER_FILE), "utf8")) as ConfigMarker;
@@ -382,7 +387,7 @@ export function readMarker(dir: string): ConfigMarker | null {
 }
 
 /** A file written whole or not at all, 0600: a temp name beside it, then a rename. */
-function writeAtomic(path: string, text: string): void {
+export function writeAtomic(path: string, text: string): void {
   const tmp = `${path}.tmp-${process.pid}`;
   writeFileSync(tmp, text, { mode: 0o600 });
   renameSync(tmp, path);
@@ -435,11 +440,13 @@ export class ConfigRefused extends Error {
 
 /**
  * Checks a change against the file now, in §2.4's order, and refuses with every problem found: a
- * change under way, `base`, the patch or file, each key's class, then start's own preflight on the new
+ * change or an upgrade under way, `base`, the patch or file, each key's class, then start's own preflight on the new
  * text. Writes nothing. `env` and `ignores` are the preflight's (tests give their own).
  */
-export function checkChange(dir: string, ask: ChangeAsk, opts: { now?: Date; env?: NodeJS.ProcessEnv; ignores?: (repo: string, path: string) => boolean } = {}): CheckedChange {
+export function checkChange(dir: string, ask: ChangeAsk, opts: { now?: Date; env?: NodeJS.ProcessEnv; ignores?: (repo: string, path: string) => boolean; upgrade?: string | null } = {}): CheckedChange {
   const problems: string[] = [];
+  // One restart at a time (ADR 0021 §5): an upgrade under way refuses a change, saying which.
+  if (opts.upgrade) problems.push(`${opts.upgrade}; ask again once it has ended`);
   const marker = readMarker(dir);
   // One restart at a time (§3.1): a change still waiting is superseded by this one; anything later isn't.
   if (marker && marker.stage !== "waiting") problems.push(`change ${marker.req} is under way (${marker.stage}); ask again once it has ended`);
@@ -510,11 +517,11 @@ export function stageChange(dir: string, ask: ChangeAsk, c: CheckedChange, at = 
     stage: "waiting",
     at: at.toISOString(),
   };
-  writeAtomic(join(dir, MARKER_FILE), `${JSON.stringify(marker, null, 2)}\n`);
+  writeMarker(dir, marker);
   return { superseded: was && was.stage === "waiting" && was.req !== ask.req ? was : null };
 }
 
-/** The staged file and marker removed: for tests and build B's end of a change. */
+/** The staged file and marker removed: a change's end. */
 export function clearChange(dir: string): void {
   rmSync(join(dir, STAGED_FILE), { force: true });
   rmSync(join(dir, MARKER_FILE), { force: true });

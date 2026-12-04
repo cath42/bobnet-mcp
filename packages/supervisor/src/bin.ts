@@ -9,6 +9,7 @@ import ownPackage from "../package.json" with { type: "json" };
 import { importBacklogCommand } from "./backlog-import.ts";
 import { BoardBackup, exportFetcher, importPoster } from "./board-backup.ts";
 import { preflight } from "./check.ts";
+import { configTrial, trialStep } from "./config-restart.ts";
 import { configDir, guardedFolders, loadSupervisorConfig, releaseRoot, strandedState } from "./config.ts";
 import { installLaunchAgent } from "./launchd.ts";
 import { installSystemdUnit } from "./systemd.ts";
@@ -54,15 +55,33 @@ if (process.argv[2] === "install-systemd") {
   process.exit(0);
 }
 
-const config = loadSupervisorConfig(dir);
+// A supervisor.yaml change's trial start (ADR 0021 §3; design-A §3.3), before the config is read: a
+// trial that died rolls back here; one starting is healthy within 120 s, or the backup goes back.
+let pidFile: string | null = null;
+const trial = configTrial(dir, {
+  log,
+  exit: (code) => {
+    if (pidFile) rmSync(pidFile, { force: true });
+    process.exit(code);
+  },
+});
+
+let config: ReturnType<typeof loadSupervisorConfig>;
+try {
+  config = loadSupervisorConfig(dir);
+} catch (err) {
+  if (!trial.failed("config", err)) throw err;
+  process.exit(1);
+}
 const stranded = strandedState(readFileSync(join(dir, "supervisor.yaml"), "utf8"), config.stateDir);
 if (stranded) {
   log.error(stranded);
+  trial.failed("config", stranded);
   process.exit(1);
 }
 
 // One supervisor per laptop: a second would fight the first for every role name.
-const pidFile = join(config.stateDir, "supervisor.pid");
+pidFile = join(config.stateDir, "supervisor.pid");
 if (existsSync(pidFile)) {
   const pid = Number(readFileSync(pidFile, "utf8"));
   let alive = false;
@@ -88,8 +107,11 @@ const connection = new BrokerConnection({
   credentials: brokerConfig.credentials,
   log,
   onPush: (frame) => supervisor?.onPush(frame),
-  // Board reports and captures that waited for the broker go once it is back.
-  onReady: () => supervisor?.onConnected(),
+  // Board reports and captures that waited for the broker go once it is back. Registered: one part of a trial's health.
+  onReady: () => {
+    trial.ok("register");
+    supervisor?.onConnected();
+  },
   client: { package: ownPackage.name, version: ownPackage.version },
 });
 connection.start();
@@ -121,8 +143,10 @@ supervisor = new Supervisor({
   },
 });
 writeFileSync(pidFile, String(process.pid));
+// Healthy (started, listening, registered): a change's outcome goes to whoever asked, and its marker goes.
+trial.whenHealthy(() => supervisor?.reportConfigOutcome());
 try {
-  await supervisor.start();
+  await trialStep(trial, "start", () => supervisor!.start());
 } catch (err) {
   log.error("supervisor failed to start", { err: (err as Error).message });
   rmSync(pidFile, { force: true });
@@ -136,7 +160,7 @@ const backup = config.boardBackup
 backup?.start();
 
 const token = ensureToken(join(dir, "supervisor.token"));
-const http = await serveMcp(supervisor, { port: config.mcpPort, token, log });
+const http = await trialStep(trial, "listen", () => serveMcp(supervisor!, { port: config.mcpPort, token, log }));
 log.info("supervisor ready", { mcp: `http://127.0.0.1:${config.mcpPort}/mcp`, projects: [...config.projects.keys()] });
 
 let stopping = false;

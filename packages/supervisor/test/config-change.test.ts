@@ -29,7 +29,7 @@ import { Policy } from "../src/policy.ts";
 import { Store } from "../src/store.ts";
 import { Supervisor } from "../src/supervisor.ts";
 import { GhCiPoll } from "../src/ci-poll.ts";
-import { fakeQuery, quiet, testConfig, tick } from "./fakes.ts";
+import { fakeQuery, quiet, testConfig, tick, until } from "./fakes.ts";
 import { FakeNetwork } from "./network.ts";
 
 // BOB-158 build A (ADR 0021; design-A §2, §4, §5): the orchestrator shows and changes a laptop's
@@ -135,6 +135,8 @@ async function setup() {
   const net = new FakeNetwork();
   const cfg = configFolder();
   const ubu = await boot(net, "ubu1", UBU, cfg);
+  // Busy (a remote request in progress), so a change stays at waiting: the switch is build B's (config-restart.test.ts).
+  ubu.store.beginRemote("m_busy", "supervisor@mbp-9", "spawn", 2);
   const mbp = await boot(net, "mbp-1", "");
   const change = (args: Record<string, unknown>) => call(handlers(mbp.sup), "change_supervisor_config", { laptop: "ubu1", ...args });
   const show = () => call(handlers(mbp.sup), "show_supervisor_config", { laptop: "ubu1" });
@@ -366,6 +368,7 @@ describe("A4 key classes (BOB-309)", () => {
     const r = await s.change({ patch: [{ path: ["projects", "helix", "land"], set: { command: ["pnpm", "land"] } }], ruling: { ref: "Q-40" } });
     expect(r).toMatchObject({ class: "casper", keys: { casper: ["projects.helix.land.command"] } });
     expect(readMarker(s.cfg.dir)).toMatchObject({ class: "casper", ruling: { ref: "Q-40" }, stage: "waiting" });
+    await until(() => audits(s.ubu.store).some((a) => a["stage"] === "waiting"));
     expect(audits(s.ubu.store).filter((a) => a["ok"] === true || a["stage"] === "waiting")).toEqual([
       expect.objectContaining({ ok: true, class: "casper", ruling: { ref: "Q-40" } }),
       expect.objectContaining({ stage: "waiting", ruling: { ref: "Q-40" } }),
@@ -448,9 +451,10 @@ describe("A7 the tools and the audit (BOB-312)", () => {
     // Nothing is backed up until the switch (build B): the reply names the path it will be.
     expect(existsSync(String(r["backup"]))).toBe(false);
     // The request and its stage, each a remote:config row on the target, actor the requester.
+    await until(() => audits(s.ubu.store).length === 2);
     expect(audits(s.ubu.store)).toEqual([
       { actor: SUP_MBP, message: marker.req, ok: true, from: r["from"], to: r["to"], backup: r["backup"], class: "poe", restart: "when_idle", diff: r["diff"] },
-      { actor: SUP_MBP, message: marker.req, stage: "waiting", backup: r["backup"], restart: "when_idle" },
+      { actor: SUP_MBP, message: marker.req, stage: "waiting", backup: r["backup"], from: r["from"], to: r["to"], restart: "when_idle", waiting_on: { workers: 0, runs: 0, requests: 1 } },
     ]);
   });
 
@@ -459,6 +463,7 @@ describe("A7 the tools and the audit (BOB-312)", () => {
     const r = await call(handlers(s.ubu.sup), "change_supervisor_config", { laptop: "ubu1", patch: [{ path: ["concurrency"], set: 3 }], restart: "now" });
     expect(r).toMatchObject({ laptop: "ubu1", class: "poe", restart: "now", diff: "- concurrency: 2 # two workers at most\n+ concurrency: 3 # two workers at most" });
     expect(readMarker(s.cfg.dir)).toMatchObject({ requester: "orchestrator", restart: "now", stage: "waiting" });
+    await until(() => audits(s.ubu.store).length === 2);
     expect(audits(s.ubu.store)).toEqual([
       expect.objectContaining({ actor: "orchestrator", ok: true, restart: "now", diff: r["diff"] }),
       expect.objectContaining({ actor: "orchestrator", stage: "waiting" }),
@@ -473,7 +478,7 @@ describe("A7 the tools and the audit (BOB-312)", () => {
     const second = await s.change({ patch: [{ path: ["concurrency"], set: 4 }] });
     expect(readFileSync(join(s.cfg.dir, STAGED_FILE), "utf8")).toContain("concurrency: 4");
     const firstReq = audits(s.ubu.store)[0]!["message"];
-    expect(audits(s.ubu.store)).toContainEqual({ actor: SUP_MBP, message: firstReq, stage: "failed", backup: first["backup"], error: expect.stringMatching(/^superseded by /) });
+    expect(audits(s.ubu.store)).toContainEqual({ actor: SUP_MBP, message: firstReq, stage: "failed", step: "wait", backup: first["backup"], from: first["from"], to: first["to"], restart: "when_idle", error: expect.stringMatching(/^superseded by /) });
     expect(readMarker(s.cfg.dir)).toMatchObject({ backup: second["backup"], stage: "waiting" });
     // Build B moves it on: from then on, no change is staged over it.
     const m = readMarker(s.cfg.dir)!;

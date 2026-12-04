@@ -31,6 +31,7 @@ import {
   RemoteExit,
   RemoteReply,
   RemoteRequestV2,
+  RemoteConfig,
   RemoteLand,
   RemoteUpgrade,
   RemoteWithheld,
@@ -41,6 +42,7 @@ import {
   type ServerFrame,
   type SessionRef,
   type TokenCounts,
+  type ConfigRestart,
   type UpgradeRestart,
   type WorkerSnapshot,
 } from "@bobnet/protocol";
@@ -70,7 +72,8 @@ import { type Episode, holds, KIND_NAME, type LimitHit, limitKey, MAX_ATTEMPTS, 
 import { ACTIVE_STATES, type HoldRow, newWorkerId, type ParkedRow, type RemoteAskRow, type RemoteSentRow, type RemoteWorkerRow, type RequestRow, type Store, type WorkerRow, type WorkerState } from "./store.ts";
 import { type Outcome, type QueryFn, sumTokens, type Usage, WorkerRun, type WorkerRunOptions, workerEnv, ZERO_USAGE } from "./worker.ts";
 import { WORKER_SERVER, workerTools } from "./worker-tools.ts";
-import { type ChangeAsk, checkChange, ConfigRefused, configShow, stageChange } from "./config-change.ts";
+import { type ChangeAsk, checkChange, ConfigRefused, configShow, readMarker, stageChange } from "./config-change.ts";
+import { CONFIG_OUTCOME_MS, type ConfigEvent, configNotice, configOverdueNotice, ConfigRestarts } from "./config-restart.ts";
 import { GitReleases, overdueNotice, UPGRADE_READY_MS, UpgradeRefused, type Releases, upgradeNotice, Upgrades, type WaitingOn } from "./upgrade.ts";
 import ownPackage from "../package.json" with { type: "json" };
 
@@ -576,6 +579,8 @@ export class Supervisor {
   /** Where supervisor.yaml is, for its changes (ADR 0021); null: none here. */
   private readonly configDir: string | null;
   private readonly configEnv: NodeJS.ProcessEnv;
+  /** A staged supervisor.yaml change's restart, and a boot's outcome (ADR 0021 §3); null without the config folder. */
+  private readonly configRestarts: ConfigRestarts | null;
   private ciTimer: NodeJS.Timeout | null = null;
   private libraryTimer: NodeJS.Timeout | null = null;
   private readonly library: LibrarySync;
@@ -650,12 +655,26 @@ export class Supervisor {
       store: deps.store,
       log: deps.log,
       waitingOn: (restart) => this.upgradeWaitingOn(restart),
+      otherRestart: () => this.configRestarts?.underWay() ?? null,
       emit: (requester, req, event) => this.upgradeEmit(requester, req, event),
       hold: (tag) => this.holdForRestart(tag),
       drain: (ms) => this.drainOutbox(ms),
       restart: () => this.restartForUpgrade(),
       released: (repo, tag, sha) => this.reportReleaseTag(repo, tag, sha),
     });
+    this.configRestarts = this.configDir
+      ? new ConfigRestarts({
+          dir: this.configDir,
+          env: this.configEnv,
+          log: deps.log,
+          // The same wait as an upgrade's (ADR 0021 §5): `now` waits for no worker, only runs, lands and requests.
+          waitingOn: (restart) => this.upgradeWaitingOn(restart),
+          emit: (requester, req, event) => this.configEmit(requester, req, event),
+          hold: () => this.holdForRestart("a changed supervisor.yaml"),
+          drain: (ms) => this.drainOutbox(ms),
+          restart: () => this.restartForUpgrade(),
+        })
+      : null;
     this.ciPoll = deps.ciPoll ?? new GhCiPoll(deps.log);
     // The libraries go directly, as the supervisor itself, the reply awaited: never through the outbox (ADR 0015 §1).
     this.library = deps.library ?? new LibrarySync({ log: deps.log, send: ((op: BoardOpInput & { op: "library_blob" | "library_sync" }) => this.broker.boardOp(this.config.name, op)) as LibrarySend });
@@ -682,7 +701,11 @@ export class Supervisor {
       store: deps.store,
       slots: this.slots,
       machine: this.machine,
-      emit: (to, body) => this.sendRemote(to, reply(withholdBody(body, this.detect))),
+      emit: (to, body) => {
+        this.sendRemote(to, reply(withholdBody(body, this.detect)));
+        // A land that ended no longer holds a restart waiting for idle (ADR 0021 §5).
+        if (body["stage"] === "ended") setImmediate(() => this.pokeRestarts());
+      },
       audit: (actor, action, detail) => this.store.audit(actor, action, null, detail),
       laptop: () => this.laptop,
       log: deps.log,
@@ -842,7 +865,7 @@ export class Supervisor {
     this.stallTimer = setInterval(() => {
       this.checkStalls();
       // An upgrade waiting for idle looks again each minute too, should an end not have poked it (ADR 0008 §4).
-      this.upgrades.poke();
+      this.pokeRestarts();
       if (this.expireOrphans()) this.writeStatus();
       this.flushOutbox();
       // The usage limit's backstop, should its timer not have fired (§5).
@@ -1558,7 +1581,7 @@ export class Supervisor {
     else if (!withheld && op === "upgrade") this.store.audit(msg.from, "remote:upgrade", null, { message: msg.id, ok: out["ok"] === true, ...("request" in read && read.request.op === "upgrade" ? { tag: read.request.tag } : {}), ...(out["ok"] ? { from: out["from"], to: out["to"] } : { error: out["error"] }) });
     else if (!withheld) this.store.audit(msg.from, out["ok"] ? `remote:${op}` : "remote:refused", worker, { message: msg.id, ...(out["ok"] ? {} : { error: out["error"] }) });
     this.sendRemote(msg.from, text, msg.id);
-    this.upgrades.poke();
+    this.pokeRestarts();
   }
 
   /**
@@ -1579,7 +1602,9 @@ export class Supervisor {
     const upgrade = !answers && read.json["event"] === "upgrade";
     // A land's event is about a land, not a worker (ADR 0020 §4): its own schema too.
     const land = !answers && read.json["event"] === "land";
-    const schema = withheld ? RemoteWithheld : upgrade ? RemoteUpgrade : land ? RemoteLand : !answers ? (read.json["event"] === "exit" ? RemoteExit : RemoteEvent) : RemoteReply;
+    // A supervisor.yaml change's event is about the supervisor too (ADR 0021 §3): its own schema.
+    const config = !answers && read.json["event"] === "config";
+    const schema = withheld ? RemoteWithheld : upgrade ? RemoteUpgrade : config ? RemoteConfig : land ? RemoteLand : !answers ? (read.json["event"] === "exit" ? RemoteExit : RemoteEvent) : RemoteReply;
     if (!answers && read.json["v"] !== 2) {
       this.log.info("an event from another supervisor without v: 2", { from: msg.from, id: msg.id });
       return;
@@ -1590,6 +1615,7 @@ export class Supervisor {
       return;
     }
     if (upgrade) return this.onUpgradeEvent(msg.from, read.json);
+    if (config) return this.onConfigEvent(msg.from, read.json);
     if (land) return this.placer.onEvent(msg.from, checked.data as RemoteLand);
     if (!answers) return this.onRemoteEvent(msg.from, read.json);
     const req = read.json["req"];
@@ -2082,6 +2108,7 @@ export class Supervisor {
       await this.sleep(RECONCILE_MS);
       if (this.closing) return;
       this.upgradesOverdue();
+      this.configsOverdue();
       const since = new Date(Date.now() - REMOTE_ANSWER_TTL_S * 1000).toISOString();
       if (this.store.remoteCopies().some((c) => !c.ended) || this.store.remoteSpawnsUnacked(since).length > 0) await this.reconcile();
     }
@@ -2483,6 +2510,12 @@ export class Supervisor {
 
   // ---------- Upgrades (ADR 0008) ----------
 
+  /** Something ended: an upgrade or a supervisor.yaml change waiting for idle restarts if it now is (ADR 0008 §4; ADR 0021 §5). */
+  private pokeRestarts(): void {
+    this.upgrades.poke();
+    this.configRestarts?.poke();
+  }
+
   /** An upgrade asked of this supervisor, by another laptop's (`requester` its address) or this laptop's orchestrator. */
   private async upgradeAsk(req: string, requester: string, tag: string, restart: UpgradeRestart | undefined): Promise<Record<string, unknown>> {
     try {
@@ -2494,16 +2527,18 @@ export class Supervisor {
 
   /**
    * What a restart now would cut short (§4), null when idle: workers in ACTIVE_STATES (a live lead
-   * among them, by name), unless `now`; runs in a slot (a land mid-push); remote requests in progress.
-   * A queued worker isn't running yet, so it isn't waited for.
+   * among them, by name), unless `now`; runs in a slot (a land mid-push); remote requests in progress;
+   * and another laptop's lands queued here for the slot, which a restart would end lost (ADR 0021 §5,
+   * ADR 0020). A queued worker isn't running yet, so it isn't waited for. Upgrades and config changes share it.
    */
-  private upgradeWaitingOn(restart: UpgradeRestart): WaitingOn | null {
+  private upgradeWaitingOn(restart: UpgradeRestart | ConfigRestart): WaitingOn | null {
     const workers = restart === "now" ? [] : this.store.workers({ states: ACTIVE_STATES });
     const runs = this.slots.status().holders.length;
     const requests = this.store.remoteInProgress().length;
-    if (workers.length === 0 && runs === 0 && requests === 0) return null;
+    const lands = this.store.openRemoteLands().filter((l) => l.stage === "queued").length;
+    if (workers.length === 0 && runs === 0 && requests === 0 && lands === 0) return null;
     const leads = workers.filter((w) => isLead(w)).map((w) => this.roleOf(w).name);
-    return { workers: workers.length, runs, requests, ...(leads.length ? { leads } : {}) };
+    return { workers: workers.length, runs, requests, ...(lands ? { lands } : {}), ...(leads.length ? { leads } : {}) };
   }
 
   /** An upgrade's event (§5): audited, then to the laptop that asked through the outbox, or to this laptop's orchestrator as a notice. */
@@ -2564,7 +2599,7 @@ export class Supervisor {
     return { laptop: laptopOf(to), from: r["from"], to: r["to"], restart: restart ?? "when_idle", note };
   }
 
-  // ---------- supervisor.yaml changes (ADR 0021; BOB-158 build A) ----------
+  // ---------- supervisor.yaml changes (ADR 0021; BOB-158) ----------
 
   /** The config folder, or why the config ops can't run here. */
   private configFolder(): string {
@@ -2579,27 +2614,47 @@ export class Supervisor {
   /**
    * A change asked of this supervisor, by another laptop's (`requester` its address) or this laptop's
    * orchestrator: every check before the reply (design-A §2.4), then the new text staged with its
-   * marker at `waiting`. The restart onto it is build B's; until then it waits there.
+   * marker at `waiting`; its restart at idle, the trial and the rollback are ConfigRestarts' (config-restart.ts).
    */
   private configAsk(ask: ChangeAsk): Record<string, unknown> {
     const dir = this.configFolder();
     let c: ReturnType<typeof checkChange>;
     try {
-      c = checkChange(dir, ask, { env: this.configEnv });
+      c = checkChange(dir, ask, { env: this.configEnv, upgrade: this.upgrades.underWay() });
     } catch (err) {
       throw err instanceof ConfigRefused ? new SupervisorError(err.message) : err;
     }
     const { superseded } = stageChange(dir, ask, c);
-    // A change still waiting is replaced (§3.1): it ends failed, superseded, in the audit as its own stage.
-    if (superseded) this.store.audit(superseded.requester, "remote:config", null, { message: superseded.req, stage: "failed", backup: superseded.backup, error: `superseded by ${ask.req}` });
+    // A change still waiting is replaced (§3.1): it ends failed, superseded, told and audited as its own stage.
+    if (superseded) this.configRestarts!.superseded(superseded, ask.req);
+    // After the caller's reply is queued: the reply goes before any event (design-A §2.1), as an upgrade's.
+    const staged = readMarker(dir)!;
+    setImmediate(() => this.configRestarts!.waiting(staged));
     const { text: _text, ...rest } = c;
     return { ...rest, staged: true };
+  }
+
+  /** A change's event (design-A §2.1, §4): audited, then to the laptop that asked through the outbox, or to this laptop's orchestrator as a notice. */
+  private configEmit(requester: string, req: string, event: ConfigEvent): void {
+    const body = { v: 2, event: "config", req, ...event };
+    const { v: _v, event: _e, req: _r, ...detail } = body;
+    this.store.audit(requester, "remote:config", null, { message: req, ...detail });
+    if (requester === "orchestrator") this.notify(configNotice(this.laptop ?? "this laptop", body));
+    else this.sendRemote(requester, reply(withholdBody(body, this.detect)));
+  }
+
+  /**
+   * A boot's supervisor.yaml outcome, once healthy (design-A §3.3; bin.ts's trial calls it): `applied`,
+   * `rolled_back` or `failed` to whoever asked, audited, and the marker removed.
+   */
+  reportConfigOutcome(pid = process.pid): void {
+    this.configRestarts?.report(pid);
   }
 
   /**
    * A config change's audit rows (design-A §4), on this laptop: the request, accepted or refused, with
    * the hashes, backup, class, ruling, restart and the redacted diff (or the error); once accepted, the
-   * `waiting` stage too. `ask` is null for a request that didn't parse.
+   * `waiting` stage and the rest are the events' (configEmit). `ask` is null for a request that didn't parse.
    */
   private auditConfig(actor: string, req: string, ask: { ruling?: unknown; restart?: string | undefined } | null, out: Record<string, unknown>): void {
     const ruling = ask?.ruling !== undefined ? { ruling: ask.ruling } : {};
@@ -2609,7 +2664,6 @@ export class Supervisor {
     }
     const pick = { from: out["from"], to: out["to"], backup: out["backup"], class: out["class"], restart: out["restart"] };
     this.store.audit(actor, "remote:config", null, { message: req, ok: true, ...pick, ...ruling, diff: out["diff"] });
-    this.store.audit(actor, "remote:config", null, { message: req, stage: "waiting", backup: out["backup"], restart: out["restart"], ...ruling });
   }
 
   /**
@@ -2618,7 +2672,7 @@ export class Supervisor {
    * The result is the reply: refused with every reason, or accepted with the backup it will write.
    */
   async changeSupervisorConfig(laptop: string, ask: Omit<ChangeAsk, "req" | "requester">): Promise<Record<string, unknown>> {
-    const note = "staged at waiting: it is checked again, backed up and restarted onto at idle (or now), and rolled back by itself if the supervisor doesn't come back (BOB-158 build B)";
+    const note = "staged at waiting: it is checked again, backed up and restarted onto at idle (or now), and rolled back by itself if the supervisor isn't healthy within 120 s; its stages (waiting, restarting, applied, rolled_back or failed) come as notices";
     if (this.isHere(laptop)) {
       const req = `local_${randomUUID().slice(0, 8)}`;
       let r: Record<string, unknown>;
@@ -2739,6 +2793,37 @@ export class Supervisor {
       this.store.putRemoteUpgrade({ ...u, overdue_told: 1 });
       this.store.audit(u.to_name, "remote:upgrade_overdue", null, { message: u.req, to: u.to_version });
       this.notify(overdueNotice(u.laptop, u.to_version, u.root));
+    }
+  }
+
+  /**
+   * A supervisor.yaml change's event from another laptop's supervisor (design-A §3.4): taken only from
+   * the address the request went to and only for a change sent; the orchestrator is told once per stage.
+   */
+  private onConfigEvent(from: string, json: Record<string, unknown>): void {
+    const req = String(json["req"]);
+    const sent = this.store.remoteSentByMessage(req);
+    if (!sent || sent.op !== "config" || !this.sameAddress(from, sent.to_name)) {
+      this.log.info("a config event from another supervisor, not for a change sent there", { from, req, stage: json["stage"] });
+      return;
+    }
+    const stage = String(json["stage"]);
+    const laptop = laptopOf(sent.to_name);
+    const was = this.store.remoteConfig(req) ?? { req, laptop, to_name: sent.to_name, backup: String(json["backup"]), told: "[]", restarting_at: null, overdue_told: 0 };
+    const told = JSON.parse(was.told) as string[];
+    if (told.includes(stage)) return;
+    this.store.putRemoteConfig({ ...was, told: JSON.stringify([...told, stage]), ...(stage === "restarting" ? { restarting_at: new Date().toISOString() } : {}) });
+    const { v: _v, event: _e, req: _r, ...detail } = json;
+    this.store.audit(sent.to_name, "remote:config", null, { message: req, ...detail });
+    this.notify(configNotice(laptop, json));
+  }
+
+  /** Each change elsewhere with no `applied`, `rolled_back` or `failed` within 10 minutes of `restarting`, told once with the backup (§3.4); on the 5-minute loop. */
+  private configsOverdue(): void {
+    for (const c of this.store.remoteConfigsOverdue(new Date(Date.now() - CONFIG_OUTCOME_MS).toISOString())) {
+      this.store.putRemoteConfig({ ...c, overdue_told: 1 });
+      this.store.audit(c.to_name, "remote:config_overdue", null, { message: c.req, backup: c.backup });
+      this.notify(configOverdueNotice(c.laptop, c.backup));
     }
   }
 
@@ -4006,7 +4091,7 @@ export class Supervisor {
     // An upgrade waiting for idle looks again once this end is recorded (ADR 0008 §4); not in a shutdown,
     // whose stops aren't idle: the next process fails the waiting row (BOB-93).
     setImmediate(() => {
-      if (!this.closing) this.upgrades.poke();
+      if (!this.closing) this.pokeRestarts();
     });
     // Unread input stays unconsumed in the inbox: the role's next worker gets it with its brief.
     const unread = run?.untakenRefs() ?? [];
@@ -4504,7 +4589,7 @@ export class Supervisor {
 
   /** A slot released with no outcome recorded (a refused fetch, a failed rebase, no result) was cancelled. */
   private onSlotReleased(e: SlotEntry): void {
-    this.upgrades.poke();
+    this.pokeRestarts();
     const status = this.slotOutcomes.get(e.holder) ?? "cancelled";
     this.slotOutcomes.delete(e.holder);
     const id = this.slotRuns.get(e);

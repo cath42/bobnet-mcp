@@ -178,6 +178,10 @@ CREATE TABLE IF NOT EXISTS remote_upgrades (
   req TEXT PRIMARY KEY, laptop TEXT NOT NULL, to_name TEXT NOT NULL, to_version TEXT NOT NULL, told TEXT NOT NULL,
   restarting_at TEXT, root TEXT, overdue_told INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS remote_configs (
+  req TEXT PRIMARY KEY, laptop TEXT NOT NULL, to_name TEXT NOT NULL, backup TEXT NOT NULL, told TEXT NOT NULL,
+  restarting_at TEXT, overdue_told INTEGER NOT NULL DEFAULT 0
+);
 `;
 
 const now = () => new Date().toISOString();
@@ -297,6 +301,20 @@ export interface RemoteUpgradeRow {
   told: string;
   restarting_at: string | null;
   root: string | null;
+  overdue_told: number;
+}
+
+/**
+ * The requester's record of a supervisor.yaml change it asked another laptop for (ADR 0021; design-A
+ * §3.4): the stages told, once each, and when `restarting` came, for the notice that no outcome followed.
+ */
+export interface RemoteConfigRow {
+  req: string;
+  laptop: string;
+  to_name: string;
+  backup: string;
+  told: string;
+  restarting_at: string | null;
   overdue_told: number;
 }
 
@@ -787,6 +805,25 @@ export class Store {
   remoteUpgradesOverdue(since: string): RemoteUpgradeRow[] {
     return this.all(
       "SELECT * FROM remote_upgrades WHERE restarting_at IS NOT NULL AND restarting_at < ? AND overdue_told = 0 AND told NOT LIKE '%\"ready\"%' AND told NOT LIKE '%\"failed\"%' ORDER BY restarting_at",
+      since,
+    );
+  }
+
+  remoteConfig(req: string): RemoteConfigRow | null {
+    return this.one<RemoteConfigRow>("SELECT * FROM remote_configs WHERE req = ?", req) ?? null;
+  }
+
+  putRemoteConfig(c: RemoteConfigRow): void {
+    this.run(
+      "INSERT OR REPLACE INTO remote_configs (req, laptop, to_name, backup, told, restarting_at, overdue_told) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      c.req, c.laptop, c.to_name, c.backup, c.told, c.restarting_at, c.overdue_told,
+    );
+  }
+
+  /** Changes asked elsewhere that said `restarting` before `since` with no outcome since, not yet told. */
+  remoteConfigsOverdue(since: string): RemoteConfigRow[] {
+    return this.all(
+      "SELECT * FROM remote_configs WHERE restarting_at IS NOT NULL AND restarting_at < ? AND overdue_told = 0 AND told NOT LIKE '%\"applied\"%' AND told NOT LIKE '%\"rolled_back\"%' AND told NOT LIKE '%\"failed\"%' ORDER BY restarting_at",
       since,
     );
   }
