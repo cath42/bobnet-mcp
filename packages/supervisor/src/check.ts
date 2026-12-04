@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { loadConfig } from "@bobnet/client/config";
 import { ZodError } from "zod";
-import { loadSupervisorConfig, strandedState } from "./config.ts";
+import { checkCleanupPaths, gitIgnores, guardedFolders, parseSupervisorConfig, strandedState, type SupervisorConfig } from "./config.ts";
 import { Policy } from "./policy.ts";
 
 // `bin.ts check` (ADR 0008 §4 step 1): the preflight an upgrading supervisor runs in the new release
@@ -89,7 +89,44 @@ export function claudeBinary(sdk: string = import.meta.resolve("@anthropic-ai/cl
  */
 export function preflight(dir: string, release: string, nodeVersion = process.versions.node, env: NodeJS.ProcessEnv = process.env, binary: () => unknown = claudeBinary): string[] {
   const problems: string[] = [];
-  const attempt = (what: string, fn: () => void) => {
+  const attempt = attempter(problems);
+  attempt("engines", () => {
+    const range = (JSON.parse(readFileSync(join(release, "package.json"), "utf8")) as { engines?: { node?: string } }).engines?.node;
+    if (range && !satisfies(nodeVersion, range)) throw new Error(`node ${nodeVersion} doesn't satisfy ${range}`);
+  });
+  attempt("claude binary", () => void binary());
+  return [...problems, ...preflightConfigs(dir, () => readFileSync(join(dir, "supervisor.yaml"), "utf8"), env)];
+}
+
+/**
+ * The three configs as start reads them (bin.ts), with `text` for supervisor.yaml (ADR 0021 §2), or how to read it: the
+ * schema and its cross-checks, a stranded state_dir, the cleanup paths, policy.yaml under the guard's
+ * folders of the new config, and config.json. A supervisor.yaml change runs it on the new text in
+ * process, before anything is written; the code is the running release's, so a child adds nothing.
+ */
+export function preflightConfigs(dir: string, text: string | (() => string), env: NodeJS.ProcessEnv = process.env, ignores: (repo: string, path: string) => boolean = gitIgnores): string[] {
+  const problems: string[] = [];
+  const attempt = attempter(problems);
+  let config: SupervisorConfig | null = null;
+  attempt("supervisor.yaml", () => {
+    const yaml = typeof text === "string" ? text : text();
+    const c = parseSupervisorConfig(yaml);
+    const stranded = strandedState(yaml, c.stateDir);
+    if (stranded) throw new Error(stranded);
+    checkCleanupPaths(c, ignores);
+    config = c;
+  });
+  attempt("policy.yaml", () => void Policy.load(dir, config ? guardedFolders(config) : []));
+  attempt("config.json", () => {
+    JSON.parse(readFileSync(join(dir, "config.json"), "utf8"));
+    loadConfig(env);
+  });
+  return problems;
+}
+
+/** Runs a check, adding what it throws to `problems` as one line: a zod error by its paths, else the first lines of its message. */
+function attempter(problems: string[]) {
+  return (what: string, fn: () => void) => {
     try {
       fn();
     } catch (err) {
@@ -97,20 +134,4 @@ export function preflight(dir: string, release: string, nodeVersion = process.ve
       problems.push(`${what}: ${why}`);
     }
   };
-  attempt("engines", () => {
-    const range = (JSON.parse(readFileSync(join(release, "package.json"), "utf8")) as { engines?: { node?: string } }).engines?.node;
-    if (range && !satisfies(nodeVersion, range)) throw new Error(`node ${nodeVersion} doesn't satisfy ${range}`);
-  });
-  attempt("claude binary", () => void binary());
-  attempt("supervisor.yaml", () => {
-    const config = loadSupervisorConfig(dir);
-    const stranded = strandedState(readFileSync(join(dir, "supervisor.yaml"), "utf8"), config.stateDir);
-    if (stranded) throw new Error(stranded);
-  });
-  attempt("policy.yaml", () => void Policy.load(dir));
-  attempt("config.json", () => {
-    JSON.parse(readFileSync(join(dir, "config.json"), "utf8"));
-    loadConfig(env);
-  });
-  return problems;
 }

@@ -5,7 +5,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { Logger } from "@bobnet/client/log";
-import { UPGRADE_RESTARTS, UPGRADE_TAG } from "@bobnet/protocol";
+import { CONFIG_PATCH_MAX, CONFIG_RESTARTS, parseRemoteRequest, UPGRADE_RESTARTS, UPGRADE_TAG } from "@bobnet/protocol";
 import { z } from "zod";
 import { EFFORTS } from "./config.ts";
 import { AnswerError } from "./router.ts";
@@ -51,6 +51,7 @@ const AnswerArgs = z.object({
 });
 const RequestId = z.object({ id: z.string(), laptop: Laptop });
 const UpgradeArgs = z.object({ laptop: z.string().min(1), tag: z.string().regex(UPGRADE_TAG, "must be a release tag, v<x.y.z> or v<x.y.z>-rc.<n>"), restart: z.enum(UPGRADE_RESTARTS).optional() });
+const ShowConfigArgs = z.object({ laptop: z.string().min(1) });
 const CleanupArgs = z.object({ laptop: Laptop, dry_run: z.boolean().optional(), project: z.string().min(1).max(40).optional() });
 const UsageHoldArgs = z.object({ clear: z.boolean().default(false), laptop: Laptop });
 const AuditArgs = z.object({ limit: z.number().int().positive().max(500).default(50) });
@@ -231,10 +232,39 @@ export const TOOLS = [
       project: { type: "string", description: "One project's steps only." },
     }),
   },
+  {
+    name: "change_supervisor_config",
+    description:
+      "Change a laptop's supervisor.yaml (ADR 0021): a patch of YAML paths set or unset (comments and order kept), or the whole file against base (the sha256 show_supervisor_config gave; an env value left <redacted> keeps the current one). Every check runs before the reply: base, the patch, each key's class (the laptop's identity, trust roots and the remote upgrade and config grants are never changed this way; who may act, worker containment, commands outside the sandbox and env are Casper's, refused without his ruling), and start's own preflight on the new text. Refused, nothing is written and the reply lists why; accepted, the new file is staged with the backup path it will keep the old one at. On this laptop in process; on another under its config: true grant. Yours as the laptop's orchestrator, never a lead's.",
+    inputSchema: obj(
+      {
+        laptop: { type: "string", description: "The laptop's BobNet id (e.g. ubu1); this laptop's own supervisor too." },
+        patch: {
+          type: "array",
+          maxItems: CONFIG_PATCH_MAX,
+          description: 'Steps, in order: { path: [keys and list indexes], set: <JSON value> } or { path, unset: true }. E.g. { "path": ["projects", "helix", "rebase", "onto"], "set": "origin/main" }. A path makes the maps it needs; a list index may be one past the end (append).',
+          items: { type: "object" },
+        },
+        file: { type: "string", description: "The whole new supervisor.yaml, at most 64 KB (another laptop: what fits one message); needs base." },
+        base: { type: "string", description: "The sha256 of the file the change was made against, from show_supervisor_config; refused if the file has changed since." },
+        restart: { type: "string", enum: [...CONFIG_RESTARTS], description: "when_idle (default) or now, as for upgrade_supervisor." },
+        ruling: {
+          type: "object",
+          description: "Casper's ruling, for his keys: { ref: \"Q-n\" } (a board question or action he answered) or { words, where, when }. Recorded with the change; never looked up.",
+        },
+      },
+      ["laptop"],
+    ),
+  },
+  {
+    name: "show_supervisor_config",
+    description: "A laptop's supervisor.yaml with every env value <redacted>, the sha256 of the file as it is (base for a change), and its newest 20 backups. On another laptop under its config: true grant. Yours as the laptop's orchestrator, never a lead's.",
+    inputSchema: obj({ laptop: { type: "string", description: "The laptop's BobNet id (e.g. ubu1); this laptop's own too." } }, ["laptop"]),
+  },
 ] as const;
 
 /** Tools that are the laptop orchestrator's own, never a lead worker's (lead-tools.ts leaves them out). */
-export const ORCHESTRATOR_ONLY: ReadonlySet<string> = new Set(["upgrade_supervisor", "cleanup"]);
+export const ORCHESTRATOR_ONLY: ReadonlySet<string> = new Set(["upgrade_supervisor", "cleanup", "change_supervisor_config", "show_supervisor_config"]);
 
 /**
  * The tools' bodies. With `lead`, they run for a lead worker (its project's orchestrator, run as a
@@ -479,6 +509,22 @@ export function handlers(sup: Supervisor, opts: { lead?: string } = {}): Record<
       if (opts.lead) throw new SupervisorError("cleanup is the laptop's orchestrator's, never a lead's");
       const c = CleanupArgs.parse(a);
       return sup.cleanupTool(c.laptop, c.dry_run, c.project);
+    },
+    change_supervisor_config: (a) => {
+      // Beside upgrade_supervisor (ADR 0021 §1): the laptop's orchestrator's, never a lead's.
+      if (opts.lead) throw new SupervisorError("change_supervisor_config is the laptop's orchestrator's, never a lead's (ADR 0021)");
+      const { laptop, ...rest } = (a ?? {}) as Record<string, unknown>;
+      if (typeof laptop !== "string" || !laptop) throw new SupervisorError("laptop: needed, the laptop's BobNet id");
+      // The wire's own schema, here too: the same checks on this laptop as on another.
+      const read = parseRemoteRequest({ ...rest, v: 2, op: "config" });
+      if ("error" in read) throw new SupervisorError(read.error.replace(/^bad request: /, ""));
+      if (read.request.op !== "config") throw new SupervisorError("not a config change");
+      const { v: _v, op: _op, ...ask } = read.request;
+      return sup.changeSupervisorConfig(laptop, ask);
+    },
+    show_supervisor_config: (a) => {
+      if (opts.lead) throw new SupervisorError("show_supervisor_config is the laptop's orchestrator's, never a lead's (ADR 0021)");
+      return sup.showSupervisorConfig(ShowConfigArgs.parse(a).laptop);
     },
   };
 }

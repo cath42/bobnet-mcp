@@ -1,0 +1,521 @@
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { CONFIG_FILE_MAX, type ConfigRestart, type ConfigRuling, type ConfigStep } from "@bobnet/protocol";
+import { type Document, isMap, isScalar, isSeq, parseDocument, type YAMLMap } from "yaml";
+import type { z } from "zod";
+import { preflightConfigs } from "./check.ts";
+import { SupervisorFile } from "./config.ts";
+
+// A change to this laptop's supervisor.yaml (ADR 0021; BOB-158 design-A §2-§5), up to its reply: the
+// patch or whole file applied to the current text, every check run on the result, and the new text
+// staged beside the file with a marker at `waiting`. Nothing here writes supervisor.yaml itself: the
+// switch, the restart, the trial start and the rollback are build B's. Everything lives in the config
+// folder, which the builtin guard denies every worker (policy.ts, builtin:supervisor).
+
+/** Who may change a key (design-A §5), lowest first: the highest class among a change's keys wins. */
+export const KEY_CLASSES = ["poe", "casper", "hand"] as const;
+export type KeyClass = (typeof KEY_CLASSES)[number];
+
+/**
+ * Every key of supervisor.yaml by its schema path (`*` for a map key), with its class (design-A §5).
+ * An entry covers everything under it. `hand`: the laptop's identity and trust roots, never by this op.
+ * `casper`: who may act here, how a worker is contained, a command run outside the sandbox, or a
+ * credential; only with his ruling. `poe`: tuning. A test walks SupervisorFile and fails on a leaf
+ * this table doesn't reach, so a new key can't land as poe's by default.
+ */
+export const KEY_CLASS: Readonly<Record<string, KeyClass>> = {
+  // The laptop's identity on BobNet and its trust roots: a mistake here the op could not undo.
+  name: "hand",
+  orchestrator: "hand",
+  team: "hand",
+  state_dir: "hand",
+  upgrade: "hand",
+  "remote.*.upgrade": "hand",
+  "remote.*.config": "hand",
+  // Who may act here, and the sandbox's own widening.
+  "remote.*.spawn": "casper",
+  "remote.*.cleanup": "casper",
+  "remote.*.land": "casper",
+  sandbox_write: "casper",
+  // Tuning.
+  concurrency: "poe",
+  stall_minutes: "poe",
+  tool_stall_minutes: "poe",
+  request_timeout_minutes: "poe",
+  mcp_port: "poe",
+  run_slots: "poe",
+  land_hosts: "poe",
+  land_room_load: "poe",
+  usage_hold_at: "poe",
+  consult_timeout_minutes: "poe",
+  consult_model: "poe",
+  consult_effort: "poe",
+  remote_control: "poe",
+  cleanup: "poe",
+  board_backup: "poe",
+  // A project: where it is, how its workers are contained, what runs outside the sandbox, its credentials.
+  "projects.*.path": "casper",
+  "projects.*.sandbox": "casper",
+  "projects.*.sandbox_localhost": "casper",
+  "projects.*.permission_mode": "casper",
+  "projects.*.orchestrator": "casper",
+  "projects.*.env": "casper",
+  "projects.*.runs": "casper",
+  "projects.*.land.command": "casper",
+  "projects.*.land.env_command": "casper",
+  "projects.*.land.requires_env": "casper",
+  "projects.*.land.prepare": "casper",
+  // What the cleanup removes, `runner` folders outside the repository among it: not in §5's table, so Casper's.
+  "projects.*.cleanup": "casper",
+  "projects.*.priority": "poe",
+  "projects.*.model": "poe",
+  "projects.*.effort": "poe",
+  "projects.*.models": "poe",
+  "projects.*.max_effort": "poe",
+  "projects.*.team": "poe",
+  "projects.*.orchestrator_dir": "poe",
+  "projects.*.memory_dir": "poe",
+  "projects.*.remote_control": "poe",
+  "projects.*.land.timeout_minutes": "poe",
+  "projects.*.land.held_exit": "poe",
+  "projects.*.land.flaky_exit": "poe",
+  "projects.*.land.target": "poe",
+  "projects.*.land.linux": "poe",
+  "projects.*.rebase": "poe",
+  "projects.*.hold_file": "poe",
+  "projects.*.backlog": "poe",
+  "projects.*.board": "poe",
+  "projects.*.consult": "poe",
+  // A role: the same, and what it may use.
+  "projects.*.roles.*.dir": "casper",
+  "projects.*.roles.*.sandbox": "casper",
+  "projects.*.roles.*.sandbox_localhost": "casper",
+  "projects.*.roles.*.permission_mode": "casper",
+  "projects.*.roles.*.write_roots": "casper",
+  "projects.*.roles.*.tools": "casper",
+  "projects.*.roles.*.allowed_tools": "casper",
+  "projects.*.roles.*.disallowed_tools": "casper",
+  "projects.*.roles.*.mcp": "casper",
+  "projects.*.roles.*.env": "casper",
+  "projects.*.roles.*.lead": "casper",
+  "projects.*.roles.*.name": "poe",
+  "projects.*.roles.*.purpose": "poe",
+  "projects.*.roles.*.model": "poe",
+  "projects.*.roles.*.effort": "poe",
+  "projects.*.roles.*.models": "poe",
+  "projects.*.roles.*.max_effort": "poe",
+  "projects.*.roles.*.memory_dir": "poe",
+  "projects.*.roles.*.remote_control": "poe",
+};
+
+type Key = string | number;
+
+/** A zod schema's definition, read as the walk needs it (zod 4's `_zod.def`). */
+type Def = { type: string; shape?: Record<string, z.ZodType>; valueType?: z.ZodType; innerType?: z.ZodType; in?: z.ZodType };
+const def = (s: z.ZodType) => (s as unknown as { _zod: { def: Def } })._zod.def;
+const WRAPPERS = new Set(["optional", "nullable", "default", "prefault", "readonly", "catch", "nonoptional"]);
+
+/** A schema with its wrappers taken off: an object, a record, or a leaf. */
+function bare(s: z.ZodType): Def {
+  let d = def(s);
+  while (WRAPPERS.has(d.type) || d.type === "pipe") d = def(d.type === "pipe" ? d.in! : d.innerType!);
+  return d;
+}
+
+/** Every leaf of supervisor.yaml's schema, by its schema path: what the class table must reach. */
+export function schemaLeaves(schema: z.ZodType = SupervisorFile): string[] {
+  const out: string[] = [];
+  const walk = (s: z.ZodType, at: string[]) => {
+    const d = bare(s);
+    if (d.type === "object") for (const [k, v] of Object.entries(d.shape!)) walk(v, [...at, k]);
+    else if (d.type === "record") walk(d.valueType!, [...at, "*"]);
+    else out.push(at.join("."));
+  };
+  walk(schema, []);
+  return out;
+}
+
+/**
+ * A path in the file as its schema path: a map key as `*`, and what is inside a leaf (a list, a union)
+ * cut at the leaf. Null for a key the schema doesn't have, which this release would drop unread.
+ */
+export function schemaPath(path: Key[], schema: z.ZodType = SupervisorFile): string | null {
+  const at: string[] = [];
+  let s = schema;
+  for (const k of path) {
+    const d = bare(s);
+    if (d.type === "object") {
+      if (typeof k !== "string" || !Object.hasOwn(d.shape!, k)) return null;
+      at.push(k);
+      s = d.shape![k]!;
+    } else if (d.type === "record") {
+      at.push("*");
+      s = d.valueType!;
+    } else break;
+  }
+  return at.join(".");
+}
+
+const rank = (c: KeyClass) => KEY_CLASSES.indexOf(c);
+const highest = (cs: KeyClass[]): KeyClass | null => (cs.length ? cs.reduce((a, b) => (rank(b) > rank(a) ? b : a)) : null);
+
+/**
+ * A schema path's class: the nearest table entry at or above it; for a path above every entry (a whole
+ * remote entry, say), the highest class under it. Null when the table reaches it nowhere.
+ */
+export function keyClass(schemaPathOf: string): KeyClass | null {
+  const segs = schemaPathOf ? schemaPathOf.split(".") : [];
+  for (let n = segs.length; n > 0; n--) {
+    const c = KEY_CLASS[segs.slice(0, n).join(".")];
+    if (c) return c;
+  }
+  const prefix = segs.length ? `${schemaPathOf}.` : "";
+  return highest(Object.entries(KEY_CLASS).filter(([k]) => k.startsWith(prefix)).map(([, c]) => c));
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/**
+ * Each path whose value differs between two parsed files, as the file says it (before zod's defaults):
+ * maps compared key by key, anything else (a list, a scalar) whole. An empty map added or removed is
+ * a change at its own path.
+ */
+export function changedPaths(a: unknown, b: unknown, at: Key[] = []): Key[][] {
+  if (isObject(a) || isObject(b)) {
+    const x = isObject(a) ? a : {};
+    const y = isObject(b) ? b : {};
+    const keys = [...new Set([...Object.keys(x), ...Object.keys(y)])];
+    const inner = keys.flatMap((k) => changedPaths(x[k], y[k], [...at, k]));
+    if (inner.length === 0 && isObject(a) !== isObject(b) && at.length) return [at];
+    return inner;
+  }
+  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
+}
+
+/** What a change touches, by class: each changed path as dotted text; `unknown` the keys no schema has. */
+export interface Classified {
+  class: KeyClass;
+  keys: Record<KeyClass, string[]>;
+  unknown: string[];
+}
+
+/** The class of each changed path, and the highest (poe when only comments changed). */
+export function classify(paths: Key[][]): Classified {
+  const keys: Record<KeyClass, string[]> = { poe: [], casper: [], hand: [] };
+  const unknown: string[] = [];
+  for (const p of paths) {
+    const text = p.join(".");
+    const s = schemaPath(p);
+    const c = s === null ? null : keyClass(s);
+    if (c === null) unknown.push(text);
+    else keys[c].push(text);
+  }
+  return { class: highest(KEY_CLASSES.filter((c) => keys[c].length > 0)) ?? "poe", keys, unknown };
+}
+
+// ---------- Credentials stay home (design-A §2.3) ----------
+
+/** What config_show puts in place of an env value, and what a whole file may send to keep the current one. */
+export const REDACTED = "<redacted>";
+
+/** Each `env:` map in a document, with its path: a key named env whose value is a map. */
+function envMaps(doc: Document): Array<{ path: Key[]; map: YAMLMap }> {
+  const out: Array<{ path: Key[]; map: YAMLMap }> = [];
+  const walk = (node: unknown, at: Key[]) => {
+    if (isMap(node)) {
+      for (const pair of node.items) {
+        const k = isScalar(pair.key) ? pair.key.value : pair.key;
+        if (typeof k !== "string" && typeof k !== "number") continue;
+        if (k === "env" && isMap(pair.value)) out.push({ path: [...at, k], map: pair.value });
+        else walk(pair.value, [...at, k]);
+      }
+    } else if (isSeq(node)) node.items.forEach((n, i) => walk(n, [...at, i]));
+  };
+  walk(doc.contents, []);
+  return out;
+}
+
+/** The text with every env value replaced by REDACTED; comments and order as they were. */
+export function redact(text: string): string {
+  const doc = parseDocument(text);
+  if (doc.errors.length) return `# ${REDACTED}: the file doesn't parse as YAML, so none of it is shown\n`;
+  for (const { map } of envMaps(doc)) for (const pair of map.items) pair.value = doc.createNode(REDACTED);
+  return doc.toString();
+}
+
+/**
+ * An env value that is exactly REDACTED takes the current file's value at the same path, so a shown
+ * file comes back without a secret on the wire. One the current file has no value for is a problem.
+ */
+function restoreRedacted(doc: Document, current: Document): string[] {
+  const problems: string[] = [];
+  for (const { path, map } of envMaps(doc)) {
+    for (const pair of map.items) {
+      if (!isScalar(pair.value) || pair.value.value !== REDACTED) continue;
+      const key = isScalar(pair.key) ? pair.key.value : pair.key;
+      const was = current.getIn([...path, key as Key]);
+      if (typeof was === "string") pair.value = doc.createNode(was);
+      else problems.push(`${[...path, key].join(".")} is ${REDACTED}, and the current file has no value there to keep`);
+    }
+  }
+  return problems;
+}
+
+// ---------- The change itself (design-A §2.3) ----------
+
+/** A step's path through the document: maps made as needed; a list index at most its length (one past appends); never through a scalar. */
+function stepProblem(doc: Document, step: ConfigStep): string | null {
+  const path = step.path;
+  const name = path.join(".");
+  for (let i = 0; i < path.length; i++) {
+    const node = i === 0 ? doc.contents : doc.getIn(path.slice(0, i), true);
+    const k = path[i]!;
+    const at = path.slice(0, i).join(".") || "the top";
+    if (node === undefined || node === null) {
+      if (typeof k === "number") return `${name}: no list at ${at} to index`;
+      return "unset" in step ? `${name}: nothing there to unset` : null;
+    }
+    if (isSeq(node)) {
+      if (typeof k !== "number") return `${name}: ${at} is a list, indexed by number, not "${k}"`;
+      const last = i === path.length - 1;
+      const max = last && "set" in step ? node.items.length : node.items.length - 1;
+      if (k > max) return `${name}: index ${k} is past the end of ${at} (${node.items.length} long)`;
+    } else if (isMap(node)) {
+      if (typeof k !== "string") return `${name}: ${at} is a map, keyed by name, not ${k}`;
+    } else return `${name}: ${at} is a value, not a map or a list`;
+  }
+  if ("unset" in step && !doc.hasIn(path)) return `${name}: nothing there to unset`;
+  return null;
+}
+
+/** The text after the patch, as `parseDocument` edits it (so comments stay), or each step's problem. */
+export function applyPatch(text: string, steps: ConfigStep[]): { text: string } | { problems: string[] } {
+  const doc = parseDocument(text);
+  if (doc.errors.length) return { problems: [`the current supervisor.yaml doesn't parse: ${doc.errors[0]!.message}`] };
+  if (!isMap(doc.contents)) return { problems: ["the current supervisor.yaml isn't a map"] };
+  const problems: string[] = [];
+  for (const step of steps) {
+    const p = stepProblem(doc, step);
+    if (p) {
+      problems.push(p);
+      continue;
+    }
+    if ("unset" in step) doc.deleteIn(step.path);
+    else {
+      // A scalar over a scalar keeps its node, so the comment beside it stays.
+      const was = doc.getIn(step.path, true);
+      const scalar = step.set === null || typeof step.set !== "object";
+      if (isScalar(was) && scalar) was.value = step.set;
+      else doc.setIn(step.path, doc.createNode(step.set));
+    }
+  }
+  return problems.length ? { problems } : { text: doc.toString() };
+}
+
+export const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+
+/** The most a diff in a reply, an event or the audit may be (design-A §4). */
+export const DIFF_MAX = 4096;
+
+/** A line diff of two texts, `- ` removed and `+ ` added, unchanged lines left out; cut at `max` bytes. */
+export function lineDiff(a: string, b: string, max = DIFF_MAX): string {
+  const x = a.split("\n");
+  const y = b.split("\n");
+  // The longest common subsequence, from the end, so the walk below goes forward.
+  const lcs: number[][] = Array.from({ length: x.length + 1 }, () => new Array<number>(y.length + 1).fill(0));
+  for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--) lcs[i]![j] = x[i] === y[j] ? lcs[i + 1]![j + 1]! + 1 : Math.max(lcs[i + 1]![j]!, lcs[i]![j + 1]!);
+  const out: string[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < x.length || j < y.length) {
+    if (i < x.length && j < y.length && x[i] === y[j]) [i, j] = [i + 1, j + 1];
+    else if (i < x.length && (j === y.length || lcs[i + 1]![j]! >= lcs[i]![j + 1]!)) out.push(`- ${x[i++]}`);
+    else out.push(`+ ${y[j++]}`);
+  }
+  const text = out.join("\n");
+  if (Buffer.byteLength(text) <= max) return text;
+  const cut = "\n… (diff cut at 4 KB)";
+  return Buffer.from(text).subarray(0, max - Buffer.byteLength(cut)).toString().replace(/�$/, "") + cut;
+}
+
+// ---------- Where it lives (design-A §3.1) ----------
+
+export const CONFIG_FILE = "supervisor.yaml";
+/** The new text, waiting for the switch. */
+export const STAGED_FILE = "supervisor.yaml.staged";
+/** The change's marker: read at boot before the config is (build B), so in the config folder, not state_dir. */
+export const MARKER_FILE = "supervisor.yaml.change.json";
+export const BACKUPS_DIR = "backups";
+/** The backups config_show lists, and the switch keeps. */
+export const BACKUPS_LISTED = 20;
+
+/** A change's marker. `from`, `to`: the sha256 of the file before and after. */
+export interface ConfigMarker {
+  req: string;
+  requester: string;
+  backup: string;
+  from: string;
+  to: string;
+  restart: ConfigRestart;
+  ruling?: ConfigRuling;
+  class: KeyClass;
+  stage: "waiting" | "restarting" | "trying" | "rolled_back";
+  at: string;
+  pid?: number;
+  step?: string;
+  error?: string;
+}
+
+/** `<dir>/backups/supervisor.yaml.<UTC yyyymmddThhmmss>.<req8>`: the change's last 8 letters and digits name it. */
+export function backupPath(dir: string, at: Date, req: string): string {
+  const stamp = at.toISOString().replace(/[-:]/g, "").slice(0, 15);
+  return join(dir, BACKUPS_DIR, `${CONFIG_FILE}.${stamp}.${req.replace(/[^A-Za-z0-9]/g, "").slice(-8)}`);
+}
+
+export function readMarker(dir: string): ConfigMarker | null {
+  try {
+    return JSON.parse(readFileSync(join(dir, MARKER_FILE), "utf8")) as ConfigMarker;
+  } catch {
+    return null;
+  }
+}
+
+/** A file written whole or not at all, 0600: a temp name beside it, then a rename. */
+function writeAtomic(path: string, text: string): void {
+  const tmp = `${path}.tmp-${process.pid}`;
+  writeFileSync(tmp, text, { mode: 0o600 });
+  renameSync(tmp, path);
+}
+
+/** What config_show answers (design-A §2.1): the file with env values redacted, its sha256, the newest backups. */
+export function configShow(dir: string): { text: string; sha256: string; backups: string[] } {
+  const text = readFileSync(join(dir, CONFIG_FILE), "utf8");
+  const backups = existsSync(join(dir, BACKUPS_DIR))
+    ? readdirSync(join(dir, BACKUPS_DIR))
+        .filter((f) => f.startsWith(`${CONFIG_FILE}.`))
+        .sort()
+        .reverse()
+        .slice(0, BACKUPS_LISTED)
+    : [];
+  return { text: redact(text), sha256: sha256(text), backups };
+}
+
+/** A change as asked: by patch or whole file, against `base` if given. */
+export interface ChangeAsk {
+  req: string;
+  requester: string;
+  base?: string | undefined;
+  patch?: ConfigStep[] | undefined;
+  file?: string | undefined;
+  restart?: ConfigRestart | undefined;
+  ruling?: ConfigRuling | undefined;
+}
+
+/** A change that passed every check: the new text and what the reply says of it. */
+export interface CheckedChange {
+  text: string;
+  from: string;
+  to: string;
+  backup: string;
+  class: KeyClass;
+  keys: Record<KeyClass, string[]>;
+  diff: string;
+  restart: ConfigRestart;
+}
+
+/** A change refused, with every reason found (design-A §2.4). */
+export class ConfigRefused extends Error {
+  readonly problems: string[];
+  constructor(problems: string[]) {
+    super(`supervisor.yaml not changed: ${problems.join("; ")}`);
+    this.problems = problems;
+  }
+}
+
+/**
+ * Checks a change against the file now, in §2.4's order, and refuses with every problem found: a
+ * change under way, `base`, the patch or file, each key's class, then start's own preflight on the new
+ * text. Writes nothing. `env` and `ignores` are the preflight's (tests give their own).
+ */
+export function checkChange(dir: string, ask: ChangeAsk, opts: { now?: Date; env?: NodeJS.ProcessEnv; ignores?: (repo: string, path: string) => boolean } = {}): CheckedChange {
+  const problems: string[] = [];
+  const marker = readMarker(dir);
+  // One restart at a time (§3.1): a change still waiting is superseded by this one; anything later isn't.
+  if (marker && marker.stage !== "waiting") problems.push(`change ${marker.req} is under way (${marker.stage}); ask again once it has ended`);
+  const current = readFileSync(join(dir, CONFIG_FILE), "utf8");
+  const from = sha256(current);
+  if (ask.base !== undefined && ask.base !== from) problems.push(`base ${ask.base.slice(0, 12)}… isn't the file now (${from.slice(0, 12)}…): it changed since it was read; show it again`);
+  const currentDoc = parseDocument(current);
+  let next: string | null = null;
+  if (ask.patch) {
+    const r = applyPatch(current, ask.patch);
+    if ("problems" in r) problems.push(...r.problems);
+    else next = r.text;
+  } else next = ask.file ?? null;
+  if (next !== null) {
+    const doc = parseDocument(next);
+    if (doc.errors.length) {
+      problems.push(`the new file doesn't parse as YAML: ${doc.errors[0]!.message.split("\n")[0]}`);
+      next = null;
+    } else {
+      const missing = restoreRedacted(doc, currentDoc);
+      problems.push(...missing);
+      next = missing.length ? null : doc.toString();
+    }
+  }
+  if (next !== null && Buffer.byteLength(next) > CONFIG_FILE_MAX) problems.push(`the new file is ${Buffer.byteLength(next)} bytes, over ${CONFIG_FILE_MAX}`);
+  let classified: Classified | null = null;
+  if (next !== null) {
+    const paths = changedPaths(currentDoc.toJS(), parseDocument(next).toJS());
+    // A whole file may change only comments; a patch that sets what is there already changes nothing.
+    if (next === current || (ask.patch && paths.length === 0)) problems.push("it changes nothing");
+    classified = classify(paths);
+    const { keys, unknown } = classified;
+    if (unknown.length) problems.push(`not a key of supervisor.yaml in this release: ${unknown.join(", ")}`);
+    if (keys.hand.length) problems.push(`set by hand on the laptop, never by this op (ADR 0021 §4): ${keys.hand.join(", ")}`);
+    if (keys.casper.length && !ask.ruling) problems.push(`Casper's keys, refused without his ruling (ruling: { ref } or { words, where, when }): ${keys.casper.join(", ")}`);
+    problems.push(...preflightConfigs(dir, next, opts.env, opts.ignores).map((p) => `the preflight: ${p}`));
+  }
+  if (problems.length || next === null || !classified) throw new ConfigRefused(problems);
+  return {
+    text: next,
+    from,
+    to: sha256(next),
+    backup: backupPath(dir, opts.now ?? new Date(), ask.req),
+    class: classified.class,
+    keys: classified.keys,
+    diff: lineDiff(redact(current), redact(next)),
+    restart: ask.restart ?? "when_idle",
+  };
+}
+
+/**
+ * The checked change staged (§2.4's last step): the new text at supervisor.yaml.staged and the marker
+ * at `waiting`, both 0600. The marker it replaces, if any, was one still waiting: returned, superseded.
+ */
+export function stageChange(dir: string, ask: ChangeAsk, c: CheckedChange, at = new Date()): { superseded: ConfigMarker | null } {
+  const was = readMarker(dir);
+  mkdirSync(join(dir, BACKUPS_DIR), { recursive: true, mode: 0o700 });
+  writeAtomic(join(dir, STAGED_FILE), c.text);
+  const marker: ConfigMarker = {
+    req: ask.req,
+    requester: ask.requester,
+    backup: c.backup,
+    from: c.from,
+    to: c.to,
+    restart: c.restart,
+    ...(ask.ruling ? { ruling: ask.ruling } : {}),
+    class: c.class,
+    stage: "waiting",
+    at: at.toISOString(),
+  };
+  writeAtomic(join(dir, MARKER_FILE), `${JSON.stringify(marker, null, 2)}\n`);
+  return { superseded: was && was.stage === "waiting" && was.req !== ask.req ? was : null };
+}
+
+/** The staged file and marker removed: for tests and build B's end of a change. */
+export function clearChange(dir: string): void {
+  rmSync(join(dir, STAGED_FILE), { force: true });
+  rmSync(join(dir, MARKER_FILE), { force: true });
+}

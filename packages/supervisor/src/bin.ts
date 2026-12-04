@@ -111,6 +111,8 @@ supervisor = new Supervisor({
   boards: {},
   version: ownPackage.version,
   releases: config.upgrade ? new GitReleases(config.upgrade, { configDir: dir }) : null,
+  // Where a supervisor.yaml change is staged (ADR 0021): the folder this config was read from.
+  configDir: dir,
   // An upgrade switched current: shut down as on SIGTERM, but exit 75 so the service manager starts it again (§4).
   restart: () => {
     if (shutdown) return void shutdown(EXIT_UPGRADE);

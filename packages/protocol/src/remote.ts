@@ -43,6 +43,28 @@ export type UpgradeRestart = (typeof UPGRADE_RESTARTS)[number];
 /** Where a placer pushes a land's commits (ADR 0020 §3): outside refs/heads, one ref per laptop and worker. */
 export const LAND_REF = /^refs\/bobnet\/land\/[\w.-]+\/[\w.-]+$/;
 
+/** When a supervisor.yaml change restarts the supervisor onto it (ADR 0021 §5): upgrade's, without "no". */
+export const CONFIG_RESTARTS = ["when_idle", "now"] as const;
+export type ConfigRestart = (typeof CONFIG_RESTARTS)[number];
+
+/** The most steps a `config` patch has, and the most a whole `file` may be (ADR 0021 §1; design-A §2.1). */
+export const CONFIG_PATCH_MAX = 50;
+export const CONFIG_FILE_MAX = 64 * 1024;
+
+/** One step of a `config` patch: a YAML path (map keys, sequence indexes) set to a JSON value, or unset. */
+export const ConfigStep = z.union([
+  z.object({ path: z.array(z.union([z.string().min(1), z.number().int().nonnegative()])).min(1).max(20), set: z.json() }).strict(),
+  z.object({ path: z.array(z.union([z.string().min(1), z.number().int().nonnegative()])).min(1).max(20), unset: z.literal(true) }).strict(),
+]);
+export type ConfigStep = z.infer<typeof ConfigStep>;
+
+/** Casper's ruling for a `casper` key (ADR 0018's shape): a board question or action, or his words, where and when. */
+export const ConfigRuling = z.union([
+  z.object({ ref: z.string().regex(/^[QA]-\d{1,6}$/, "must be a Q-n or A-n") }).strict(),
+  z.object({ words: z.string().min(1).max(2000), where: z.string().min(1).max(200), when: z.string().min(1).max(100) }).strict(),
+]);
+export type ConfigRuling = z.infer<typeof ConfigRuling>;
+
 /** A `v: 2` request (§2's table). `id` is a worker id, or a request id for `request` and `answer`. */
 export const RemoteRequestV2 = z.discriminatedUnion("op", [
   // Never a lead from afar; `by` is the requester's orchestrator, kept for the record, never authorised on.
@@ -97,6 +119,23 @@ export const RemoteRequestV2 = z.discriminatedUnion("op", [
     .strict(),
   // A land's latest stage (§4), by the land request's message id.
   z.object({ v, op: z.literal("land_status"), id }).strict(),
+  // A change to the target's supervisor.yaml (ADR 0021 §1), its own grant: a patch of YAML paths, or the
+  // whole file against `base` (the sha256 of the file it was made from). Never policy.yaml or config.json.
+  z
+    .object({
+      v,
+      op: z.literal("config"),
+      base: z.string().regex(/^[0-9a-f]{64}$/, "must be a sha256 in hex").optional(),
+      patch: z.array(ConfigStep).min(1).max(CONFIG_PATCH_MAX).optional(),
+      file: z.string().min(1).max(CONFIG_FILE_MAX).optional(),
+      restart: z.enum(CONFIG_RESTARTS).optional(),
+      ruling: ConfigRuling.optional(),
+    })
+    .strict()
+    .refine((r) => (r.patch === undefined) !== (r.file === undefined), { message: "must have exactly one of patch or file", path: ["patch"] })
+    .refine((r) => r.file === undefined || r.base !== undefined, { message: "is needed with a whole file", path: ["base"] }),
+  // The target's supervisor.yaml, its env values redacted, under the same grant.
+  z.object({ v, op: z.literal("config_show") }).strict(),
 ]);
 export type RemoteRequestV2 = z.infer<typeof RemoteRequestV2>;
 export type RemoteOp = RemoteRequestV2["op"];
@@ -131,6 +170,19 @@ export type UpgradeStage = (typeof UPGRADE_STAGES)[number];
  */
 export const RemoteUpgrade = z.looseObject({ v, event: z.literal("upgrade"), req: id, stage: z.enum(UPGRADE_STAGES), from: z.string().nullable(), to: z.string() });
 export type RemoteUpgrade = z.infer<typeof RemoteUpgrade>;
+
+/** A supervisor.yaml change's stages, as its events report them to the requester (ADR 0021 §3; design-A §2.1). */
+export const CONFIG_STAGES = ["waiting", "restarting", "applied", "rolled_back", "failed"] as const;
+export type ConfigStage = (typeof CONFIG_STAGES)[number];
+
+/**
+ * A supervisor.yaml change's event (ADR 0021 §3): about the supervisor, not a worker, so not a
+ * RemoteEvent; a requester routes `event: "config"` here first, as it does an upgrade's. `req` is the
+ * change's message id, `backup` the path the old file is (or will be) kept at. `rolled_back` and
+ * `failed` carry `step` and `error`. An older requester's RemoteEvent refuses it, and it is dropped.
+ */
+export const RemoteConfig = z.looseObject({ v, event: z.literal("config"), req: id, stage: z.enum(CONFIG_STAGES), backup: z.string() });
+export type RemoteConfig = z.infer<typeof RemoteConfig>;
 
 /** What a host answers to `room` (ADR 0020 §1), read loosely: a newer host's extra fields pass. */
 export const RoomReply = z.looseObject({

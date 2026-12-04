@@ -193,7 +193,7 @@ const Project = z.object({
 /** A usage percentage to hold at (BOB-321): a whole number, 1..100. */
 const UsagePercent = z.number().int().min(1).max(100);
 
-const SupervisorFile = z.object({
+export const SupervisorFile = z.object({
   /** BobNet name of the orchestrator session on this laptop. */
   orchestrator: z.string().refine(isValidSegment, "must be a valid BobNet name"),
   /** BobNet name the supervisor itself registers as. */
@@ -248,7 +248,9 @@ const SupervisorFile = z.object({
    * Anyone else is refused.
    * `upgrade: true` also lets it upgrade and restart this supervisor (ADR 0008 §2): off unless said,
    * apart from `spawn`; an entry has either or both. `land: [projects]` lets it run those projects'
-   * lands here (ADR 0020 §7), each with this laptop's own land config for the project.
+   * lands here (ADR 0020 §7), each with this laptop's own land config for the project. `config: true`
+   * lets it show and change this supervisor.yaml (ADR 0021 §1): its own grant, never implied by
+   * `upgrade`, and one the change itself can never set.
    */
   remote: z
     .record(
@@ -259,8 +261,9 @@ const SupervisorFile = z.object({
           upgrade: z.boolean().default(false),
           cleanup: z.boolean().default(false),
           land: z.array(z.string()).min(1).optional(),
+          config: z.boolean().default(false),
         })
-        .refine((e) => e.spawn !== undefined || e.upgrade || e.cleanup || e.land !== undefined, "must grant spawn, upgrade: true, cleanup: true, land, or more than one"),
+        .refine((e) => e.spawn !== undefined || e.upgrade || e.cleanup || e.land !== undefined || e.config, "must grant spawn, upgrade: true, cleanup: true, land, config: true, or more than one"),
     )
     .default({}),
   /**
@@ -431,6 +434,8 @@ export interface SupervisorConfig {
   remoteUpgrade: Set<string>;
   /** The remote requesters, by lowercase address, that may run a cleanup here (BOB-123). */
   remoteCleanup: Set<string>;
+  /** The remote requesters, by lowercase address, that may show and change this supervisor.yaml (ADR 0021 §1). */
+  remoteConfig: Set<string>;
   /** The remote requesters, by lowercase address, and the projects each may land here (ADR 0020 §7). */
   remoteLand: Map<string, Set<string>>;
   /** The laptops this one places its lands on, in order (§2); empty, none. */
@@ -601,11 +606,13 @@ export function parseSupervisorConfig(
   const remote = new Map<string, Map<string, Set<string>>>();
   const remoteUpgrade = new Set<string>();
   const remoteCleanup = new Set<string>();
+  const remoteConfig = new Set<string>();
   const remoteLand = new Map<string, Set<string>>();
   for (const [address, r] of Object.entries(file.remote)) {
     const may = new Map<string, Set<string>>();
     if (r.upgrade) remoteUpgrade.add(address.toLowerCase());
     if (r.cleanup) remoteCleanup.add(address.toLowerCase());
+    if (r.config) remoteConfig.add(address.toLowerCase());
     // As spawn's: a grant names a project configured here, and one this laptop can land (its own land command).
     for (const pKey of r.land ?? []) {
       const p = projects.get(pKey);
@@ -640,6 +647,7 @@ export function parseSupervisorConfig(
     remote,
     remoteUpgrade,
     remoteCleanup,
+    remoteConfig,
     remoteLand,
     landHosts: file.land_hosts,
     landRoomLoad: file.land_room_load,

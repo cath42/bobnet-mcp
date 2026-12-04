@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BoardAnswerEvent, BoardNoticeEvent, classifyRemote, compareVersions, LAND_OUTCOMES, parseRemoteRequest, readRemoteRequest, RemoteEvent, RemoteExit, RemoteLand, RemoteReply, RemoteRequestV1, RemoteRequestV2, RemoteUpgrade, RemoteWithheld, RoomReply, UPGRADE_TAG } from "../src/index.ts";
+import { BoardAnswerEvent, BoardNoticeEvent, classifyRemote, compareVersions, LAND_OUTCOMES, parseRemoteRequest, readRemoteRequest, RemoteEvent, RemoteExit, RemoteLand, RemoteReply, RemoteRequestV1, RemoteRequestV2, RemoteUpgrade, RemoteConfig, RemoteWithheld, RoomReply, UPGRADE_TAG, CONFIG_STAGES } from "../src/index.ts";
 import * as rc41 from "./fixtures/remote-rc41.ts";
 
 // The wire between supervisors (ADR 0007 §2, §9).
@@ -141,6 +141,70 @@ describe("replies and events", () => {
   it("refuses an event not in this version, and today's v-less ones", () => {
     expect(RemoteEvent.safeParse({ v: 2, event: "party", worker: "w_1", spawn_req: "m_1" }).success).toBe(false);
     expect(RemoteEvent.safeParse({ event: "exit", worker: "w_1", state: "done" }).success).toBe(false);
+  });
+});
+
+describe("config and config_show (ADR 0021 §1; BOB-158 design-A §2.1, BOB-306)", () => {
+  const BASE = "a".repeat(64);
+  const STEP = { path: ["projects", "helix", "rebase", "onto"], set: "origin/main" };
+  const valid = [
+    { v: 2, op: "config", patch: [STEP] },
+    { v: 2, op: "config", patch: [STEP, { path: ["land_hosts", 0], set: "ubu1" }, { path: ["concurrency"], unset: true }, { path: ["usage_hold_at"], set: { weekly: 80 } }], base: BASE, restart: "now" },
+    { v: 2, op: "config", file: "orchestrator: Bob\nprojects: {}\n", base: BASE, ruling: { ref: "Q-31" } },
+    { v: 2, op: "config", patch: [STEP], ruling: { words: "yes", where: "board Q-40", when: "2026-12-03" } },
+    { v: 2, op: "config_show" },
+  ];
+  it.each(valid.map((b) => [b.op, b]))("parses a valid %s", (_op, body) => {
+    expect(parseRemoteRequest(body)).toEqual({ v: 2, request: body });
+  });
+
+  const invalid: Array<[string, Record<string, unknown>, RegExp]> = [
+    ["neither patch nor file", { v: 2, op: "config" }, /^bad request: patch must have exactly one of patch or file$/],
+    ["both patch and file", { v: 2, op: "config", patch: [STEP], file: "x: 1", base: BASE }, /^bad request: patch must have exactly one of patch or file$/],
+    ["a whole file without base", { v: 2, op: "config", file: "x: 1" }, /^bad request: base is needed with a whole file$/],
+    ["a base that isn't a sha256", { v: 2, op: "config", patch: [STEP], base: "abc" }, /^bad request: base must be a sha256/],
+    ["an empty patch", { v: 2, op: "config", patch: [] }, /^bad request: patch /],
+    ["over 50 steps", { v: 2, op: "config", patch: Array.from({ length: 51 }, () => STEP) }, /^bad request: patch /],
+    ["a file over 64 KB", { v: 2, op: "config", file: "x".repeat(64 * 1024 + 1), base: BASE }, /^bad request: file /],
+    ["a step with both set and unset", { v: 2, op: "config", patch: [{ path: ["a"], set: 1, unset: true }] }, /^bad request: patch\.0[. ]/],
+    ["a step with an empty path", { v: 2, op: "config", patch: [{ path: [], set: 1 }] }, /^bad request: patch\.0[. ]/],
+    ["a negative index", { v: 2, op: "config", patch: [{ path: ["land_hosts", -1], set: "x" }] }, /^bad request: patch\.0[. ]/],
+    ["restart no (a file not restarted onto has no trial)", { v: 2, op: "config", patch: [STEP], restart: "no" }, /^bad request: restart /],
+    ["a ruling that is neither a ref nor words", { v: 2, op: "config", patch: [STEP], ruling: { ref: "BOB-1" } }, /^bad request: ruling[. ]/],
+    ["a path to write", { v: 2, op: "config", patch: [STEP], to: "/tmp/policy.yaml" }, /^bad request: to is not allowed$/],
+    ["config_show with a key", { v: 2, op: "config_show", env: true }, /^bad request: env is not allowed$/],
+  ];
+  it.each(invalid)("refuses %s", (_what, body, error) => {
+    expect(RemoteRequestV2.safeParse(body).success).toBe(false);
+    expect(parseRemoteRequest(body)).toEqual({ v: 2, re: body["op"], error: expect.stringMatching(error) });
+  });
+
+  it("an event is { v: 2, event: config, req, stage, backup, ... }, each stage", () => {
+    expect([...CONFIG_STAGES]).toEqual(["waiting", "restarting", "applied", "rolled_back", "failed"]);
+    for (const stage of CONFIG_STAGES) {
+      const body = { v: 2, event: "config", req: "m_1", stage, backup: "/c/backups/supervisor.yaml.20261203T101500.abcd1234", step: "listen", extra: "kept" };
+      expect(RemoteConfig.parse(body)).toEqual(body);
+    }
+    for (const bad of [{ stage: "installed" }, { req: undefined }, { backup: undefined }, { v: 1 }, { event: "upgrade" }])
+      expect(RemoteConfig.safeParse({ v: 2, event: "config", req: "m_1", stage: "applied", backup: "/b", ...bad }).success).toBe(false);
+    expect(RemoteUpgrade.safeParse({ v: 2, event: "config", req: "m_1", stage: "applied", backup: "/b", from: "a", to: "b" }).success).toBe(false);
+  });
+
+  it("an older target (rc.41's wire, as every release before it) refuses both ops as bad requests, so it changes nothing", () => {
+    for (const body of [{ v: 2, op: "config", patch: [STEP] }, { v: 2, op: "config_show" }]) {
+      expect(rc41.parseRemoteRequest(body)).toEqual({ v: 2, re: body.op, error: expect.stringMatching(/^bad request: op /) });
+      expect(rc41.readRemoteRequest(JSON.stringify(body))).toMatchObject({ v: 2, re: body.op });
+    }
+  });
+
+  it("an older requester refuses the event, so it is logged and dropped; this one's RemoteEvent does too", () => {
+    for (const stage of CONFIG_STAGES) {
+      const body = { v: 2, event: "config", req: "m_1", stage, backup: "/b" };
+      expect(rc41.RemoteEvent.safeParse(body).success).toBe(false);
+      expect(rc41.RemoteExit.safeParse(body).success).toBe(false);
+      expect(RemoteEvent.safeParse(body).success).toBe(false);
+      expect(classifyRemote(JSON.stringify(body))?.kind).toBe("event");
+    }
   });
 });
 

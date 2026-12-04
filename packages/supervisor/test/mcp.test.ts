@@ -79,6 +79,7 @@ describe("orchestrator MCP server", () => {
       [
         "answer_request",
         "audit_log",
+        "change_supervisor_config",
         "cleanup",
         "list_projects",
         "list_workers",
@@ -89,6 +90,7 @@ describe("orchestrator MCP server", () => {
         "order_run_queue",
         "run_slots",
         "reset_worker",
+        "show_supervisor_config",
         "spawn_worker",
         "stop_worker",
         "tail_worker",

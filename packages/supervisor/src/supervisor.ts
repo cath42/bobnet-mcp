@@ -70,6 +70,7 @@ import { type Episode, holds, KIND_NAME, type LimitHit, limitKey, MAX_ATTEMPTS, 
 import { ACTIVE_STATES, type HoldRow, newWorkerId, type ParkedRow, type RemoteAskRow, type RemoteSentRow, type RemoteWorkerRow, type RequestRow, type Store, type WorkerRow, type WorkerState } from "./store.ts";
 import { type Outcome, type QueryFn, sumTokens, type Usage, WorkerRun, type WorkerRunOptions, workerEnv, ZERO_USAGE } from "./worker.ts";
 import { WORKER_SERVER, workerTools } from "./worker-tools.ts";
+import { type ChangeAsk, checkChange, ConfigRefused, configShow, stageChange } from "./config-change.ts";
 import { GitReleases, overdueNotice, UPGRADE_READY_MS, UpgradeRefused, type Releases, upgradeNotice, Upgrades, type WaitingOn } from "./upgrade.ts";
 import ownPackage from "../package.json" with { type: "json" };
 
@@ -175,7 +176,7 @@ const WITHHELD = "[withheld: looks like a credential]";
 const REMOTE_RESTARTED = "the target restarted while handling it; list shows whether it ran";
 
 /** A request's ttl_seconds (§2): one the broker hasn't delivered by then is dropped, so it never starts late. */
-const remoteTtl = (op: string) => (op === "room" ? 10 : op === "spawn" || op === "upgrade" || op === "cleanup" || op === "land" ? 30 : 20);
+const remoteTtl = (op: string) => (op === "room" ? 10 : op === "spawn" || op === "upgrade" || op === "cleanup" || op === "land" || op === "config" ? 30 : 20);
 /**
  * How long the requester waits for a reply: the ttl and 30 s; a spawn that joins a board session can
  * take a minute, and an upgrade's reply waits for its git fetch and checks (ADR 0008 §2), so 90 s each.
@@ -324,6 +325,15 @@ function fitCleanup(o: CleanupOutcome): Record<string, unknown> {
     if (fits(view)) return listed === 50 ? view : { ...view, truncated: true };
   }
   return { dry_run: o.dry_run, trigger: o.trigger, ...(o.report ? { freed_bytes: o.report.freed_bytes } : {}), truncated: true, note: "too many projects to list; the audit log has it" };
+}
+
+/** config_show's reply cut to fit the body: the text's head, `truncated` when cut, so a patch is still possible. */
+function fitConfigShow(o: Record<string, unknown>): Record<string, unknown> {
+  if (fits(o)) return o;
+  const text = String(o["text"]);
+  let n = text.length;
+  while (n > 0 && !fits({ ...o, text: text.slice(0, n), truncated: true })) n = Math.floor(n * 0.9);
+  return { ...o, text: text.slice(0, n), truncated: true, note: "too long for one message: its head only; send a patch, or read it on the laptop" };
 }
 
 /** A request in `list` (§2): the `request` event's fields and its state, the input left to the `request` op. */
@@ -563,6 +573,9 @@ export class Supervisor {
   private restartingInto: string | null = null;
   /** What an upgrade's exit runs: the shutdown, with EXIT_UPGRADE (bin.ts). */
   private readonly restartForUpgrade: () => void;
+  /** Where supervisor.yaml is, for its changes (ADR 0021); null: none here. */
+  private readonly configDir: string | null;
+  private readonly configEnv: NodeJS.ProcessEnv;
   private ciTimer: NodeJS.Timeout | null = null;
   private libraryTimer: NodeJS.Timeout | null = null;
   private readonly library: LibrarySync;
@@ -611,6 +624,13 @@ export class Supervisor {
     releases?: Releases | null;
     /** An upgrade's exit (§4): shuts down and exits 75. Without it, an upgrade that switched is only logged. */
     restart?: () => void;
+    /**
+     * The config folder supervisor.yaml was read from (ADR 0021): a change is staged there. Without it
+     * (tests that don't say), the config ops are refused, so no test touches ~/.config/bobnet.
+     */
+    configDir?: string;
+    /** What a config change's preflight reads the broker's config and credentials from (start's: process.env); tests give their own. */
+    configEnv?: NodeJS.ProcessEnv;
     /** The cleanup's clock, free space, commands and waits (BOB-123); tests give their own. */
     cleanup?: Partial<Pick<CleanupDeps, "now" | "freeBytes" | "run" | "commands" | "stepTimeoutMs" | "slotWaitMs" | "config" | "playwrightDir" | "pnpmStorePath" | "processes" | "logsDir">>;
     /** The usage limits' clock (BOB-188 §11): Date.now unless a test says. */
@@ -620,6 +640,8 @@ export class Supervisor {
   }) {
     this.now = deps.now ?? Date.now;
     this.detect = deps.detect ?? findSecret;
+    this.configDir = deps.configDir ?? null;
+    this.configEnv = deps.configEnv ?? process.env;
     this.restartForUpgrade = deps.restart ?? (() => this.log.error("an upgrade switched current, but this supervisor has no restart to run: restart it by hand"));
     const releases = deps.releases !== undefined ? deps.releases : deps.config.upgrade ? new GitReleases(deps.config.upgrade) : null;
     this.upgrades = new Upgrades({
@@ -1531,6 +1553,8 @@ export class Supervisor {
       this.store.audit(msg.from, out["ok"] ? "remote:answer" : "remote:refused", this.store.request(a.id)?.worker_id ?? null, { ...detail, ...notResumed, ...(out["ok"] ? {} : { error: out["error"] }) });
     }
     // Every upgrade request is audited as one, refused or not (ADR 0008 §2), with the tag it asked for.
+    // So is every config change (ADR 0021 §3; design-A §4), and its staging at waiting once it is accepted.
+    else if (!withheld && op === "config") this.auditConfig(msg.from, msg.id, "request" in read && read.request.op === "config" ? read.request : null, out);
     else if (!withheld && op === "upgrade") this.store.audit(msg.from, "remote:upgrade", null, { message: msg.id, ok: out["ok"] === true, ...("request" in read && read.request.op === "upgrade" ? { tag: read.request.tag } : {}), ...(out["ok"] ? { from: out["from"], to: out["to"] } : { error: out["error"] }) });
     else if (!withheld) this.store.audit(msg.from, out["ok"] ? `remote:${op}` : "remote:refused", worker, { message: msg.id, ...(out["ok"] ? {} : { error: out["error"] }) });
     this.sendRemote(msg.from, text, msg.id);
@@ -2407,6 +2431,14 @@ export class Supervisor {
         }
       case "land_status":
         return this.landHost.status(from, req.id);
+      case "config":
+      case "config_show": {
+        // Its own grant (ADR 0021 §1): off unless the entry says config: true; never implied by upgrade.
+        if (!this.config.remoteConfig.has(from.toLowerCase())) throw new SupervisorError(`${from} may not show or change this supervisor.yaml: its remote entry has no config: true`);
+        if (req.op === "config_show") return fitConfigShow(this.configShowHere());
+        const { v: _v, op: _op, ...ask } = req;
+        return this.configAsk({ req: msgId, requester: from, ...ask });
+      }
     }
   }
 
@@ -2530,6 +2562,107 @@ export class Supervisor {
     }
     if (r["ok"] !== true) throw new SupervisorError(`${laptop}'s reply to the upgrade was withheld (it looked like a credential to the broker); its stages still come as notices`);
     return { laptop: laptopOf(to), from: r["from"], to: r["to"], restart: restart ?? "when_idle", note };
+  }
+
+  // ---------- supervisor.yaml changes (ADR 0021; BOB-158 build A) ----------
+
+  /** The config folder, or why the config ops can't run here. */
+  private configFolder(): string {
+    if (!this.configDir) throw new SupervisorError(`this supervisor wasn't started with its config folder, so it can't show or change supervisor.yaml`);
+    return this.configDir;
+  }
+
+  private configShowHere(): Record<string, unknown> {
+    return { ...configShow(this.configFolder()) };
+  }
+
+  /**
+   * A change asked of this supervisor, by another laptop's (`requester` its address) or this laptop's
+   * orchestrator: every check before the reply (design-A §2.4), then the new text staged with its
+   * marker at `waiting`. The restart onto it is build B's; until then it waits there.
+   */
+  private configAsk(ask: ChangeAsk): Record<string, unknown> {
+    const dir = this.configFolder();
+    let c: ReturnType<typeof checkChange>;
+    try {
+      c = checkChange(dir, ask, { env: this.configEnv });
+    } catch (err) {
+      throw err instanceof ConfigRefused ? new SupervisorError(err.message) : err;
+    }
+    const { superseded } = stageChange(dir, ask, c);
+    // A change still waiting is replaced (§3.1): it ends failed, superseded, in the audit as its own stage.
+    if (superseded) this.store.audit(superseded.requester, "remote:config", null, { message: superseded.req, stage: "failed", backup: superseded.backup, error: `superseded by ${ask.req}` });
+    const { text: _text, ...rest } = c;
+    return { ...rest, staged: true };
+  }
+
+  /**
+   * A config change's audit rows (design-A §4), on this laptop: the request, accepted or refused, with
+   * the hashes, backup, class, ruling, restart and the redacted diff (or the error); once accepted, the
+   * `waiting` stage too. `ask` is null for a request that didn't parse.
+   */
+  private auditConfig(actor: string, req: string, ask: { ruling?: unknown; restart?: string | undefined } | null, out: Record<string, unknown>): void {
+    const ruling = ask?.ruling !== undefined ? { ruling: ask.ruling } : {};
+    if (out["ok"] !== true) {
+      this.store.audit(actor, "remote:config", null, { message: req, ok: false, ...ruling, ...(ask?.restart ? { restart: ask.restart } : {}), error: out["error"] });
+      return;
+    }
+    const pick = { from: out["from"], to: out["to"], backup: out["backup"], class: out["class"], restart: out["restart"] };
+    this.store.audit(actor, "remote:config", null, { message: req, ok: true, ...pick, ...ruling, diff: out["diff"] });
+    this.store.audit(actor, "remote:config", null, { message: req, stage: "waiting", backup: out["backup"], restart: out["restart"], ...ruling });
+  }
+
+  /**
+   * The orchestrator's change_supervisor_config (ADR 0021 §1): this laptop's in process, with no grant
+   * (the tool's token is the authority); another's as a `v: 2` request under its `config: true` grant.
+   * The result is the reply: refused with every reason, or accepted with the backup it will write.
+   */
+  async changeSupervisorConfig(laptop: string, ask: Omit<ChangeAsk, "req" | "requester">): Promise<Record<string, unknown>> {
+    const note = "staged at waiting: it is checked again, backed up and restarted onto at idle (or now), and rolled back by itself if the supervisor doesn't come back (BOB-158 build B)";
+    if (this.isHere(laptop)) {
+      const req = `local_${randomUUID().slice(0, 8)}`;
+      let r: Record<string, unknown>;
+      try {
+        r = this.configAsk({ req, requester: "orchestrator", ...ask });
+      } catch (err) {
+        this.auditConfig("orchestrator", req, ask, { ok: false, error: (err as Error).message });
+        throw err;
+      }
+      this.auditConfig("orchestrator", req, ask, { ok: true, ...r });
+      return { laptop: this.laptop, ...r, note };
+    }
+    const to = await this.remoteTarget(laptop);
+    const body = { v: 2 as const, op: "config" as const, ...ask };
+    // A message body is at most LIMITS.bodyChars: a whole file past that can't travel; a patch can.
+    if (JSON.stringify(body).length > REMOTE_FIT_CHARS) throw new SupervisorError(`the change is ${JSON.stringify(body).length} characters, too big for one message (${REMOTE_FIT_CHARS}): send it as a patch`);
+    const out = await this.remoteRequest(to, body);
+    if (out.outcome !== "reply") throw new SupervisorError(out.outcome === "unknown" ? out.error : `no reply from ${laptop} to the config change`);
+    const r = out.reply;
+    if (r["ok"] === false) {
+      const error = typeof r["error"] === "string" ? r["error"] : `${laptop} refused the config change`;
+      if (/^bad request: op /.test(error)) throw new SupervisorError(`${laptop}'s supervisor has no config op (a release before it); upgrade it first. Its reply: ${error}`);
+      throw new SupervisorError(error);
+    }
+    if (r["ok"] !== true) throw new SupervisorError(`${laptop}'s reply to the config change was withheld (it looked like a credential to the broker); its audit log has the change`);
+    const { v: _v, re: _re, req: _req, ok: _ok, ...rest } = r;
+    return { laptop: laptopOf(to), ...rest, note };
+  }
+
+  /** The orchestrator's show_supervisor_config: this laptop's in process; another's under its `config: true` grant. */
+  async showSupervisorConfig(laptop: string): Promise<Record<string, unknown>> {
+    if (this.isHere(laptop)) return { laptop: this.laptop, ...this.configShowHere() };
+    const to = await this.remoteTarget(laptop);
+    const out = await this.remoteRequest(to, { v: 2, op: "config_show" });
+    if (out.outcome !== "reply") throw new SupervisorError(out.outcome === "unknown" ? out.error : `no reply from ${laptop} to config_show`);
+    const r = out.reply;
+    if (r["ok"] === false) {
+      const error = typeof r["error"] === "string" ? r["error"] : `${laptop} refused config_show`;
+      if (/^bad request: op /.test(error)) throw new SupervisorError(`${laptop}'s supervisor has no config_show op (a release before it); upgrade it first. Its reply: ${error}`);
+      throw new SupervisorError(error);
+    }
+    if (r["ok"] !== true) throw new SupervisorError(`${laptop}'s supervisor.yaml was withheld (something in it looked like a credential to the broker)`);
+    const { v: _v, re: _re, req: _req, ok: _ok, ...rest } = r;
+    return { laptop: laptopOf(to), ...rest };
   }
 
   // ---------- Disk cleanup (BOB-123) ----------
