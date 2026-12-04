@@ -9,7 +9,8 @@ feature: BOB-158
 - **Status:** accepted (Casper, Q-31 a, 2026-12-03: as written, with its own `config` grant; proposed by Toad,
   2026-11-30). This is for BOB-158 (session `BOB-158 design A`). The build is `architecture/bob158/design-A.md`,
   built at v2 6134115 and 1a32c12, and reviewed in `architecture/reviews/bob158-A.md`. It extends ADR 0008 (the
-  restart path) and amends §6 for config changes only. Line numbers are at bc3c577.
+  restart path) and amends §6 for config changes only. Line numbers are at bc3c577. Amended for BOB-336
+  (2026-12-04, Casper): env values without a secret are poe's (the last section).
 
 ## Context
 
@@ -62,7 +63,8 @@ feature: BOB-158
    - **`hand`, always refused:** `name`, `orchestrator`, `team`, `state_dir`, `upgrade`, `remote.*.upgrade` and
      `remote.*.config`.
    - **`casper`, refused without his recorded ruling:** the rest of `remote`, containment, unsandboxed commands
-     and `env`. The ruling uses ADR 0018's shape and is recorded, not looked up.
+     and secret-bearing `env` (an env value without a secret is `poe`'s: the amendment below). The ruling uses
+     ADR 0018's shape and is recorded, not looked up.
    - **`poe`:** the rest.
 
    A test fails on any schema key the table doesn't classify.
@@ -96,3 +98,68 @@ feature: BOB-158
   - A key this release's schema doesn't have is refused, not classed.
   - On another laptop, a whole `file` must fit one message (the 16 KB body), so about 15 KB. Over that, send a
     patch. In process, the cap is 64 KB.
+
+## Amendment, BOB-336 (2026-12-04): an env value without a secret is poe's
+
+Casper, 2026-12-04, to poe, "Second", choosing poe's option "ok, and env settings without secrets are poe's".
+The trigger was `LAND_SCREENSHOTS: container` in helix's `runs.web-browser-tests.env`. Code is at a538495.
+
+1. **The rule, fail-closed.** `envClass(name, value)` in `config-change.ts` is `poe` only when all of these hold;
+   anything else is `casper`, with the first reason that failed (the reason names the check, never the value):
+   - **The name** has none of these parts, in any case, anywhere in it: `KEY`, `TOKEN`, `SECRET`, `PASS`,
+     `PWD`, `CRED`, `AUTH`, `PRIVATE`, `COOKIE`, `SESSION`, `DSN`, `CERT`, `SALT`, `SIGN`, `BEARER`, `JWT`
+     (a constant, `SECRET_NAME_PARTS`). A substring, so `KEYBOARD` is Casper's too: over-matching costs one
+     question, under-matching a credential.
+   - **The value** is one line, at most 256 characters, and:
+     - `findSecret(value)` and `findSecret(name + "=" + value)` are both null (`protocol/src/secrets.ts:43`,
+       the broker's own detector: known token shapes, PEM and PuTTY blocks, assignments);
+     - it has no URL userinfo: no match of `/:\/\/[^\/\s@]*@/` (`postgres://u:p@h`, `http://u:p@proxy`);
+     - it has no token-like run: no 20 or more characters in a row from `[A-Za-z0-9+/=_-]` that hold both a
+       letter and a digit (an unknown API key, a hex digest; a plain path rarely has both).
+
+   No allowlist in the file: it would be a new key, itself Casper's, and a false `casper` costs one question.
+   Adding a name part or a value check is anyone's change (stricter); removing one is Casper's.
+
+2. **What a change is classed by.** Each changed env key is judged by its name and **every value it has on
+   either side**: the old one, the new one, or the one there is. So setting, changing and removing a key are
+   `poe` only if the name and each value present pass; a rename is a removal and an add, each judged. A secret
+   replaced by a plain value is `casper` (the old value fails). An empty `env: {}` added or removed is `poe`.
+   The change's class is still the highest of its keys, so a change that mixes a plain and a secret env key,
+   or a plain env key and any other `casper` key, is `casper`.
+
+3. **Where it applies.** Only to a leaf under these schema paths (`schemaPath` of the changed path):
+   `projects.*.env.*`, `projects.*.roles.*.env.*` and `projects.*.runs.*.env.*` (a constant, `ENV_PATHS`).
+   - `KEY_CLASS` keeps `projects.*.env` and `projects.*.roles.*.env` as `casper`, and gains
+     `"projects.*.runs.*.env": "casper"`, so the table alone still says `casper`. `classify` takes the two
+     parsed files, and narrows a leaf at an `ENV_PATHS` path to `envClass` of it. Nothing else narrows.
+   - The rest of `runs.*` (`command`, `args`, `cwd`, `roles`, `timeout_minutes`, `slot`) stays `casper` through
+     `projects.*.runs`: those are commands run outside the sandbox. A new run, or a removed one, is its
+     `command` changing, so it is `casper` whatever its env.
+   - `land.env_command` and `land.requires_env` stay `casper`: they fetch or name credentials, they aren't
+     values.
+
+4. **What `config_show` shows.** `redact` judges each current env value by the same `envClass`, and shows a
+   `poe` one as it is; only a `casper` one becomes `<redacted>`. So poe sees what he may change, and nothing he
+   may not. The `diff` in replies, events and the audit uses the same `redact`, so a plain value shows in it and
+   a secret doesn't (judged on the side it is on). `withholdBody` still runs on every reply.
+   - `<redacted>` keeps its meaning: in a patch or a whole file, an env value that is exactly `<redacted>`
+     takes the current value (`restoreRedacted`), **before** classifying. A kept value is no change, so it has
+     no class. A plain value sent back as shown is no change either.
+   - `<redacted>` with no current value to keep is refused, as now. A value of `<redacted>` is never written.
+
+5. **What the audit records.** The `remote:config` row (`supervisor.ts:2659`) adds `env`: one entry per changed
+   env key, `{ path, class, reason? }`. `path` is the dotted path, `class` is `poe` or `casper`, and `reason` is
+   given for `casper` (`name:TOKEN`, `value:github_token`, `value:userinfo`, `value:token-run`,
+   `value:multiline`, `value:long`). It never holds a value; the redacted diff is still the only text. A refusal
+   for want of a ruling lists each `casper` env key with its reason, so poe knows what to ask Casper.
+
+6. **Tests Luigi adds** (BOB-336 AC1): `LAND_SCREENSHOTS: container` in a `runs.*.env` is `poe`; `API_KEY: x` is
+   `casper` (name); a plain name with a `ghp_…` value, a userinfo URL, a 40-hex value or a two-line value is
+   `casper`; removing a secret-named key, and a secret replaced by a plain value, are `casper`; one change with a
+   plain and a secret env key is `casper`; a `runs.*.command` change with a plain env is `casper`;
+   `config_show` shows the plain value and redacts the other; a `<redacted>` and a plain value sent back as
+   shown change nothing; the audit row's `env` entries carry no value.
+
+- **What it can't catch.** A short secret under a plain name (`DB_X: hunter22`). The name is the main line, and
+  a credential under a name that hides it is already a mistake in the file; the value checks are the second.
+  Casper accepted that residue with "env settings without secrets are poe's".
