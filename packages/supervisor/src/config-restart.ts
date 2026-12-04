@@ -187,7 +187,7 @@ export class ConfigRestarts {
         diff = `(no diff: ${(err as Error).message})`;
       }
       this.host.emit(m.requester, m.req, { ...base, stage: "applied", diff });
-    } else if (m.stage === "rolled_back") this.host.emit(m.requester, m.req, { ...base, stage: "rolled_back", step: m.step ?? "start", error: m.error ?? "" });
+    } else if (m.stage === "rolled_back") this.host.emit(m.requester, m.req, { ...base, stage: "rolled_back", step: m.step ?? "start", error: m.error ?? "", restored: m.restored !== false });
     else if (m.stage === "failed") this.host.emit(m.requester, m.req, { ...base, stage: "failed", step: m.step ?? "wait", error: m.error ?? "" });
     else return;
     clearChange(dir);
@@ -313,13 +313,15 @@ export async function trialStep<T>(trial: Trial, part: "start" | "listen", run: 
 }
 
 function rollBack(dir: string, m: ConfigMarker, step: string, error: string, opts: TrialOpts): void {
-  let restored = "";
+  let restored = true;
+  let why = "";
   try {
     writeAtomic(join(dir, CONFIG_FILE), readFileSync(m.backup, "utf8"));
   } catch (err) {
-    restored = `; the backup couldn't be restored (${message(err)}): restore it by hand`;
+    restored = false;
+    why = `; the backup couldn't be restored (${message(err)})`;
   }
-  writeMarker(dir, { ...m, stage: "rolled_back", step, error: `${error}${restored}`, at: (opts.now?.() ?? new Date()).toISOString() });
+  writeMarker(dir, { ...m, stage: "rolled_back", step, error: `${error}${why}`, restored, at: (opts.now?.() ?? new Date()).toISOString() });
   opts.log.error("supervisor.yaml change rolled back", { req: m.req, step, error, backup: m.backup });
   opts.exit(1);
 }
@@ -353,7 +355,9 @@ export function configTrial(dir: string, opts: TrialOpts): Trial {
       } catch {
         // No file: the trial's start fails, and it rolls back.
       }
-      if (now === m.from && existsSync(join(dir, STAGED_FILE))) {
+      // The positive check (review m2): the old file means the rename wasn't done; the new one, or
+      // anything else (missing, neither), is tried, so a bad file fails its trial and rolls back.
+      if (now !== m.to && now === m.from) {
         rmSync(m.backup, { force: true });
         return before("restarted between the marker and the rename: supervisor.yaml is the old file");
       }
@@ -398,8 +402,14 @@ export function configNotice(laptop: string, e: Record<string, unknown>): string
       return `${laptop}: supervisor restarting onto the changed supervisor.yaml (backup ${backup})`;
     case "applied":
       return `${laptop}: supervisor.yaml change applied (backup ${backup})`;
-    case "rolled_back":
-      return `${laptop}: supervisor.yaml change rolled back at ${STEPS[String(e["step"])] ?? String(e["step"])}: ${String(e["error"])} (backup restored ${backup})`;
+    case "rolled_back": {
+      const at = `${laptop}: supervisor.yaml change rolled back at ${STEPS[String(e["step"])] ?? String(e["step"])}: ${String(e["error"])}`;
+      if (e["restored"] === false) {
+        const dir = backup.replace(/\/backups\/[^/]+$/, "");
+        return `${at}; rolled back, but the backup could NOT be restored: supervisor.yaml there is still the new file; cp ${backup} ${dir}/${CONFIG_FILE} by hand`;
+      }
+      return `${at} (backup restored ${backup})`;
+    }
     default: {
       const step = String(e["step"] ?? "");
       return `${laptop}: supervisor.yaml change not applied${step && step !== "wait" ? ` at ${STEPS[step] ?? step}` : ""}: ${String(e["error"])}`;

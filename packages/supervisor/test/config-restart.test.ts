@@ -489,6 +489,19 @@ describe("B3 the trial start in bin.ts (BOB-315)", () => {
     expect(readMarker(half.cfg.dir)).toMatchObject({ stage: "failed", step: "wait" });
     expect(existsSync(half.backup)).toBe(false);
 
+    // B3 by the positive check (review m2): the old file with no staged file is still the rename not done.
+    const gone = await switched("restarting");
+    writeFileSync(join(gone.cfg.dir, "supervisor.yaml"), gone.old);
+    rmSync(join(gone.cfg.dir, STAGED_FILE), { force: true });
+    const t5 = trialOpts();
+    expect(configTrial(gone.cfg.dir, t5.opts).trying).toBe(false);
+    expect(readMarker(gone.cfg.dir)).toMatchObject({ stage: "failed", step: "wait" });
+    expect(gone.cfg.text()).toBe(gone.old);
+    // Neither file (missing): tried, so the trial fails and rolls back.
+    const neither = await switched("restarting");
+    rmSync(join(neither.cfg.dir, "supervisor.yaml"), { force: true });
+    expect(configTrial(neither.cfg.dir, trialOpts().opts).trying).toBe(true);
+
     const rb = await switched("rolled_back", { step: "listen", error: "x" });
     writeFileSync(join(rb.cfg.dir, "supervisor.yaml"), rb.old);
     const t4 = trialOpts();
@@ -526,6 +539,22 @@ describe("B3 the trial start in bin.ts (BOB-315)", () => {
     expect(t.exits).toEqual([1]);
     expect(r.cfg.text()).toBe(r.old);
     expect(readMarker(r.cfg.dir)).toMatchObject({ stage: "rolled_back", step: "start", error: "no broker for you" });
+  });
+
+  it("a missing backup at the rollback: rolled_back with restored false, the new file still there, the notice says so (review m1)", async () => {
+    const r = await switched("restarting");
+    const t = trialOpts();
+    const trial = configTrial(r.cfg.dir, t.opts);
+    rmSync(r.backup, { force: true });
+    await expect(trialStep(trial, "start", async () => Promise.reject(new Error("no broker")))).rejects.toThrow("no broker");
+    expect(t.exits).toEqual([1]);
+    expect(r.cfg.text()).toBe(r.next);
+    const m = readMarker(r.cfg.dir)!;
+    expect(m).toMatchObject({ stage: "rolled_back", step: "start", restored: false });
+    expect(m.error).toMatch(/^no broker; the backup couldn't be restored/);
+    expect(configNotice("ubu1", { stage: "rolled_back", backup: "/c/backups/b1", step: "start", error: "x", restored: false })).toBe(
+      "ubu1: supervisor.yaml change rolled back at start: x; rolled back, but the backup could NOT be restored: supervisor.yaml there is still the new file; cp /c/backups/b1 /c/supervisor.yaml by hand",
+    );
   });
 
   it("an uncaught error during the trial rolls back; outside a trial a failed step is the caller's", async () => {
@@ -666,8 +695,11 @@ describe("B6 AC3: the trial rolls back by itself (BOB-318)", () => {
     const held = await holdPort();
     servers.push(held.srv);
     const was = s.cfg.text();
-    const r = await s.change({ patch: [{ path: ["mcp_port"], set: held.port }] });
+    // mcp_port is set by hand (review M2): a change the op may make goes through, and the file is then
+    // given the held port too; neither from nor to, it is still tried (review m2).
+    const r = await s.change({ patch: [{ path: ["concurrency"], set: 3 }] });
     await until(() => s.ubu.restarts.length === 1);
+    writeFileSync(join(s.cfg.dir, "supervisor.yaml"), s.cfg.text().replace(/mcp_port: \d+/, `mcp_port: ${held.port}`));
     expect(s.cfg.text()).toContain(`mcp_port: ${held.port}`);
     // The trial boot, as bin.ts runs it: start passes, the listen fails.
     const first = await rebootUbu(s);

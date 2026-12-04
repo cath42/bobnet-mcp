@@ -322,7 +322,7 @@ describe("A4 key classes (BOB-309)", () => {
 
   it("§5's table as written: identity and trust roots hand, containment and commands Casper's, tuning poe's", () => {
     const of = (path: Array<string | number>) => keyClass(schemaPath(path)!);
-    for (const p of [["name"], ["orchestrator"], ["team"], ["state_dir"], ["upgrade", "repo"], ["remote", "a@b", "upgrade"], ["remote", "a@b", "config"]]) expect(of(p)).toBe("hand");
+    for (const p of [["name"], ["orchestrator"], ["team"], ["state_dir"], ["upgrade", "repo"], ["remote", "a@b", "upgrade"], ["remote", "a@b", "config"], ["mcp_port"]]) expect(of(p)).toBe("hand");
     for (const p of [
       ["remote", "a@b", "spawn", "helix"],
       ["remote", "a@b", "cleanup"],
@@ -339,6 +339,7 @@ describe("A4 key classes (BOB-309)", () => {
       ["projects", "h", "roles", "r", "permission_mode"],
       ["projects", "h", "roles", "r", "lead"],
       ["projects", "h", "roles", "r", "dir"],
+      ["projects", "h", "roles", "r", "name"],
     ])
       expect(of(p)).toBe("casper");
     for (const p of [["concurrency"], ["land_hosts"], ["usage_hold_at", "weekly"], ["cleanup", "logs", "keep_days"], ["projects", "h", "rebase", "onto"], ["projects", "h", "land", "linux"], ["projects", "h", "land", "target"], ["projects", "h", "roles", "r", "model"]]) expect(of(p)).toBe("poe");
@@ -365,6 +366,14 @@ describe("A4 key classes (BOB-309)", () => {
     );
     await expect(s.change({ patch: [{ path: ["projects", "helix", "flavour"], set: "x" }] })).rejects.toThrow("not a key of supervisor.yaml in this release: projects.helix.flavour");
     untouched(s.cfg, was);
+    // A lead role's name decides whether it is the orchestrator (review M1): Casper's.
+    const led = was.replace("      homer:\n", "      homer:\n        lead: true\n");
+    writeFileSync(join(s.cfg.dir, "supervisor.yaml"), led);
+    await expect(s.change({ patch: [{ path: ["projects", "helix", "roles", "homer", "name"], set: "Bob" }] })).rejects.toThrow(
+      "Casper's keys, refused without his ruling (ruling: { ref } or { words, where, when }): projects.helix.roles.homer.name",
+    );
+    untouched(s.cfg, led);
+    writeFileSync(join(s.cfg.dir, "supervisor.yaml"), was);
     const r = await s.change({ patch: [{ path: ["projects", "helix", "land"], set: { command: ["pnpm", "land"] } }], ruling: { ref: "Q-40" } });
     expect(r).toMatchObject({ class: "casper", keys: { casper: ["projects.helix.land.command"] } });
     expect(readMarker(s.cfg.dir)).toMatchObject({ class: "casper", ruling: { ref: "Q-40" }, stage: "waiting" });
@@ -395,7 +404,7 @@ describe("A5 the preflight on the new text (BOB-310; AC2)", () => {
     await expect(s.change({ patch: [{ path: ["concurrency", "max"], set: 3 }] })).rejects.toThrow("concurrency.max: concurrency is a value, not a map or a list");
     // Every reason found, in §2.4's order: base, then a hand key, then the preflight.
     const err = await s.change({ base: sha256("old"), patch: [{ path: ["name"], set: "sup2" }, { path: ["mcp_port"], set: 80 }] }).catch((e: Error) => e.message);
-    expect(err).toMatch(/^supervisor\.yaml not changed: base [0-9a-f]{12}… isn't the file now .*; set by hand on the laptop, never by this op \(ADR 0021 §4\): name; the preflight: supervisor\.yaml: mcp_port: /);
+    expect(err).toMatch(/^supervisor\.yaml not changed: base [0-9a-f]{12}… isn't the file now .*; set by hand on the laptop, never by this op \(ADR 0021 §4\): name, mcp_port; the preflight: supervisor\.yaml: mcp_port: /);
     await expect(s.change({ file: "orchestrator: [unclosed\n", base: sha256(was) })).rejects.toThrow("the new file doesn't parse as YAML");
     untouched(s.cfg, was);
     expect(audits(s.ubu.store).every((a) => a["ok"] === false && typeof a["error"] === "string")).toBe(true);

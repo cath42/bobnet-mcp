@@ -43,7 +43,7 @@ export const KEY_CLASS: Readonly<Record<string, KeyClass>> = {
   stall_minutes: "poe",
   tool_stall_minutes: "poe",
   request_timeout_minutes: "poe",
-  mcp_port: "poe",
+  mcp_port: "hand",
   run_slots: "poe",
   land_hosts: "poe",
   land_room_load: "poe",
@@ -99,7 +99,7 @@ export const KEY_CLASS: Readonly<Record<string, KeyClass>> = {
   "projects.*.roles.*.mcp": "casper",
   "projects.*.roles.*.env": "casper",
   "projects.*.roles.*.lead": "casper",
-  "projects.*.roles.*.name": "poe",
+  "projects.*.roles.*.name": "casper",
   "projects.*.roles.*.purpose": "poe",
   "projects.*.roles.*.model": "poe",
   "projects.*.roles.*.effort": "poe",
@@ -366,6 +366,8 @@ export interface ConfigMarker {
   pid?: number;
   step?: string;
   error?: string;
+  /** `rolled_back` only: false when the backup couldn't be put back (the file there is still the new one). */
+  restored?: boolean;
 }
 
 /** `<dir>/backups/supervisor.yaml.<UTC yyyymmddThhmmss>.<req8>`: the change's last 8 letters and digits name it. */
