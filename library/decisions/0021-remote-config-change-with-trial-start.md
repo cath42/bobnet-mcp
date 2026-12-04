@@ -1,14 +1,15 @@
 ---
-status: proposed
-date: 2026-11-30
+status: accepted
+date: 2026-12-03
 decision-makers: [Toad]
 feature: BOB-158
 ---
 # The orchestrator changes a laptop's supervisor.yaml by a remote op; the restarted supervisor tries the new file and rolls itself back
 
-- **Status:** proposed (Toad, 2026-11-30), for BOB-158 (session `BOB-158 design A`). It is Casper's to accept. The
-  build is in `architecture/bob158/design-A.md`. It extends ADR 0008 (the restart path) and amends §6 for config
-  changes only. Line numbers are at bc3c577.
+- **Status:** accepted (Casper, Q-31 a, 2026-12-03: as written, with its own `config` grant; proposed by Toad,
+  2026-11-30). This is for BOB-158 (session `BOB-158 design A`). The build is `architecture/bob158/design-A.md`,
+  built at v2 6134115 and 1a32c12, and reviewed in `architecture/reviews/bob158-A.md`. It extends ADR 0008 (the
+  restart path) and amends §6 for config changes only. Line numbers are at bc3c577.
 
 ## Context
 
@@ -85,3 +86,13 @@ feature: BOB-158
   the event.
 - The class table must be kept up as `supervisor.yaml` grows. The test makes that a failing build, not a silent
   `poe` key.
+- **Settled at review A (2026-12-04), each stricter than the table, so still fail-closed:**
+  - `projects.*.cleanup` is `casper`: its `runner` step deletes folders outside the repository.
+  - `projects.*.roles.*.name` is `casper`: on a lead role, the name decides whether it is the orchestrator
+    (`config.ts:535`).
+  - `mcp_port` is `hand`: the laptop's orchestrator reaches its tools at the fixed port, so a change could cut
+    poe off from the op that would undo it.
+  - `usage_hold_at` (added after the design) is `poe`.
+  - A key this release's schema doesn't have is refused, not classed.
+  - On another laptop, a whole `file` must fit one message (the 16 KB body), so about 15 KB. Over that, send a
+    patch. In process, the cap is 64 KB.
