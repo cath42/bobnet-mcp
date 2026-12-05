@@ -668,3 +668,36 @@ describe("BOB-336 an env value without a secret is poe's (ADR 0021, amendment BO
     expect(JSON.stringify(audits(s.ubu.store))).not.toContain("hunter");
   });
 });
+
+describe("BOB-336 review B: exec names, two value checks, non-string values, anchors (amendment §7)", () => {
+  it("M1: an env name that can execute is casper's, name:exec, under every env path", () => {
+    for (const n of ["NODE_OPTIONS", "PATH", "GIT_SSH_COMMAND", "HTTPS_PROXY", "ld_preload", "DYLD_INSERT_LIBRARIES", "BASH_ENV", "npm_config_registry"]) expect(envClass(n, "plain")).toEqual({ class: "casper", reason: "name:exec" });
+    expect(envClass("PATHS_SEEN", "plain")).toEqual({ class: "poe" });
+    for (const at of [["projects", "p", "env"], ["projects", "p", "roles", "r", "env"], ["projects", "p", "runs", "x", "env"]]) {
+      const wrap = (env: unknown) => at.reduceRight<unknown>((v, k) => ({ [k]: v }), env);
+      expect(classify(wrap({}), wrap({ NODE_OPTIONS: "--require /tmp/x.js" }))).toMatchObject({ class: "casper", env: [{ class: "casper", reason: "name:exec" }] });
+    }
+  });
+
+  it("m1: a map or list under an env key is casper's", () => {
+    const map = classify({ projects: { p: { env: {} } } }, { projects: { p: { env: { API_KEY: { x: "plain" } } } } });
+    expect(map.class).toBe("casper");
+    expect(map.keys.poe).toEqual([]);
+    expect(classify({ projects: { p: { env: {} } } }, { projects: { p: { env: { FOO: ["a"] } } } })).toMatchObject({ class: "casper", env: [{ class: "casper", reason: "value:not-a-string" }] });
+    expect(envClass("FOO", 3)).toEqual({ class: "casper", reason: "value:not-a-string" });
+  });
+
+  it("m2: an anchored env value is redacted, so an alias under a secret name can't show it", () => {
+    const shown = redact("projects:\n  p:\n    env:\n      FOO: &a plainval\n      API_KEY: *a\n      BAR: shown\n");
+    expect(shown).not.toContain("plainval");
+    expect(shown).toContain("BAR: shown");
+  });
+
+  it("m3: a secret part assigned in a value, or an auth scheme, is casper's", () => {
+    expect(envClass("DB_URL", "postgres://h/db?password=hunter2")).toEqual({ class: "casper", reason: "value:assignment" });
+    expect(envClass("X", "token: abc")).toEqual({ class: "casper", reason: "value:assignment" });
+    expect(envClass("X", "Basic dXNlcjpwYXNz")).toEqual({ class: "casper", reason: "value:auth-scheme" });
+    expect(envClass("X", "Bearer abc")).toEqual({ class: "casper", reason: "value:auth-scheme" });
+    expect(envClass("X", "Basically fine")).toEqual({ class: "poe" });
+  });
+});

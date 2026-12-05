@@ -207,20 +207,35 @@ const ENV_MAPS = new Set(ENV_PATHS.map((p) => p.slice(0, -2)));
  * his too (over-matching costs one question, under-matching a credential). Adding one is anyone's; removing one is Casper's.
  */
 export const SECRET_NAME_PARTS = ["KEY", "TOKEN", "SECRET", "PASS", "PWD", "CRED", "AUTH", "PRIVATE", "COOKIE", "SESSION", "DSN", "CERT", "SALT", "SIGN", "BEARER", "JWT"] as const;
+/**
+ * An env name that can execute, as a run's command can (amendment §7): exactly one of NAMES, or starting
+ * with a PREFIX, or ending with a SUFFIX, in any case. Adding one is anyone's; removing one is Casper's.
+ */
+export const EXEC_NAMES = {
+  names: ["PATH", "ENV", "BASH_ENV", "NODE_OPTIONS", "NODE_PATH", "PYTHONPATH", "PYTHONSTARTUP", "PERL5OPT", "RUBYOPT", "JAVA_TOOL_OPTIONS", "SHELL", "EDITOR", "VISUAL", "PROMPT_COMMAND"],
+  prefixes: ["LD_", "DYLD_", "GIT_", "NPM_CONFIG_"],
+  suffixes: ["_PROXY", "_COMMAND"],
+} as const;
 const ENV_VALUE_MAX = 256;
+// A part, then the rest of its word, then = or : (`?password=x`, `token: x`).
+const ASSIGNMENT = new RegExp(`(${SECRET_NAME_PARTS.join("|")})\\w*[=:]`, "i");
+const AUTH_SCHEME = /^(Basic|Bearer) /i;
 const USERINFO = /:\/\/[^/\s@]*@/;
 const TOKEN_RUN = /[A-Za-z0-9+/=_-]{20,}/g;
 
 /** An env value's class, and for casper the first check that failed: it names the check, never the value. */
 export type EnvVerdict = { class: "poe" } | { class: "casper"; reason: string };
 
-const envText = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v) ?? "");
-
-/** One value's check (amendment §1): one line, at most 256 characters, no secret's shape, no URL userinfo, no token-like run. */
-function envValueReason(name: string, value: unknown): string | null {
-  const v = envText(value);
+/**
+ * One value's check (amendment §1, §7): a string, one line, at most 256 characters, no secret's shape, no
+ * secret part assigned, no auth scheme, no URL userinfo, no token-like run.
+ */
+function envValueReason(name: string, v: unknown): string | null {
+  if (typeof v !== "string") return "value:not-a-string";
   if (/[\r\n]/.test(v)) return "value:multiline";
   if (v.length > ENV_VALUE_MAX) return "value:long";
+  if (ASSIGNMENT.test(v)) return "value:assignment";
+  if (AUTH_SCHEME.test(v)) return "value:auth-scheme";
   const found = findSecret(v) ?? findSecret(`${name}=${v}`);
   if (found) return `value:${found}`;
   if (USERINFO.test(v)) return "value:userinfo";
@@ -229,13 +244,15 @@ function envValueReason(name: string, value: unknown): string | null {
 }
 
 /**
- * An env key's class (amendment §1, §2), fail-closed: poe only when its name and every value given (the old,
+ * An env key's class (amendment §1, §2, §7), fail-closed: poe only when its name (no secret part, no exec name) and every value given (the old,
  * the new, or the one there is) pass; else casper, with the first reason that failed.
  */
 export function envClass(name: string, ...values: unknown[]): EnvVerdict {
   const upper = name.toUpperCase();
   const part = SECRET_NAME_PARTS.find((p) => upper.includes(p));
   if (part) return { class: "casper", reason: `name:${part}` };
+  const exec = EXEC_NAMES.names.some((n) => upper === n) || EXEC_NAMES.prefixes.some((p) => upper.startsWith(p)) || EXEC_NAMES.suffixes.some((x) => upper.endsWith(x));
+  if (exec) return { class: "casper", reason: "name:exec" };
   for (const v of values) {
     const reason = envValueReason(name, v);
     if (reason) return { class: "casper", reason };
@@ -274,7 +291,8 @@ export function classify(a: unknown, b: unknown): Classified {
     const text = p.join(".");
     const s = schemaPath(p);
     let c = s === null ? null : keyClass(s);
-    if (s !== null && ENV_PATHS.includes(s)) {
+    // Only the env key itself narrows: a path below it (a map value) keeps the table's class.
+    if (s !== null && ENV_PATHS.includes(s) && p.length === s.split(".").length) {
       const values = [valueAt(a, p), valueAt(b, p)].filter((v) => v !== undefined);
       const v = envClass(String(p.at(-1)), ...values);
       env.push({ path: text, ...v });
@@ -318,7 +336,8 @@ export function redact(text: string): string {
   for (const { map } of envMaps(doc)) {
     for (const pair of map.items) {
       const key = isScalar(pair.key) ? pair.key.value : pair.key;
-      const plain = isScalar(pair.value) && (typeof key === "string" || typeof key === "number") && envClass(String(key), pair.value.value).class === "poe";
+      // An anchored value is redacted too: an alias under a secret name would show it under a plain one.
+      const plain = isScalar(pair.value) && !pair.value.anchor && (typeof key === "string" || typeof key === "number") && envClass(String(key), pair.value.value).class === "poe";
       if (!plain) pair.value = doc.createNode(REDACTED);
     }
   }
