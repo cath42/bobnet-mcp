@@ -163,3 +163,14 @@ The trigger was `LAND_SCREENSHOTS: container` in helix's `runs.web-browser-tests
 - **What it can't catch.** A short secret under a plain name (`DB_X: hunter22`). The name is the main line, and
   a credential under a name that hides it is already a mistake in the file; the value checks are the second.
   Casper accepted that residue with "env settings without secrets are poe's".
+
+7. **Stricter, from review B** (`architecture/reviews/bob336-B.md`, M1 and m3; stricter, so anyone's, per §1).
+   - **Execution names are Casper's.** An env value can execute as well as a command can: `NODE_OPTIONS`,
+     `GIT_SSH_COMMAND`, `PATH`, `*_PROXY`, and a run is outside the sandbox. `envClass` checks the name against
+     `EXEC_NAMES` before the values; a match is `casper`, reason `name:exec`, under every `ENV_PATHS` path. A name
+     matches if it is, in any case, `PATH`, `ENV`, `BASH_ENV`, `NODE_OPTIONS`, `NODE_PATH`, `PYTHONPATH`,
+     `PYTHONSTARTUP`, `PERL5OPT`, `RUBYOPT`, `JAVA_TOOL_OPTIONS`, `SHELL`, `EDITOR`, `VISUAL` or `PROMPT_COMMAND`;
+     starts with `LD_`, `DYLD_`, `GIT_` or `NPM_CONFIG_`; or ends with `_PROXY` or `_COMMAND`.
+   - **Two more value checks.** A value fails as `value:assignment` if a `SECRET_NAME_PARTS` part followed by `=`
+     or `:` appears anywhere in it, in any case (`?password=x`), and as `value:auth-scheme` if it starts with
+     `Basic ` or `Bearer `.
