@@ -322,6 +322,18 @@ const noProjects = () => (svc.projects ? h("div", { class: "empty-card" }, "No p
 /** "<project>/<ref>" → { item, history, tasks, sessions, error }: read when opened, refetched on board_changed. */
 const feats = new Map();
 const featLoading = new Set(), featAgain = new Set();
+/** "<project>/<task>" → { item, error }: a task's own record, read when its row is opened (BOB-340); refetched on board_changed. */
+const taskItems = new Map();
+
+async function loadTask(key, ref) {
+  const id = `${key}/${ref}`;
+  try {
+    taskItems.set(id, { item: (await boardOp({ op: "get", project: key, ref })).item, error: null });
+  } catch (err) {
+    taskItems.set(id, { item: taskItems.get(id)?.item ?? null, error: err.message });
+  }
+  scheduleRender();
+}
 
 async function loadFeature(key, ref) {
   const id = `${key}/${ref}`;
@@ -582,6 +594,7 @@ function viewServiceFeature(p, ref) {
           f.status === "Done" && f.tasks?.total ? h("span", null, `${f.tasks.done} of ${plural(f.tasks.total, "task")} done`) : null,
           h("span", null, plural(sessions.length, "session")),
           on.length ? h("span", { class: "now" }, "● ", whoNames(on), " on it now") : st === "open" ? h("span", { class: "muted" }, "nobody on it now") : null)),
+      itemDetails(p.key, fd.item, "feature-details"),
       f.status === "Done" && open.length ? unticked(p, id, f, open) : null,
       fd.error ? h("div", { class: "banner down" }, h("b", null, "Board unavailable"), h("span", null, `Showing what it last said. ${fd.error}`)) : null,
       nx ? nextBanner(nx) : null,
@@ -608,6 +621,37 @@ function viewServiceFeature(p, ref) {
         historySection(p, f, fd))),
     h("p", { class: "note" }, h("a", { href: `#roadmap/${p.key}` }, `${p.name}'s roadmap`), ". Sessions and their outcomes are read from the board's session closes; who is on what, from what each agent's spawn declared."),
   ];
+}
+
+/**
+ * An item's own words (BOB-340): its description, plan and notes as Markdown, Casper's words, and what it depends
+ * on, each only when it has one. null when it has none of them.
+ */
+function itemDetails(key, item, id = null) {
+  const parts = [["Description", item.description], ["Plan", item.plan], ["Notes", item.notes]].filter(([, t]) => t?.trim());
+  const deps = item.deps ?? [];
+  if (!parts.length && !item.casper_words && !deps.length) return null;
+  return h("section", { class: "card item-details", id },
+    parts.map(([label, t]) => [h("h3", null, label), library.itemText(t)]),
+    item.casper_words ? [h("h3", null, "Your words"), h("blockquote", { class: "words" }, item.casper_words)] : null,
+    deps.length ? [h("h3", null, "Depends on"), h("ul", { class: "deps" }, deps.map((r) => h("li", null, depRef(key, r))))] : null);
+}
+/** A dep: a link when it is a feature on the roadmap, else its ref and the title the page knows. */
+function depRef(key, ref) {
+  const f = roadmapOf(key)?.features.find((x) => x.ref === ref);
+  if (f) return h("a", { href: featureHref(key, ref) }, h("span", { class: "id" }, ref), ` ${f.title}`);
+  const t = [...feats.values()].flatMap((fd) => fd.tasks ?? []).find((x) => x.ref === ref);
+  return [h("span", { class: "id" }, ref), t ? ` ${t.title}` : null];
+}
+/** An opened task's row: its own words and criteria, read when it opens. */
+function taskMore(key, t) {
+  const got = taskItems.get(`${key}/${t.ref}`);
+  if (!got) return h("div", { class: "t-more muted" }, "Reading the task…");
+  if (!got.item) return h("div", { class: "t-more warn-t" }, `The task couldn't be read: ${got.error}`);
+  return h("div", { class: "t-more" },
+    got.error ? h("p", { class: "warn-t" }, `Showing what it last said. ${got.error}`) : null,
+    itemDetails(key, got.item) ?? h("p", { class: "muted" }, "No description, plan or notes."),
+    criteriaCard(key, got.item.criteria ?? []));
 }
 
 /** "AC 1", "DoD 2". */
@@ -708,10 +752,22 @@ function nextItem(nx) {
 function taskLi(key, t, status, withSession, anchor = false, runOf = () => null) {
   const ws = running().filter((w) => w.project === key && refsOf(w).includes(t.ref));
   const { checked, total } = t.progress;
-  return h("li", { class: ws.length ? "on" : null, id: anchor ? `task-${t.ref}` : null }, h("span", { class: "id" }, t.ref), h("span", { class: "tt", title: t.title }, t.title),
+  // Tapping the row opens the task: its words and criteria (BOB-340).
+  const tk = `task:${key}/${t.ref}`, opened = state.open.has(tk);
+  const toggle = (e) => {
+    if (e.target.closest(".t-more, a")) return;
+    if (opened) state.open.delete(tk);
+    else {
+      state.open.add(tk);
+      if (!taskItems.has(`${key}/${t.ref}`)) loadTask(key, t.ref);
+    }
+    render();
+  };
+  return h("li", { class: `${ws.length ? "on " : ""}t-row${opened ? " opened" : ""}`, id: anchor ? `task-${t.ref}` : null, onclick: toggle }, h("span", { class: "id" }, t.ref), h("button", { type: "button", class: "tt", title: t.title, "aria-expanded": String(opened) }, t.title),
     badge(status === "In Review" ? "in review" : status === "In Progress" ? "running" : status.toLowerCase(), status), h("span", { class: "ac" }, total ? `${checked}/${total}` : "–"),
     // One state per agent: the same state, dot and colour as On it now (spec, BOB-4 as built).
-    ws.length ? h("span", { class: "on-it" }, ws.map((w) => { const s = agentState(w, runOf(w)); return h("span", { class: "who", dataset: { state: s.text } }, h("i", { class: `dot ${s.cls === "warn" ? "warn" : s.cls === "run" ? "run" : "on"}`, "aria-hidden": "true" }), whoName(w), ` ${w.role} · `, stateSpan(s), ` · ${fmtTokens(workerTokens(w))} tokens`, withSession && sessionOf(w) ? ` · ${declaredStep(w)}` : ""); })) : null);
+    ws.length ? h("span", { class: "on-it" }, ws.map((w) => { const s = agentState(w, runOf(w)); return h("span", { class: "who", dataset: { state: s.text } }, h("i", { class: `dot ${s.cls === "warn" ? "warn" : s.cls === "run" ? "run" : "on"}`, "aria-hidden": "true" }), whoName(w), ` ${w.role} · `, stateSpan(s), ` · ${fmtTokens(workerTokens(w))} tokens`, withSession && sessionOf(w) ? ` · ${declaredStep(w)}` : ""); })) : null,
+    opened ? taskMore(key, t) : null);
 }
 
 function stepItem(p, f, ss, sessions, tasks, last, runOf) {
@@ -4595,6 +4651,7 @@ function connect() {
           roadmapsChanged(f.project);
           if (backlogs.has(f.project)) loadBacklog(f.project);
           for (const id of feats.keys()) if (id.startsWith(`${f.project}/`)) loadFeature(f.project, id.slice(f.project.length + 1));
+          for (const id of taskItems.keys()) if (id.startsWith(`${f.project}/`)) loadTask(f.project, id.slice(f.project.length + 1));
         }
         usageDayChanged(f.project);
         readsChanged(f.project);

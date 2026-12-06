@@ -615,6 +615,20 @@ pre.handoff { margin: 0; max-height: 360px; overflow: auto; white-space: pre-wra
 .tasks li .ac { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tasks li .on-it { grid-column: 2 / -1; display: grid; gap: 2px; }
 .tasks li.on { background: color-mix(in srgb, var(--ok) 8%, transparent); box-shadow: inset 3px 0 0 var(--ok); padding-left: 6px; }
+/* An item's own words, and an opened task (BOB-340). */
+.item-details { display: grid; gap: 6px; min-width: 0; }
+.item-details h3 { margin: 6px 0 0; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
+.item-details h3:first-child { margin-top: 0; }
+.item-details .doc { font-size: 14.5px; }
+.item-details .doc > :last-child { margin-bottom: 0; }
+.item-details blockquote.words { margin: 0; padding: 4px 10px; border-left: 3px solid var(--warn); font-style: italic; white-space: pre-wrap; overflow-wrap: anywhere; }
+.item-details ul.deps { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.item-details ul.deps a { color: var(--accent); text-underline-offset: 2px; }
+.item-details ul.deps .id { margin-right: 6px; }
+.tasks li.t-row { cursor: pointer; }
+.tasks li .tt { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; min-width: 0; }
+.tasks li.opened .tt { white-space: normal; font-weight: 600; }
+.tasks li .t-more { grid-column: 1 / -1; display: grid; gap: 8px; padding: 6px 0 8px; cursor: auto; min-width: 0; }
 .badge[data-state="running"] { color: var(--ok); }
 .loose { display: grid; gap: 6px; }
 .who { display: block; font-size: 12px; color: var(--muted); }
@@ -739,6 +753,7 @@ pre.handoff { margin: 0; max-height: 360px; overflow: auto; white-space: pre-wra
   .tasks li .badge { grid-column: 2; grid-row: 1; justify-self: start; }
   .tasks li .ac { grid-column: 3; grid-row: 1; }
   .tasks li .on-it { grid-column: 1 / -1; grid-row: 3; }
+  .tasks li .t-more { grid-row: 4; }
 }
 
 /* ---------- Status: catch up after hours away (BOB-33, design/BOB-33/spec.md) ---------- */

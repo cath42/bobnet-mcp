@@ -189,6 +189,31 @@ export function libraryPages(app) {
     return { doc, toc, diagrams };
   }
 
+  /**
+   * A board item's text (BOB-340): Markdown as the library renders it (html off), outside any library. A web link
+   * opens in a new tab; any other link, and a picture, is its words.
+   */
+  function itemText(text) {
+    const doc = h("div", { class: "doc" });
+    const mdit = markdown();
+    if (!mdit) return doc.append(md.error ? h("p", { class: "warn-t" }, `The text couldn't be shown: ${md.error}`) : h("p", { class: "muted" }, "Reading…")), doc;
+    const parsed = new DOMParser().parseFromString(`<body>${mdit.render(text).replace(/ style="text-align:(left|right|center)"/g, ' class="al-$1"')}</body>`, "text/html").body;
+    for (const a of parsed.querySelectorAll("a[href]")) {
+      if (/^https?:\/\//i.test(a.getAttribute("href"))) {
+        Object.assign(a, { target: "_blank", rel: "noopener" });
+        a.classList.add("ext");
+      } else a.replaceWith(h("span", { class: "dead", title: "Not a web link" }, ...a.childNodes));
+    }
+    for (const img of parsed.querySelectorAll("img")) img.replaceWith(h("span", { class: "dead" }, img.getAttribute("alt") || "Picture"));
+    for (const t of parsed.querySelectorAll("table")) {
+      const tw = h("div", { class: "tw" });
+      t.replaceWith(tw);
+      tw.append(t);
+    }
+    doc.append(...parsed.childNodes);
+    return doc;
+  }
+
   /** Where a library file opens in the page: its section, and a card's number. null: not a file the library shows. */
   function inLibrary(key, lib, path, frag) {
     const f = lib.index?.files.find((x) => x.path === path);
@@ -1038,5 +1063,5 @@ export function libraryPages(app) {
     return at(from) !== null && at(from) === at(to);
   };
 
-  return { route, view, asOf, menuRow, libraryRead, inPlace };
+  return { route, view, asOf, menuRow, libraryRead, inPlace, itemText };
 }

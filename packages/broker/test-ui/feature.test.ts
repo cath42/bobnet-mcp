@@ -4,6 +4,9 @@ import { changed, click, go, iso, open, project, refuse, reply, report, sent, se
 // A feature's page (BOB-186; BOB-121 AC8, AC13): where it stands, what it closed without, its sessions with their runs.
 // Its chain, history and who is on it are BOB-4's, in dashboard.test.ts.
 
+// markdown-it as the page vendors it: the page takes the one already loaded (as library.test.ts).
+(globalThis as { markdownit?: unknown }).markdownit = (await import("../public/vendor/markdown-it-15.0.3.min.js" as string)).default;
+
 const PROJECTS = [project("bobnet", "BobNet", "BOB"), project("helix", "Helix", "LAND")];
 const feat = (ref: string, status: string, title: string, over: Record<string, unknown> = {}) => ({ ref, kind: "feature", type: "increment", status, title, parent: null, release: "R2", ord: 1, labels: [], progress: { checked: 180, total: 183 }, tasks: { done: 6, total: 7 }, own: { checked: 4, total: 7 }, done_at: null, open_since: null, archived_at: null, ...over });
 const crit = (section: string, n: number, checked: boolean, words: string, evidence: string | null = null) => ({ section, n, text: words, evidence, state: checked ? "checked" : "open", checked_by: null, checked_at: null, casper_gate: false });
@@ -270,5 +273,62 @@ describe("its times and who is on it (Daisy, review E minors 1, 5)", () => {
     world.laptops = [{ laptop: "mbp-1", at: iso(0), snapshot: snapshot([worker({ id: "w_9", name: "Marvin", project: "bobnet", role: "luigi", session: "BOB-51 build A", task_ref: "BOB-51", task_refs: [] })]) }];
     await open("#feature/bobnet/BOB-51");
     expect(text("#on-now .l-m")).toBe("build A");
+  });
+});
+
+describe("an item's own words, and a task opened (BOB-340)", () => {
+  const TASK = { ...feat("BOB-51.1", "Ready", "The note under the form"), kind: "task", parent: "BOB-51", tasks: null };
+  beforeEach(() => {
+    const get = world.reads.get!;
+    world.reads.get = (op: Op) => {
+      if (op["ref"] === "BOB-51.1") return { item: { ...TASK, description: "Put **the note** under the form.", notes: null, plan: null, deps: [], casper_words: null, criteria: [crit("ac", 1, true, "It reads well")], sessions: [] } };
+      const r = get(op) as { item?: Record<string, unknown> };
+      if (op["ref"] !== "BOB-121") return r;
+      return { ...r, item: { ...r.item, description: "Why: <script>alert(1)</script> and [a link](https://example.com/x) and [a file](notes/x.md)", plan: "1. First\n2. Second", notes: null, deps: ["BOB-44", "BOB-7"], casper_words: "Show me the plan" } };
+    };
+  });
+
+  it("shows the description, plan and Casper's words as Markdown, escaped, before the sessions", async () => {
+    await open("#feature/bobnet/BOB-121");
+    const card = view().querySelector("#feature-details")!;
+    expect(texts("h3", card)).toEqual(["Description", "Plan", "Your words", "Depends on"]);
+    expect(card.querySelector("script")).toBeNull();
+    expect(card.querySelector(".doc p")!.textContent).toContain("<script>alert(1)</script>");
+    const a = card.querySelector(".doc a")!;
+    expect([a.getAttribute("href"), a.getAttribute("target"), a.getAttribute("rel")]).toEqual(["https://example.com/x", "_blank", "noopener"]);
+    expect(text(".doc .dead", card)).toBe("a file");
+    expect(texts(".doc ol li", card)).toEqual(["First", "Second"]);
+    expect(text("blockquote.words", card)).toBe("Show me the plan");
+    expect(card.compareDocumentPosition(view().querySelector(".two")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("links a dep that is a feature on the roadmap, and names one it doesn't know", async () => {
+    await open("#feature/bobnet/BOB-121");
+    const deps = view().querySelectorAll("#feature-details ul.deps li");
+    expect(deps[0]!.querySelector("a")!.getAttribute("href")).toBe("#feature/bobnet/BOB-44");
+    expect(deps[0]!.textContent).toBe("BOB-44 One orchestrator across laptops");
+    expect(deps[1]!.querySelector("a")).toBeNull();
+    expect(deps[1]!.textContent).toBe("BOB-7");
+  });
+
+  it("has no details card when the item has none of them", async () => {
+    await open("#feature/bobnet/BOB-44");
+    expect(view().querySelector("#feature-details")).toBeNull();
+  });
+
+  it("opens a task on a tap: its description and criteria, read when it opens; a second tap shuts it", async () => {
+    await open("#feature/bobnet/BOB-121");
+    const row = () => view().querySelector("#task-BOB-51\\.1")!;
+    expect(row().querySelector(".t-more")).toBeNull();
+    const before = sent("get").length;
+    await click(row().querySelector("button.tt"));
+    await settle();
+    expect(sent("get").slice(before).map((f) => f.op!["ref"])).toContain("BOB-51.1");
+    expect(row().querySelector("button.tt")!.getAttribute("aria-expanded")).toBe("true");
+    expect(text(".t-more .doc", row())).toBe("Put the note under the form.");
+    expect(text(".t-more .doc strong", row())).toBe("the note");
+    expect(texts(".t-more .crit-list li", row())).toEqual(["✓AC 1 It reads well"]);
+    await click(row());
+    expect(row().querySelector(".t-more")).toBeNull();
   });
 });
