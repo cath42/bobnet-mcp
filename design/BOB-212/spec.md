@@ -34,8 +34,9 @@ Marked "dropped, Q-23" where it was; §11 holds the list.
 
 - **The data model shows in Liam ERD, unpatched,** in its own look and side pane, fed from the DBML (§11). No viewer
   of ours, no override.
-- **Dropped, Q-23:** our ERD viewer, the per-table chip, "Expand all · Collapse all", the finder, the diagram tabs
-  and their addresses (only "all tables"), and our entity card. Liam's whole-diagram show mode takes the place of
+- **Dropped, Q-23:** our ERD viewer, the per-table chip, "Expand all · Collapse all", the finder, and our entity card.
+  The diagram tabs and their addresses are back (BOB-344; `architecture/bob344/ruling.md` §1, v5 §11.1's first list
+  at `ce7581a` with §1.7 item 4's changes). Liam's whole-diagram show mode takes the place of
   the per-table toggle, a limit Casper accepted.
 - **Page around the frame** (§11.1): title and owner, a bar with the table count and Full screen, the frame, the
   source line, the "as of" line. A phone: §11.2.
@@ -126,7 +127,7 @@ depends on the section:
 |---|---|---|---|
 | `overview` | a heading's slug | | `…/library/overview/quality-goals` |
 | `architecture` | a view id (0017 §2's fixed ids) | | `…/library/architecture/apiComponents`, `…/architecture/uc0001` |
-| `data` | none (the diagram and table addresses, `…/data/lending/loan`, are dropped, Q-23) | none | `…/library/data` |
+| `data` | a diagram view's name (BOB-344, ruling §1.5; the table address, `…/data/lending/loan`, is dropped, Q-23) | none | `…/library/data` |
 | `decisions`, `usecases`, `ux` | the card's number | a heading's slug | `…/library/decisions/0003`, `…/usecases/0001/acceptance` |
 | `glossary` | a term's slug | | `…/library/glossary/hold` |
 
@@ -209,7 +210,7 @@ page's width:
 - The section's title becomes the button: "Data model ▾", at the title's size (22 px, 20 on a phone). It opens the
   rail's list, 280 px wide, as a menu under it. A click outside closes it, and so does Escape, which returns the focus
   to the button.
-- The owner follows the button. (The data model's diagram tabs that stood here are dropped, Q-23.) A phone stacks them.
+- The owner follows the button. (The data model's diagram tabs are back, BOB-344: ruling §1.) A phone stacks them.
 
 ## 6. The home: seven tiles
 
@@ -475,8 +476,9 @@ This section is only what the page shows around it.
 - our ERD viewer (React Flow, dagre, @dbml/parse), its node, the per-table chip (`7 ▸`), its 44 px tap target and
   `--z`: dropped, Q-23. Q-22's per-entity toggle is knowingly given up until a viewer does it;
 - "Expand all · Collapse all", "Find a table", Fit, the hover preview and "Tap to explore": dropped, Q-23;
-- the diagram tabs ("All tables 9 · Catalogue 4 · Lending 6"), and so the `…/data/<diagram>` address: dropped,
-  Q-23. Only the "all tables" diagram shows; a `DiagramView` in the DBML is not drawn;
+- ~~the diagram tabs~~: **back under BOB-344.** Build from `architecture/bob344/ruling.md` §1 (§1.5 the address,
+  §1.6 the empty-view card and the unknown-view fallback, §1.7 item 4 the page): v5 §11.1's first list at `ce7581a`,
+  with that item's changes. Not restated here;
 - our entity card (its relations, key fields, enum values, "Drawn in", the line link): dropped, Q-23. Liam's side
   pane shows a table's columns and relations instead;
 - the crumb, the `Project` note under the bar, `files.expanded` and the device's `expanded.<project>.<diagram>`
