@@ -25,3 +25,8 @@ Ask (poe, from Bob m_6996e86f, Bill): (1) draw DiagramViews; (2) a Markdown page
 - BOB-344 has nothing open. Luigi's land of 761efe7 reported exit 1 after the push; the commit is on v2.
 - The next release summary must name ADR 0017's §7 amendments (BOB-341's and BOB-344's).
 - Sessions: design A, build A, build B, review A, review B, all closed.
+
+## Land of these notes failed (2026-12-07 00:16)
+- Three broker UI tests fail by the clock (project.test.ts:90 and :168, usage-sessions.test.ts:439). They aren't
+  BOB-344's. Captured as BOB-345 for Peach to order. Every bobnet land fails while it holds. These lead notes
+  (design-A, build-A, build-B, close) are committed on mario/work, not on v2. They land with the next land that passes.
