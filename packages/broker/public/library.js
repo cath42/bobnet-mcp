@@ -11,7 +11,7 @@ export const VENDOR = {
   // A viewer at its extensionless address, where Workers' assets serve its .html and the Worker sets its own CSP
   // (csp.ts viewerPath). public/vendor/viewers.json names the file; the page can't read JSON under its CSP.
   likec4: new URL("./vendor/likec4-viewer-1.61.1", import.meta.url).href,
-  erd: new URL("./vendor/erd-viewer-0.7.24", import.meta.url).href,
+  erd: new URL("./vendor/erd-viewer-0.7.24-2", import.meta.url).href,
 };
 /** Set on this device once the reader has touched the data model's frame: the hint about zooming goes (spec §11.2). */
 const ERD_HINT = "bobnet.library.erdHint";
@@ -800,7 +800,7 @@ export function libraryPages(app) {
    */
   function erdFrame(key, lib, index, files) {
     const title = overviewHead(lib).title || key;
-    const st = { ready: false, failed: false, timer: 0 };
+    const st = { ready: false, failed: false, timer: 0, read: null };
     const post = (m) => iframe.contentWindow?.postMessage(m, "*");
     const count = h("span", { class: "vf-count" });
     const fullB = h("button", { type: "button", class: "vf-full-b", onclick: () => fullScreen(wrap, fullB, !wrap.classList.contains("full")) }, "Full screen");
@@ -820,9 +820,15 @@ export function libraryPages(app) {
     wrap.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && wrap.classList.contains("full")) fullScreen(wrap, fullB, false);
     });
+    // 15 seconds without a word: no hello, or the parser said nothing new (BOB-341; each chunk it reads is a word).
     const wait = () => {
       clearTimeout(st.timer);
-      st.timer = setTimeout(() => { if (!st.ready && wrap.isConnected) fail(h("p", null, "The viewer didn't answer within 15 seconds."), []); }, VIEWER_WAIT_MS);
+      st.timer = setTimeout(() => {
+        if (st.ready || !wrap.isConnected) return;
+        const r = st.read;
+        fail(r ? h("p", null, h("b", null, "The model's parser stalled."), ` It read nothing more for 15 seconds: it had read ${r.read} of ${plural(r.of, "statement")}`, ...(r.at ? [", and stopped at ", h("code", null, r.at)] : []), ".")
+          : h("p", null, "The viewer didn't answer within 15 seconds."), []);
+      }, VIEWER_WAIT_MS);
     };
     const me = {
       el: wrap,
@@ -843,10 +849,20 @@ export function libraryPages(app) {
             count.textContent = "";
           }
           wait();
+          st.read = null;
           post({ t: "files", kind: "erd", files });
+        } else if (d.t === "progress") {
+          // The parser is about to read the next chunk: where it is, for a stall's message.
+          if (st.ready || !Number.isInteger(d.read) || !Number.isInteger(d.of) || !str(d.at)) return;
+          st.read = { read: d.read, of: d.of, at: d.at.slice(0, 80) };
+          wait();
         } else if (d.t === "ready") {
           clearTimeout(st.timer);
           const errors = errorsOf(d.errors), n = Number.isInteger(d.tables) ? d.tables : 0;
+          // The parser itself broke (liam-chunks.js): said as such, with its reason.
+          const broke = errors.find((x) => !x.line && /^The model's parser failed: /.test(x.message));
+          const why = broke?.message.replace(/^The model's parser failed: /, "");
+          if (broke) return fail(h("p", null, h("b", null, "The model's parser failed."), ` ${why.charAt(0).toUpperCase()}${why.slice(1)}`), []);
           // Liam couldn't read what the DBML became: one error, no line (0017 §7). Toad: it shouldn't happen.
           const unread = errors.find((x) => !x.line && /^The viewer couldn't read the converted model/.test(x.message));
           if (unread) return fail(h("p", null, h("b", null, "The viewer couldn't read the converted model.")), [{ path: "", line: 0, message: unread.message.replace(/^[^:]*:\s*/, "") }]);

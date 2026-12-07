@@ -509,6 +509,41 @@ describe("the data model (spec §11; ADR 0017 §7)", () => {
     expect(texts(".vf-fail button")).toEqual(["Try again"]);
   });
 
+  it("says the model's parser stalled, and where, once it has read nothing more for 15 seconds (BOB-341)", async () => {
+    await at("#project/toolshed/library/data");
+    const v = frame();
+    const say = (data: unknown) => window.dispatchEvent(new MessageEvent("message", { data, source: v.el.contentWindow as Window }));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      say({ t: "hello" });
+      // Each chunk read is a word from the frame: 30 seconds of a slow parse that goes on is no stall.
+      for (const read of [0, 40, 80]) {
+        say({ t: "progress", read, of: 200, at: `COMMENT ON COLUMN "LEASE"."c${read}" IS 'A note'` });
+        vi.advanceTimersByTime(10_000);
+      }
+      expect(view().querySelector(".vf-fail")).toBeNull();
+      vi.advanceTimersByTime(5_000);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(view().querySelector(".vf-box")).toBeNull();
+    expect(text(".vf-fail p b")).toBe("The model's parser stalled.");
+    expect(texts(".vf-fail p")[0]).toBe(`The model's parser stalled. It read nothing more for 15 seconds: it had read 80 of 200 statements, and stopped at COMMENT ON COLUMN "LEASE"."c80" IS 'A note'.`);
+    expect(texts(".vf-fail button")).toEqual(["Try again"]);
+  });
+
+  it("says plainly when the model's parser failed, and why: not as the model's errors (BOB-341)", async () => {
+    await at("#project/toolshed/library/data");
+    const v = frame();
+    await v.say({ t: "hello" });
+    await v.say({ t: "ready", errors: [{ path: "library/data-model.dbml", line: 0, message: `The model's parser failed: one statement is 41 KB, more than the 32 KB it can read at once, and has no long text to shorten (line 3 of the converted model, at CREATE TABLE "WIDE")` }], tables: 0 });
+    expect(view().querySelector(".vf-box")).toBeNull();
+    expect(text(".vf-fail p b")).toBe("The model's parser failed.");
+    expect(texts(".vf-fail p")[0]).toBe(`The model's parser failed. One statement is 41 KB, more than the 32 KB it can read at once, and has no long text to shorten (line 3 of the converted model, at CREATE TABLE "WIDE")`);
+    expect(view().querySelector(".vf-fail .errs")).toBeNull();
+    expect(view().querySelector<HTMLElement>(".vf-erd .vf-bar")!.hidden).toBe(true);
+  });
+
   it("says a data model over 512 KB is too large, with its file on GitHub, and draws no frame", async () => {
     const l = libraryOf("toolshed", files) as { index: { files: Array<{ section: string; too_large?: true }> } };
     for (const f of l.index.files) if (f.section === "data") f.too_large = true;

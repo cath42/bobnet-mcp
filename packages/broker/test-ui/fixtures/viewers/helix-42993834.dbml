@@ -1,0 +1,1531 @@
+// Generated from architecture/model/land-core-model.yaml by architecture/model/build_dbml.py. Don't edit:
+// change the model and run it again.
+Project helix {
+  database_type: 'PostgreSQL'
+  Note: '''Land Core Data Model 7.4.0 (2026-11-29): the land core model as it stands, every table, each table's owning service in its note. INSTRUMENT is the spine: the legal document that creates every lease, contract, interest and unit order. TRACT joins the land domain to the unit domain. Hold, acreage, ownership decimals and lease status are DERIVED from dated facts, never stored. Continuous development, retained acreage and Pugh clauses are modelled as typed, computable terms that generate dated obligations. Lines: the 143 relationships between records. 97 of them join tables of different services: a public_id the owning service checks, not a database foreign key (A-7). Not drawn, each column kept with its target in its note: 69 tenancy: the row's account or area, or the areas it is visible in; 8 audit: who did it; 24 provenance: the instrument or document a fact comes from; 30 a depth bound's datum: a formation's top or base, or the well whose log names it; 9 the record's id in an outside system. Platform tables, named in the model without columns, so not drawn: Not land domain, but part of the build and specified here so that a table count is never mistaken for a complete system. Tenancy, audit and data quality are load-bearing from the first release. APP_USER (access + WorkOS): authentication identity; ROLE (access): named permission set; USER_ROLE (access): user to role, scoped by area_id; API_CLIENT (access + WorkOS): OAuth client registration for MCP and integrations; AUDIT_LOG (audit): row-level before and after, with actor and timestamp. Serves the as-known-at question, which is why the fact tables need no bitemporal ledger.; AUDIT_BATCH (changesets): groups an import or bulk edit into one reversible unit; QUALITY_RULE (open): registry of invariant checks; QUALITY_RULE_CONFIG (open): per-area thresholds and severity; QUALITY_RUN (open): one execution of the rule set; QUALITY_VIOLATION (open): one failing row; QUALITY_DISMISSAL (open): accepted exception, with reason and actor.'''
+}
+
+// ---- Organization and scope
+Table "COMPANY" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "company_id" bigint [pk]
+  "account_id" bigint [not null, note: '''A-3. The account that owns this company.''', ref: > "ACCOUNT"."account_id"]
+  "public_id" uuid [not null, unique]
+  "name" text [not null]
+  "company_code" text [unique]
+  "company_type" text [note: '''Vocabulary company_type: a code from CODE_TABLE (controlled_vocabularies). operator, non_operator, mineral_owner, royalty_owner, acquisition_target.''']
+  "tax_id" text
+  "is_own_company" boolean [not null, default: false, note: '''exactly one row true per account; 'our net position' means this company's (A-3)''']
+  "is_active" boolean [not null, default: true]
+  Note: '''Owner: access. Domain: Organization and scope. one row per company whose position the system reports. Mixins: audit. Constraints: exactly one row per account_id with is_own_company = true (partial unique index, A-3); name unique per account_id, case-insensitive (ADR 0065 §1).'''
+}
+
+Table "AREA" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "area_id" bigint [pk]
+  "public_id" uuid [not null, unique]
+  "account_id" bigint [not null, note: '''A-15 (ADR 0065). The account of its company, so RLS keys on account_id. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "company_id" bigint [not null, note: '''fixed at creation; an area never moves to another company (ADR 0065 §1)''', ref: > "COMPANY"."company_id"]
+  "name" text [not null]
+  "area_code" text
+  "area_type" text [note: '''Vocabulary area_type: a code from CODE_TABLE (controlled_vocabularies). basin, division, business_unit.''']
+  "state" text
+  "basin" text
+  "is_active" boolean [not null, default: true]
+  Note: '''Owner: access. Domain: Organization and scope. one row per hard partition of the portfolio. The authorization and partition boundary. Every domain row carries area_id. Row-level security policies key off it. Areas do not nest. Written by an owner through settings, or by apply from an approved change set's area item (ADR 0078, A-23), never by a rename or move. Mixins: audit. Constraints: company_id belongs to account_id; name unique per account_id, case-insensitive (ADR 0065 §1).'''
+}
+
+Table "PROJECT" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "account_id" bigint [not null, note: '''A-3. Owning tenant. The ACCOUNT public_id, in access too (A-12). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "area_id" bigint [not null, note: '''Outside access, the AREA public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "project_id" bigint [pk]
+  "public_id" uuid [not null, unique]
+  "parent_project_id" bigint [ref: > "PROJECT"."project_id"]
+  "company_id" bigint [not null, ref: > "COMPANY"."company_id"]
+  "name" text [not null]
+  "project_kind" text [not null, note: '''Vocabulary project_kind: a code from CODE_TABLE (controlled_vocabularies). prospect, project, development, aoi, divestiture_package.''']
+  "status" text [note: '''Vocabulary project_status: a code from CODE_TABLE (controlled_vocabularies).''']
+  "start_date" date
+  "end_date" date
+  Note: '''Owner: access. Domain: Organization and scope. one row per prospect, project or development area. Nestable analytic grouping. Never used for authorization. An asset may belong to several projects, and membership is dated. Mixins: audit, scoped. Constraints: no cycles in parent_project_id (enforced by trigger).'''
+}
+
+Table "PROJECT_MEMBER" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "start_date" date
+  "end_date" date [note: '''null means current.''']
+  "project_member_id" bigint [pk]
+  "project_id" bigint [not null, ref: > "PROJECT"."project_id"]
+  "lease_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "LEASE"."lease_id"]
+  "tract_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "TRACT"."tract_id"]
+  "well_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "WELL"."well_id"]
+  "contractual_unit_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "CONTRACTUAL_UNIT"."contractual_unit_id"]
+  "regulatory_unit_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "REGULATORY_UNIT"."regulatory_unit_id"]
+  "contract_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "CONTRACT"."contract_id"]
+  Note: '''Owner: access. Domain: Organization and scope. one row per asset per project per dated period. Exclusive arc - exactly one target FK is non-null. Mixins: audit, dated_fact. Constraints: end_date is null or start_date is null or end_date >= start_date; exactly one of (lease_id, tract_id, well_id, contractual_unit_id, regulatory_unit_id, contract_id) is not null.'''
+}
+
+Table "ACCOUNT" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "account_id" bigint [pk, note: '''DDL column id (A-12)''']
+  "public_id" uuid [not null, unique]
+  "account_id (DDL)" uuid [not null, note: '''A-12. The column every tenant policy compares with app.account_id, so ACCOUNT carries the same policy as every other access table. Generated: public_id.''']
+  "name" text [not null]
+  "workos_organization_id" text [not null, unique, note: '''the WorkOS organization is created with external_id = public_id, and a retry finds it by external_id (A-10, ADR 0034 errata)''']
+  "creation_request_id" uuid [note: '''A-10. The request id the creator's app sent with createAccount; a retry with the same id returns the same account (LAND-2.2). Unique per creator, (created_by, creation_request_id), never across accounts: the caller chooses it (A-12; review 0039 D2)''']
+  "account_status" text [not null, note: '''Vocabulary account_status: a code from CODE_TABLE (controlled_vocabularies). active, suspended, closed. No R1 path writes it: an owner's close is an ACCOUNT_CLOSURE row (A-34, ADR 0106 §2); billing states are a later ADR.''']
+  "external_sharing_enabled" boolean [not null, default: true, note: '''an account owner can switch shared links off for the whole account, which stops every existing share from opening (PDR-0005, ADR 0028). A setting (ADR 0024).''']
+  Note: '''Owner: access. Domain: Organization and scope. one row per customer (tenant). A-3. The tenant. Owns companies, employs users through MEMBERSHIP, owns autonomous agents, holds billing, SSO and policy. access is authoritative; the WorkOS organization is a mirror written by access so AuthKit can offer the account at sign-in and consent, and a token's org_id maps to the account through workos_organization_id (A-9, ADR 0034). The creator's first grant, of owner on the whole account, is written in the transaction that creates the account. On ACCOUNT the audit mixin's created_by is not null and holds the creator principal's public_id: the identity-context policy that allows the first owner grant depends on it (A-10, ADR 0042 §2). The logical key account_id is id in DDL, and DDL's account_id is the generated copy of public_id below (A-12). Mixins: audit.'''
+}
+
+Table "ACCOUNT_CLOSURE" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "account_closure_id" bigint [pk]
+  "public_id" uuid [not null, unique, note: '''the entity id of account.closed and account.reopened.''']
+  "account_id" bigint [not null, note: '''References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "closed_at" timestamptz [not null]
+  "closed_by" bigint [not null, note: '''the owner who closed it. References PRINCIPAL.principal_id, not drawn: audit: who did it.''']
+  "closed_by_name" text [not null, note: '''PRINCIPAL.display_name at close, snapshotted as INVITATION's invited_by_name, so members see it without a policy on PRINCIPAL.''']
+  "reopened_at" timestamptz
+  "reopened_by" bigint [note: '''the owner who reopened it; null while closed. References PRINCIPAL.principal_id, not drawn: audit: who did it.''']
+  Note: '''Owner: access. Domain: Organization and scope. one row per close of an account. A-34, ADR 0106. An owner closes an account for every member; any current owner reopens it. The account is closed exactly when it has a row with reopened_at null, and no token mints for it. Inserted in the account context (owner checked by access); reopened_at and reopened_by are set in the identity context, by a current owner, and nothing else is ever updated. ACCOUNT itself is not written (ADR 0042 §2). Mixins: audit. Constraints: at most one row per account_id with reopened_at null; reopened_by is null exactly when reopened_at is null.'''
+}
+
+Table "PRINCIPAL" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "principal_id" bigint [pk]
+  "public_id" uuid [not null, unique]
+  "principal_type" text [not null, note: '''Vocabulary principal_type: a code from CODE_TABLE (controlled_vocabularies). user, delegated_agent, autonomous_agent, share_recipient. A share_recipient (ADR 0028) is a WorkOS-verified email holding read on exactly one SHARED_VIEW; it has no MEMBERSHIP and no GRANT.''']
+  "account_id" bigint [note: '''null for users (who join accounts through MEMBERSHIP); required for agents. A delegated agent's account is the WorkOS organization chosen at consent (ADR 0034). References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "on_behalf_of_principal_id" bigint [note: '''the user a delegated agent acts for.''', ref: > "PRINCIPAL"."principal_id"]
+  "on_behalf_of_workos_user_id" text [note: '''A-13, ADR 0062 §1. A copy of the user's PRINCIPAL.workos_user_id on a delegated agent, so the identity policies on the resolve path (an unresolved token sets only app.workos_user_id) read no other PRINCIPAL row. Never updated.''']
+  "workos_user_id" text [unique]
+  "oauth_client_id" text [note: '''the agent client (for example Claude) for delegated agents.''']
+  "display_name" text [not null]
+  "email" citext [note: '''the WorkOS user's verified email, refreshed at sign-in and at acceptance (ADR 0042 §2); citext, as INVITATION.invited_email, so the two compare case-insensitively (A-12)''']
+  "disabled_at" timestamptz [note: '''the kill switch; takes effect on the next request.''']
+  "tokens_valid_from" timestamptz [note: '''A-31, ADR 0099 §2. Delegated agents only: the mark. A token whose iat (AuthKit's, carried on the unresolved token) is before it is refused with check's own outcome, the kit's 401; a token issued after it resolves. Set to now() by access's switch method (check, the caller's own principal only) and only ever moved forward; never cleared. Not the kill switch: a switch never sets disabled_at. The clock tolerance is the design note's (LAND-43.14)''']
+  "last_account_id" bigint [note: '''A-10. Users only: the account the person last switched to, so sign-in lands there rather than on a picker (D3). A preference, not authority: the account is used only if a current membership and grant exist there; otherwise it is ignored. Written by the person through access.settings (ADR 0024, 0042). References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  Note: '''Owner: access. Domain: Organization and scope. one row per thing that can act (a user, a delegated agent or an autonomous agent). A-3. Every proposal, review and audit row names a principal. A delegated agent acts for one user and never has more access than that user; an autonomous agent belongs to one account and has its own grants. Mixins: audit. Constraints: user has workos_user_id and no account_id; last_account_id is null unless principal_type is user; tokens_valid_from is null unless principal_type is delegated_agent (A-31); delegated_agent has on_behalf_of_principal_id, on_behalf_of_workos_user_id, oauth_client_id and account_id; on_behalf_of_workos_user_id is null for every other principal_type (A-13); one delegated_agent per (on_behalf_of_principal_id, oauth_client_id, account_id) (A-9); autonomous_agent has account_id; unique (public_id, workos_user_id), the target of MEMBERSHIP's and GRANT's copies (A-12, ADR 0056 §4); (on_behalf_of_principal_id, on_behalf_of_workos_user_id) references PRINCIPAL (public_id, workos_user_id), match simple (A-13, ADR 0062 §1).'''
+}
+
+Table "MEMBERSHIP" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "start_date" date
+  "end_date" date [note: '''null means current.''']
+  "membership_id" bigint [pk]
+  "public_id" uuid [not null, unique, note: '''A-12. The entity id of membership events.''']
+  "account_id" bigint [not null, note: '''References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "principal_id" bigint [not null, ref: > "PRINCIPAL"."principal_id"]
+  "workos_user_id" text [not null, note: '''A-12, ADR 0056 §4. A copy of the member's PRINCIPAL.workos_user_id, so the identity policy reads no other table. Never updated.''']
+  "ended_display_name" text [note: '''A-12, ADR 0056 §3. PRINCIPAL.display_name as it was when the membership ended, written with end_date. An account shows a former member only through this snapshot.''']
+  "ended_email" text [note: '''A-12, ADR 0056 §3. PRINCIPAL.email as it was when the membership ended.''']
+  Note: '''Owner: access. Domain: Organization and scope. one row per user per account, per dated period. A-3. A user's place in an account. One person may belong to several accounts. Carries no authority: what a member sees and does comes only from GRANT (A-9, ADR 0034). access mirrors active memberships to WorkOS organization memberships. Mixins: audit, dated_fact. Constraints: end_date is null or start_date is null or end_date >= start_date; one current row per (account_id, principal_id); (principal_id, workos_user_id) references PRINCIPAL (public_id, workos_user_id), match simple (ADR 0056 §4); ended_display_name is null exactly when end_date is null.'''
+}
+
+Table "GRANT" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "start_date" date
+  "end_date" date [note: '''null means current.''']
+  "grant_id" bigint [pk]
+  "public_id" uuid [not null, unique]
+  "account_id" bigint [not null, note: '''A-3, A-12. The granting account, which the grant belongs to and under whose tenant policy it is read; replaces granted_by_account_id. In R0 every grant is on the whole account and target_account_id equals it. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "subject_principal_id" bigint [ref: > "PRINCIPAL"."principal_id"]
+  "subject_workos_user_id" text [note: '''A-12, ADR 0056 §4. A user subject's PRINCIPAL.workos_user_id, copied as on MEMBERSHIP; null for any other subject. Never updated.''']
+  "subject_account_id" bigint [note: '''grant to every member and agent of another account. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "target_account_id" bigint [note: '''A-9. A grant on the whole account. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "company_id" bigint [ref: > "COMPANY"."company_id"]
+  "area_id" bigint [note: '''References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "grant_role" text [not null, note: '''Vocabulary grant_role: a code from CODE_TABLE (controlled_vocabularies). owner, reviewer, contributor, viewer (PDR-0015, ADR 0034). Owner is granted only on the whole account, only to a user of that account. Approval is humans only, in the web app (ADR 0030).''']
+  Note: '''Owner: access. Domain: Organization and scope. Table name in DDL: role_grant. one row per subject granted a role on the whole account, a company or an area, per dated period. A-3, A-9. All authority lives here (ADR 0034). Exclusive arcs on both sides. A grant on the whole account covers every company and area in it, including those created later; a grant on a company covers its areas. Sharing with a partner account never copies or moves data. By default only the owning account grants reviewer. Mixins: audit, dated_fact. Constraints: end_date is null or start_date is null or end_date >= start_date; exactly one of (subject_principal_id, subject_account_id) is not null; exactly one of (target_account_id, company_id, area_id) is not null; the account, company or area belongs to account_id; (subject_principal_id, subject_workos_user_id) references PRINCIPAL (public_id, workos_user_id), match simple (ADR 0056 §4); owner only with target_account_id and a user subject_principal_id who is a member of that account; at least one current owner grant per active account; the last cannot end without another (ADR 0034).'''
+}
+
+Table "INVITATION" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "invitation_id" bigint [pk]
+  "public_id" uuid [not null, unique]
+  "account_id" bigint [not null, note: '''References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "invited_email" citext [not null]
+  "grant_role" text [not null, note: '''Vocabulary grant_role: a code from CODE_TABLE (controlled_vocabularies).''']
+  "scope_company_ids" "bigint[]" [note: '''null with scope_area_ids null means the whole account.''']
+  "scope_area_ids" "bigint[]"
+  "invited_by_principal_id" bigint [not null, note: '''References PRINCIPAL.principal_id, not drawn: audit: who did it.''']
+  "account_name" text [not null, note: '''A-12, ADR 0056 §3. ACCOUNT.name when the invitation was sent, so the invitee sees no ACCOUNT row through the invitation.''']
+  "invited_by_name" text [not null, note: '''A-12, ADR 0056 §3. The inviter's display name when it was sent; the invitation's invited_by, whether or not the inviter is still a member.''']
+  "invitation_status" text [not null, note: '''Vocabulary invitation_status: a code from CODE_TABLE (controlled_vocabularies). pending, accepted, revoked, expired.''']
+  "expires_at" timestamptz [not null, note: '''7 days after issue by default.''']
+  "accepted_by_principal_id" bigint [note: '''References PRINCIPAL.principal_id, not drawn: audit: who did it.''']
+  "accepted_at" timestamptz
+  "revoked_at" timestamptz
+  "revoked_reason" text [note: '''Vocabulary revoked_reason: a code from CODE_TABLE (controlled_vocabularies). A-12. by_owner, inviter_no_longer_owner.''']
+  Note: '''Owner: access. Domain: Organization and scope. one row per invitation of an email address to an account. A-9 (ADR 0034, PDR-0015). An owner invites a person by email with a role and a scope. Accepting, by a signed-in user whose verified email equals invited_email, writes the MEMBERSHIP and the GRANT in one transaction. A setting (ADR 0024). The email is sent by notifications from the invitation.created event. Mixins: audit. Constraints: one pending row per (account_id, invited_email); status accepted exactly when accepted_at and accepted_by_principal_id are set; status revoked exactly when revoked_at and revoked_reason are set; owner only when both scope arrays are null; accepted only by a principal whose WorkOS user has email_verified and the invited email.'''
+}
+
+Table "AGENT_CREDENTIAL" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "agent_credential_id" bigint [pk]
+  "principal_id" bigint [not null, ref: > "PRINCIPAL"."principal_id"]
+  "credential_type" text [not null, note: '''Vocabulary credential_type: a code from CODE_TABLE (controlled_vocabularies). m2m_client, api_key.''']
+  "workos_client_id" text
+  "key_prefix" text [note: '''shown in the UI to identify an API key.''']
+  "key_hash" text [note: '''API keys only; the key itself is shown once and never stored.''']
+  "scopes" "text[]" [not null]
+  "allowed_ips" "cidr[]"
+  "expires_at" timestamptz [note: '''required for api_key, at most 90 days after issue.''']
+  "revoked_at" timestamptz
+  "last_used_at" timestamptz
+  Note: '''Owner: access. Domain: Organization and scope. one row per credential issued to an autonomous agent. A-3. Machine-to-machine client credentials (secret held by WorkOS) or a scoped API key for platforms that cannot do OAuth (hash held here). Two may be active at once for rotation. Mixins: audit.'''
+}
+
+// ---- Parties
+Table "PARTY" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "account_id" bigint [not null, note: '''A-8. The home of an account-scoped row (ADR 0027). The ACCOUNT public_id, in access too (A-12). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "linked_area_ids" "bigint[]" [not null, default: `'{}'`, note: '''areas of visible records that reference this row; maintained by the owning service from events (ADR 0027). Outside access, AREA public_ids (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "party_id" bigint [pk]
+  "public_id" uuid [not null, unique]
+  "name" text [not null]
+  "party_kind" text [not null, note: '''Vocabulary party_kind: a code from CODE_TABLE (controlled_vocabularies). individual, corporation, llc, partnership, trust, estate, government, tribe, unknown.''']
+  "tax_id" text
+  "tax_id_is_verified" boolean [not null, default: false, note: '''not set by any R2 tool or Edit: who verifies a tax ID, on what evidence and when is undefined (Q-270); stays false until then.''']
+  "company_id" bigint [note: '''set when this party IS one of our companies. Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "COMPANY"."company_id"]
+  "is_do_not_use" boolean [not null, default: false, note: '''duplicate or superseded record; excluded from pickers, kept for history. Not active/inactive; the UI's "Retired (duplicate or replaced)" (Q-271)''']
+  "do_not_use_reason" text [note: '''optional free-text reason a party was retired; set only while is_do_not_use, cleared when it is unset (Q-271, A-39)''']
+  "merged_into_party_id" bigint [ref: > "PARTY"."party_id"]
+  "status" text [note: '''Vocabulary party_status: a code from CODE_TABLE (controlled_vocabularies).''']
+  "date_of_death" date [note: '''drives curative.''']
+  "address_line_1" text
+  "address_line_2" text
+  "city" text
+  "state" text
+  "postal_code" text
+  "country" text
+  "phone" text
+  "email" text
+  "notes" text
+  Note: '''Owner: parties. Domain: Parties. one row per legal entity or natural person. Homed in the account (ADR 0027): one lessor is one row across every area, visible through the records that link to it. Mixins: audit, account_scoped. Constraints: do_not_use_reason is null or (is_do_not_use and btrim(do_not_use_reason) <> '') (A-39).'''
+}
+
+Table "PARTY_ALIAS" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "start_date" date
+  "end_date" date [note: '''null means current.''']
+  "party_alias_id" bigint [pk]
+  "party_id" bigint [not null, ref: > "PARTY"."party_id"]
+  "alias_name" text [not null]
+  "alias_type" text [not null, note: '''Vocabulary alias_type: a code from CODE_TABLE (controlled_vocabularies). aka, fka, dba, maiden, misspelling.''']
+  "source_instrument_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References INSTRUMENT.instrument_id, not drawn: provenance: the instrument or document a fact comes from.''']
+  Note: '''Owner: parties. Domain: Parties. one row per dated a/k/a, f/k/a or d/b/a name. Mixins: audit, dated_fact. Constraints: end_date is null or start_date is null or end_date >= start_date.'''
+}
+
+Table "PARTY_RELATIONSHIP" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "start_date" date
+  "end_date" date [note: '''null means current.''']
+  "party_relationship_id" bigint [pk]
+  "from_party_id" bigint [not null, ref: > "PARTY"."party_id"]
+  "to_party_id" bigint [not null, ref: > "PARTY"."party_id"]
+  "relationship_type" text [not null, note: '''Vocabulary party_relationship_type: a code from CODE_TABLE (controlled_vocabularies). successor_by_merger, heir, devisee, trustee_of, agent_for, parent_of, renamed_to, life_tenant_remainderman.''']
+  "source_instrument_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References INSTRUMENT.instrument_id, not drawn: provenance: the instrument or document a fact comes from.''']
+  Note: '''Owner: parties. Domain: Parties. one row per dated link between two parties. Mixins: audit, dated_fact. Constraints: end_date is null or start_date is null or end_date >= start_date; from_party_id <> to_party_id.'''
+}
+
+// ---- Instruments and documents
+Table "INSTRUMENT" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "account_id" bigint [not null, note: '''A-8. The home of an account-scoped row (ADR 0027). The ACCOUNT public_id, in access too (A-12). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "linked_area_ids" "bigint[]" [not null, default: `'{}'`, note: '''areas of visible records that reference this row; maintained by the owning service from events (ADR 0027). Outside access, AREA public_ids (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "instrument_id" bigint [pk]
+  "public_id" uuid [not null, unique]
+  "instrument_type" text [not null, note: '''Vocabulary instrument_type: a code from CODE_TABLE (controlled_vocabularies). oil_and_gas_lease, mineral_deed, royalty_deed, surface_deed, assignment, ratification, amendment, release, extension, memorandum, affidavit, probate_order, division_order, pooling_declaration, communitization_agreement, spacing_order, pooling_order, allocation_order, joa, farmout, psa, surface_use_agreement, right_of_way, easement, other.''']
+  "instrument_date" date [note: '''date on the face.''']
+  "effective_date" date [note: '''when rights change.''']
+  "recorded_date" date
+  "recording_county" text
+  "recording_state" text
+  "recording_book" text
+  "recording_page" text
+  "instrument_number" text
+  "is_recorded" boolean [not null, default: false]
+  "description" text
+  Note: '''Owner: instruments. Domain: Instruments and documents. one row per legal document that creates or alters a right. Homed in the account (ADR 0027), because an assignment or an order can cover leases in several areas. Visible through the records that link to it. Mixins: audit, account_scoped. Indexes: (recording_state, recording_county, instrument_number).'''
+}
+
+Table "INSTRUMENT_PARTY" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "instrument_party_id" bigint [pk]
+  "instrument_id" bigint [not null, ref: > "INSTRUMENT"."instrument_id"]
+  "party_id" bigint [not null, note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "PARTY"."party_id"]
+  "role" text [not null, note: '''Vocabulary instrument_party_role: a code from CODE_TABLE (controlled_vocabularies). lessor, lessee, grantor, grantee, assignor, assignee, operator, non_operator, farmor, farmee, buyer, seller, witness, trustee.''']
+  "name_as_signed" text [note: '''verbatim, for title chains.''']
+  "capacity" text [note: '''individually, as trustee of X, as attorney-in-fact for Y.''']
+  "signature_date" date
+  "is_notarized" boolean
+  Note: '''Owner: instruments. Domain: Instruments and documents. one row per signatory per role on an instrument. The signing fact, frozen at execution. Economic participation that can later change by amendment lives on CONTRACT_PARTY or INTEREST, not here. Mixins: audit.'''
+}
+
+Table "INSTRUMENT_LINK" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "depth_top_kind" text [note: '''Vocabulary depth_bound_kind: a code from CODE_TABLE (controlled_vocabularies). surface, feet_below_surface, feet_subsea, formation_top, formation_base, stratigraphic_equivalent; null is the surface.''']
+  "depth_top_ft" numeric(10,2) [note: '''the depth for a feet kind or a stratigraphic equivalent; for a formation kind, feet below that edge ("100 feet below the base of"), negative above it.''']
+  "depth_top_formation_id" bigint [note: '''In-service inside wells; elsewhere the FORMATION public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References FORMATION.formation_id, not drawn: a depth bound's datum: a formation's top or base, or the well whose log names it.''']
+  "depth_base_kind" text [note: '''Vocabulary depth_bound_kind: a code from CODE_TABLE (controlled_vocabularies). as depth_top_kind; null is no lower limit.''']
+  "depth_base_ft" numeric(10,2)
+  "depth_base_formation_id" bigint [note: '''In-service inside wells; elsewhere the FORMATION public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References FORMATION.formation_id, not drawn: a depth bound's datum: a formation's top or base, or the well whose log names it.''']
+  "depth_reference_well_id" bigint [note: '''the well whose log a stratigraphic_equivalent bound names. Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References WELL.well_id, not drawn: a depth bound's datum: a formation's top or base, or the well whose log names it.''']
+  "instrument_link_id" bigint [pk]
+  "from_instrument_id" bigint [not null, ref: > "INSTRUMENT"."instrument_id"]
+  "to_instrument_id" bigint [not null, ref: > "INSTRUMENT"."instrument_id"]
+  "link_type" text [not null, note: '''Vocabulary instrument_link_type: a code from CODE_TABLE (controlled_vocabularies). assigns, ratifies, amends, releases, extends, corrects, supersedes, memorializes, subjects_to, tops.''']
+  "effective_date" date
+  "interest_conveyed_fraction" numeric(16,12) [note: '''for partial assignments; with the depth columns set when the conveyance is limited by depth.''']
+  "notes" text
+  Note: '''Owner: instruments. Domain: Instruments and documents. one row per relationship between two instruments. The assignment, ratification and amendment chain. The depth columns are set when the conveyance is limited by depth, as in a partial assignment of rights below one formation (A-8). Mixins: audit, depth_interval. Constraints: a feet kind or stratigraphic_equivalent has its _ft; a formation kind has its _formation_id; surface has neither; a stratigraphic_equivalent bound has depth_reference_well_id; compared with a completion by FORMATION.stratigraphic_order or by true vertical feet; otherwise depth not comparable, never a guess; from_instrument_id <> to_instrument_id.'''
+}
+
+Table "DOCUMENT" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "account_id" bigint [not null, note: '''A-8. The home of an account-scoped row (ADR 0027). The ACCOUNT public_id, in access too (A-12). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "linked_area_ids" "bigint[]" [not null, default: `'{}'`, note: '''areas of visible records that reference this row; maintained by the owning service from events (ADR 0027). Outside access, AREA public_ids (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "document_id" bigint [pk]
+  "public_id" uuid [not null, unique]
+  "instrument_id" bigint [note: '''set when the file IS the instrument. Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "INSTRUMENT"."instrument_id"]
+  "title" text [not null]
+  "doc_type" text [not null, note: '''Vocabulary doc_type: a code from CODE_TABLE (controlled_vocabularies). recorded_instrument, title_opinion, curative, correspondence, plat, survey, division_order, afe, invoice, report, other.''']
+  "provider" text [note: '''Vocabulary storage_provider: a code from CODE_TABLE (controlled_vocabularies). dropbox, box, onedrive, google_drive; null for a named document (ADR 0064)''']
+  "provider_file_id" text [note: '''the provider's stable file id, not a path; null for a named document.''']
+  "provider_container_id" text [note: '''drive, site or namespace id where the provider needs one.''']
+  "storage_connection_id" bigint [note: '''connection the file was registered through. Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "STORAGE_CONNECTION"."storage_connection_id"]
+  "name_at_registration" text [not null]
+  "path_at_registration" text [note: '''informational; paths change, provider_file_id does not.''']
+  "mime_type" text
+  "page_count" integer
+  "received_date" date
+  "is_executed_original" boolean
+  Note: '''Owner: documents. Domain: Instruments and documents. one row per file referenced in customer storage (A-5). A reference, not a stored file. The file lives in the customer's own storage (Dropbox first; Box, OneDrive and Google Drive later) and is reached through file-storage on behalf of the acting user. Evidence is pinned per version in DOCUMENT_VERSION; cited versions are snapshotted to R2 when a change set is approved (ADR 0012). Homed in the account (ADR 0027), visible through the records it is linked to. A named document (ADR 0064, A-14) is registered by name only, with no provider: it is cited but not held, and has no snapshot. Mixins: audit, account_scoped. Constraints: provider and provider_file_id are both set or both null (ADR 0064); provider_container_id and storage_connection_id are null when provider is null.'''
+}
+
+Table "DOCUMENT_LINK" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "document_link_id" bigint [pk]
+  "document_id" bigint [not null, ref: > "DOCUMENT"."document_id"]
+  "doc_role" text [note: '''Vocabulary doc_role: a code from CODE_TABLE (controlled_vocabularies). source, support, curative, exhibit, superseded.''']
+  "lease_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "LEASE"."lease_id"]
+  "tract_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "TRACT"."tract_id"]
+  "well_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "WELL"."well_id"]
+  "contract_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "CONTRACT"."contract_id"]
+  "contractual_unit_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "CONTRACTUAL_UNIT"."contractual_unit_id"]
+  "regulatory_unit_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "REGULATORY_UNIT"."regulatory_unit_id"]
+  "party_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "PARTY"."party_id"]
+  "obligation_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "OBLIGATION"."obligation_id"]
+  "project_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "PROJECT"."project_id"]
+  Note: '''Owner: documents. Domain: Instruments and documents. one row per document attached to one record. Exclusive arc. Mixins: audit. Constraints: exactly one target FK is not null.'''
+}
+
+Table "DOCUMENT_VERSION" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "account_id" bigint [not null, note: '''A-8. The home of an account-scoped row (ADR 0027). The ACCOUNT public_id, in access too (A-12). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "linked_area_ids" "bigint[]" [not null, default: `'{}'`, note: '''areas of visible records that reference this row; maintained by the owning service from events (ADR 0027). Outside access, AREA public_ids (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "document_version_id" bigint [pk]
+  "public_id" uuid [not null, unique]
+  "document_id" bigint [not null, ref: > "DOCUMENT"."document_id"]
+  "provider_version_id" text [note: '''Dropbox rev, Box version id, OneDrive or Drive revision id; null exactly when the document has no provider (ADR 0064, checked in validate)''']
+  "size_bytes" bigint
+  "sha256" text
+  "page_count" integer
+  "snapshot_key" text [note: '''R2 object key of the evidence snapshot, laid out as {account_id}/evidence/{document_id}/{sha256} (ADR 0032)''']
+  "snapshot_taken_at" timestamptz
+  "last_citation_retired_at" timestamptz [note: '''set when the last citation of this version is retired; evidence is kept 7 years after it (ADR 0032)''']
+  "source_status" text [not null, default: `available`, note: '''Vocabulary source_status: a code from CODE_TABLE (controlled_vocabularies). available, changed_at_source, missing_at_source, not_held (a named document, ADR 0064)''']
+  "source_checked_at" timestamptz
+  Note: '''Owner: documents. Domain: Instruments and documents. one row per provider version of a referenced file that has been cited. A-5. Pins evidence. sha256 is computed when the version is first cited; the snapshot is taken to R2 (bucket-locked) when a change set citing it is approved. source_status records what an access-time check found. Account-scoped, like its document (ADR 0027). A named document (ADR 0064) has exactly one version, with no provider_version_id, no sha256, no snapshot, and source_status not_held. Mixins: audit, account_scoped. Constraints: unique (document_id, provider_version_id); at most one version per document where provider_version_id is null (a partial unique index, ADR 0064).'''
+}
+
+Table "CITATION" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "account_id" bigint [not null, note: '''A-8. The home of an account-scoped row (ADR 0027). The ACCOUNT public_id, in access too (A-12). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "linked_area_ids" "bigint[]" [not null, default: `'{}'`, note: '''areas of visible records that reference this row; maintained by the owning service from events (ADR 0027). Outside access, AREA public_ids (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "citation_id" bigint [pk]
+  "document_version_id" bigint [not null, ref: > "DOCUMENT_VERSION"."document_version_id"]
+  "changeset_item_id" uuid [not null, note: '''public id of the change-set item in changesets (cross-service, A-7)''']
+  "page" integer
+  "text_span" text [note: '''the quoted passage, or offsets into the page text.''']
+  "locator" text [note: '''where in the source the value is when a page doesn't say it, such as a workbook's sheet and rows (Leases!A12:F12) (ADR 0064 §3)''']
+  "fields" "text[]" [note: '''the item's values keys this evidence supports; null for the whole item. Every field an update changes needs a citation naming it or one with null fields (ADR 0095 §5)''']
+  Note: '''Owner: documents. Domain: Instruments and documents. one row per piece of evidence cited by one change-set item. A-5. Ties a proposed change to the exact page of the exact file version the proposer read. Required for items that touch title, terms or interests (ADR 0006). The change-set item names the entity, so no polymorphic reference is needed here. Account-scoped, like its document (ADR 0027). Mixins: audit, account_scoped.'''
+}
+
+Table "STORAGE_CONNECTION" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "storage_connection_id" bigint [pk]
+  "public_id" uuid [not null, unique]
+  "account_id" bigint [not null, note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "owner_principal_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "PRINCIPAL"."principal_id"]
+  "provider" text [not null, note: '''Vocabulary storage_provider: a code from CODE_TABLE (controlled_vocabularies).''']
+  "pipes_connection_ref" text [not null]
+  "connection_status" text [not null, note: '''Vocabulary connection_status: a code from CODE_TABLE (controlled_vocabularies). active, needs_reauth, revoked.''']
+  Note: '''Owner: file-storage. Domain: Instruments and documents. one row per connection from an account or user to a storage provider. A-5. Owned by file-storage. Tokens are held by WorkOS Pipes and fetched per operation; no provider token is stored here. A connection with no owner_principal_id is shared with the whole account. Mixins: audit.'''
+}
+
+Table "STORAGE_ROOT" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "account_id" bigint [not null, note: '''A-3. Owning tenant. The ACCOUNT public_id, in access too (A-12). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "area_id" bigint [not null, note: '''Outside access, the AREA public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "storage_root_id" bigint [pk]
+  "storage_connection_id" bigint [not null, ref: > "STORAGE_CONNECTION"."storage_connection_id"]
+  "provider_folder_id" text [not null]
+  "display_path" text
+  "is_default_upload" boolean [not null, default: false]
+  Note: '''Owner: file-storage. Domain: Instruments and documents. one row per folder designated as a land file root. A-5. Where uploads land and browsing starts, per area. Mixins: audit, scoped.'''
+}
+
+// ---- Contracts
+Table "CONTRACT" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "account_id" bigint [not null, note: '''A-3. Owning tenant. The ACCOUNT public_id, in access too (A-12). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "area_id" bigint [not null, note: '''Outside access, the AREA public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "contract_id" bigint [pk]
+  "public_id" uuid [not null, unique]
+  "instrument_id" bigint [not null, note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "INSTRUMENT"."instrument_id"]
+  "contract_type" text [not null, note: '''Vocabulary contract_type: a code from CODE_TABLE (controlled_vocabularies). joa, farmout, farmin, psa, ami, development, exploration, surface_use, right_of_way, easement, swd, water_use, seismic_permit, unit_agreement, gas_balancing, other.''']
+  "contract_name" text
+  "contract_number" text
+  "operator_party_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "PARTY"."party_id"]
+  "form_reference" text [note: '''AAPL 610-1989, 610-2015, NAPE form - drives default election windows.''']
+  "effective_date" date
+  "expiration_date" date
+  "terminated_date" date
+  "termination_reason" text
+  "auto_renews" boolean
+  "renewal_notice_days" integer
+  "governing_law_state" text
+  "dispute_resolution" text [note: '''Vocabulary dispute_resolution: a code from CODE_TABLE (controlled_vocabularies).''']
+  "total_consideration" numeric(18,2)
+  "payment_frequency" text [note: '''Vocabulary payment_frequency: a code from CODE_TABLE (controlled_vocabularies).''']
+  "annual_payment" numeric(18,2)
+  "escalator_pct" numeric(9,6)
+  "election_window_days" integer [note: '''JOA proposal election window; 30 days under AAPL 610-1989, 48h with rig on location.''']
+  "operations_commence_days" integer [note: '''days the operator has to start after elections close.''']
+  "notes" text
+  Note: '''Owner: contracts. Domain: Contracts. one row per agreement. status is NOT stored. It is derived from effective_date, expiration_date, terminated_date and the instrument chain. Mixins: audit, scoped. Constraints: expiration_date is null or effective_date is null or expiration_date >= effective_date.'''
+}
+
+Table "CONTRACT_PARTY" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "start_date" date
+  "end_date" date [note: '''null means current.''']
+  "contract_party_id" bigint [pk]
+  "contract_id" bigint [not null, ref: > "CONTRACT"."contract_id"]
+  "party_id" bigint [not null, note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "PARTY"."party_id"]
+  "role" text [not null, note: '''Vocabulary contract_party_role: a code from CODE_TABLE (controlled_vocabularies). operator, non_operator, ami_member, farmor, farmee, buyer, seller, assignor, assignee, grantor, grantee, permittor.''']
+  "participation_fraction" numeric(16,12)
+  "interest_id" bigint [note: '''the interest this participation corresponds to, once title exists. Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "INTEREST"."interest_id"]
+  "consideration_amount" numeric(18,2)
+  "damages_amount" numeric(18,2)
+  "damages_basis" text [note: '''Vocabulary damages_basis: a code from CODE_TABLE (controlled_vocabularies). per_acre, per_rod, per_event, lump_sum, annual.''']
+  "source_instrument_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References INSTRUMENT.instrument_id, not drawn: provenance: the instrument or document a fact comes from.''']
+  "notes" text
+  Note: '''Owner: contracts. Domain: Contracts. one row per party per role per dated period on a contract. The economic participation, which changes over the life of the contract. Distinct from INSTRUMENT_PARTY, which is the frozen signature fact. Mixins: audit, dated_fact. Constraints: end_date is null or start_date is null or end_date >= start_date.'''
+}
+
+Table "CONTRACT_SCOPE" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "start_date" date
+  "end_date" date [note: '''null means current.''']
+  "contract_scope_id" bigint [pk]
+  "contract_id" bigint [not null, ref: > "CONTRACT"."contract_id"]
+  "lease_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "LEASE"."lease_id"]
+  "lease_tract_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "LEASE_TRACT"."lease_tract_id"]
+  "tract_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "TRACT"."tract_id"]
+  "well_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "WELL"."well_id"]
+  "contractual_unit_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "CONTRACTUAL_UNIT"."contractual_unit_id"]
+  "regulatory_unit_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "REGULATORY_UNIT"."regulatory_unit_id"]
+  "project_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "PROJECT"."project_id"]
+  "land_description_id" bigint [note: '''for an AMI or seismic permit defined by outline rather than by asset. Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "LAND_DESCRIPTION"."land_description_id"]
+  "scope_relationship" text [not null, note: '''Vocabulary contract_scope_relationship: a code from CODE_TABLE (controlled_vocabularies). governs, burdens, subject_to, assigned_under, pooled_under, excluded_from.''']
+  "participation_fraction" numeric(16,12)
+  Note: '''Owner: contracts. Domain: Contracts. one row per record a contract covers. Exclusive arc. Mixins: audit, dated_fact. Constraints: end_date is null or start_date is null or end_date >= start_date; exactly one target FK is not null.'''
+}
+
+// ---- Land and ownership
+Table "LAND_DESCRIPTION" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "account_id" bigint [not null, note: '''A-3. Owning tenant. The ACCOUNT public_id, in access too (A-12). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "area_id" bigint [not null, note: '''Outside access, the AREA public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "land_description_id" bigint [pk]
+  "public_id" uuid [not null, unique, note: '''read returns it beside the tract (note 22.3 §2)''']
+  "parent_land_description_id" bigint [ref: > "LAND_DESCRIPTION"."land_description_id"]
+  "purpose" text [not null, note: '''Vocabulary land_description_purpose: a code from CODE_TABLE (controlled_vocabularies). tract_boundary, lease_coverage, unit_boundary, retained_acreage, easement, well_location, ami_outline.''']
+  "system_type" text [not null, note: '''Vocabulary survey_system: a code from CODE_TABLE (controlled_vocabularies). plss, texas_abstract_survey, metes_and_bounds, lot_block, ohio_vms, spanish_grant, other.''']
+  "verbatim_text" text [not null]
+  "state" text
+  "county" text
+  "meridian" text
+  "township" text
+  "range" text
+  "section" text
+  "aliquot_parts" text [note: '''NW/4 SE/4.''']
+  "survey_name" text
+  "abstract_number" text
+  "block" text
+  "lot" text
+  "gross_acres" numeric(14,4)
+  "acres_basis" text [note: '''Vocabulary acres_basis: a code from CODE_TABLE (controlled_vocabularies). as_stated, surveyed, calculated_from_geometry.''']
+  "source_instrument_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References INSTRUMENT.instrument_id, not drawn: provenance: the instrument or document a fact comes from.''']
+  Note: '''Owner: land. Domain: Land and ownership. one row per legal description of a piece of ground. Verbatim text plus structured fields. A description may refine another ("that part of the above lying north of the river"), which is how a partial lease coverage or a retained-acreage parcel is stated. Mixins: audit, scoped.'''
+}
+
+Table "TRACT" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "account_id" bigint [not null, note: '''A-3. Owning tenant. The ACCOUNT public_id, in access too (A-12). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "area_id" bigint [not null, note: '''Outside access, the AREA public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "tract_id" bigint [pk]
+  "public_id" uuid [not null, unique]
+  "tract_code" text [not null, note: '''stored as given; land's validate and apply refuse a code that differs only in case from another in its area, under a per-area lock (Q-128; LAND-22.31)''']
+  "tract_name" text
+  "land_description_id" bigint [not null, note: '''the authoritative boundary.''', ref: > "LAND_DESCRIPTION"."land_description_id"]
+  "parent_tract_id" bigint [note: '''A-41: set at the create (LAND-95), or by an update that attaches a recorded tract to its parent or moves it, the one reference an update may set or change (amends ADR 0095 §1). The child's rules run on the merged record (the parent's area, state and county; the children's acres a warning), and no cycle; LAND_DESCRIPTION.parent_land_description_id follows it.''', ref: > "TRACT"."tract_id"]
+  "state" text [not null]
+  "county" text [not null]
+  "gross_acres" numeric(14,4) [note: '''denormalized from LAND_DESCRIPTION.gross_acres; apply writes both from one value in one transaction, no trigger (ADR 0058). Null is blank, none stated; 0 is a stated zero (A-33)''']
+  "status" text [note: '''Vocabulary tract_status: a code from CODE_TABLE (controlled_vocabularies).''']
+  Note: '''Owner: land. Domain: Land and ownership. one row per legal boundary of land. Mixins: audit, scoped. Constraints: unique (area_id, tract_code); a case variant is refused in land's code, not by the key (Q-128); tract_code has no leading or trailing space; gross_acres >= 0; no cycles in parent_tract_id; two tracts share ground only as ancestor and descendant, roots and siblings alike (A-41): a warning wherever boundaries, the description's structured location (section and aliquot parts, survey and abstract) or the children's acres show otherwise, never a refusal (A-26); while it stands, a hold that depends on those tracts' overlap reads ground overlaps, never a number; ground no check can see is named in the hold's provenance (DR-11); sum of child gross_acres <= parent gross_acres (quality rule, not constraint; a blank parent or child is left out).'''
+}
+
+Table "LEASE" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "account_id" bigint [not null, note: '''A-3. Owning tenant. The ACCOUNT public_id, in access too (A-12). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "area_id" bigint [not null, note: '''Outside access, the AREA public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "lease_id" bigint [pk]
+  "public_id" uuid [not null, unique]
+  "instrument_id" bigint [not null, note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "INSTRUMENT"."instrument_id"]
+  "file_number" text [not null]
+  "lease_name" text
+  "lease_type" text [not null, note: '''Vocabulary lease_type: a code from CODE_TABLE (controlled_vocabularies). oil_and_gas, mineral, paid_up, top_lease, surface, geothermal, storage.''']
+  "effective_date" date [not null]
+  "primary_term_months" integer
+  "primary_term_end_date" date [note: '''computed by Postgres (GENERATED ALWAYS ... STORED), so it cannot drift; the DR-4 exception class for generated columns. Null when primary_term_months is null. Generated: (effective_date + make_interval(months => primary_term_months))::date.''']
+  "primary_term_start_basis" text [note: '''Vocabulary term_start_basis: a code from CODE_TABLE (controlled_vocabularies). A-41 (R3): effective_date (null means the same) or base_lease_end, a top lease whose term runs from the day the lease it tops (INSTRUMENT_LINK tops) ends; its primary term's end is then v_lease_status's, not the generated column's.''']
+  "lessor_type" text [note: '''Vocabulary lessor_type: a code from CODE_TABLE (controlled_vocabularies). fee, state, federal, tribal - drives which regulator applies.''']
+  "governing_state" text [not null]
+  "legal_summary" text [note: '''the lease schedule's own description of the land, as written ("24 quarters in T25S R33E"), 1-500 characters; a cited value, never derived from LEASE_TRACT (A-21)''']
+  "terminated_date" date [note: '''fact, not status.''']
+  "termination_instrument_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "INSTRUMENT"."instrument_id"]
+  "divested_date" date
+  "divestiture_instrument_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "INSTRUMENT"."instrument_id"]
+  "hold_override_acres" numeric(14,4) [note: '''explicit manual override of derived held acres.''']
+  "hold_override_reason" text
+  "hold_override_instrument_id" bigint [note: '''the instrument that supports the override, where there is one (DR-4) Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References INSTRUMENT.instrument_id, not drawn: provenance: the instrument or document a fact comes from.''']
+  "hold_override_set_by" text
+  "hold_override_set_at" timestamptz
+  "notes" text
+  Note: '''Owner: leases. Domain: Land and ownership. one row per oil and gas lease. Operative terms. The lease is an extension of its instrument: parties, recording data and the signature chain live on INSTRUMENT. No stored status, no stored royalty_fraction, no stored hbp_acres. Royalty is per lessor on LEASE_COUNTERPART; status and held acres are views. Mixins: audit, scoped. Constraints: unique (area_id, file_number); primary_term_end_date is null or primary_term_end_date > effective_date; hold_override_acres is null or hold_override_reason is not null.'''
+}
+
+Table "LEASE_COUNTERPART" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "account_id" bigint [not null, note: '''A-3. Owning tenant. The ACCOUNT public_id, in access too (A-12). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "area_id" bigint [not null, note: '''Outside access, the AREA public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "lease_counterpart_id" bigint [pk]
+  "public_id" uuid [not null, unique, note: '''the child is its own change-set item (note LAND-25.6 §11.2); area_id is the lease's (A-20)''']
+  "lease_id" bigint [not null, ref: > "LEASE"."lease_id"]
+  "lessor_party_id" bigint [not null, note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "PARTY"."party_id"]
+  "instrument_id" bigint [note: '''the counterpart's own instrument where separately recorded. Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "INSTRUMENT"."instrument_id"]
+  "mineral_interest_id" bigint [note: '''the mineral interest this lessor leased. Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "INTEREST"."interest_id"]
+  "executed_fraction" numeric(16,12) [note: '''share of the mineral estate this lessor conveyed.''']
+  "executed_acres" numeric(14,4)
+  "royalty_fraction" numeric(16,12) [not null]
+  "bonus_amount" numeric(18,2)
+  "bonus_per_acre" numeric(18,2)
+  "delay_rental_amount" numeric(18,2)
+  "shut_in_amount" numeric(18,2)
+  "signature_date" date
+  "effective_date" date
+  "retired_at" timestamptz [note: '''entered in error; final, out of every read at any date (ADR 0111 §2, A-42)''']
+  Note: '''Owner: leases. Domain: Land and ownership. one row per lessor's execution of a lease. A lease taken in counterparts is one lease executed separately by several mineral owners, often at different bonus and royalty. This is the only place lease economics live. Mixins: audit, scoped. Constraints: royalty_fraction > 0 and royalty_fraction < 1; unique (lease_id, lessor_party_id, mineral_interest_id) where retired_at is null; built (account_id, lease_id, lessor_party_id) until interests arrive (A-20, A-42).'''
+}
+
+Table "LEASE_TRACT" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "account_id" bigint [not null, note: '''A-3. Owning tenant. The ACCOUNT public_id, in access too (A-12). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "area_id" bigint [not null, note: '''Outside access, the AREA public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "start_date" date
+  "end_date" date [note: '''null means current.''']
+  "depth_top_kind" text [note: '''Vocabulary depth_bound_kind: a code from CODE_TABLE (controlled_vocabularies). surface, feet_below_surface, feet_subsea, formation_top, formation_base, stratigraphic_equivalent; null is the surface.''']
+  "depth_top_ft" numeric(10,2) [note: '''the depth for a feet kind or a stratigraphic equivalent; for a formation kind, feet below that edge ("100 feet below the base of"), negative above it.''']
+  "depth_top_formation_id" bigint [note: '''In-service inside wells; elsewhere the FORMATION public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References FORMATION.formation_id, not drawn: a depth bound's datum: a formation's top or base, or the well whose log names it.''']
+  "depth_base_kind" text [note: '''Vocabulary depth_bound_kind: a code from CODE_TABLE (controlled_vocabularies). as depth_top_kind; null is no lower limit.''']
+  "depth_base_ft" numeric(10,2)
+  "depth_base_formation_id" bigint [note: '''In-service inside wells; elsewhere the FORMATION public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References FORMATION.formation_id, not drawn: a depth bound's datum: a formation's top or base, or the well whose log names it.''']
+  "depth_reference_well_id" bigint [note: '''the well whose log a stratigraphic_equivalent bound names. Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References WELL.well_id, not drawn: a depth bound's datum: a formation's top or base, or the well whose log names it.''']
+  "lease_tract_id" bigint [pk]
+  "public_id" uuid [not null, unique, note: '''the child is its own change-set item (note LAND-25.6 §11.2); area_id is the lease's (A-20)''']
+  "lease_id" bigint [not null, ref: > "LEASE"."lease_id"]
+  "tract_id" bigint [not null, note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "TRACT"."tract_id"]
+  "tract_area_id" uuid [note: '''A-32. The covered tract's home area, from changesets' ref_areas (ADR 0081 §1, ADR 0100 §2); never the item's values. Null lists under the lease's area only; not null by a later contract migration. Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "coverage_kind" text [not null, note: '''Vocabulary coverage_kind: a code from CODE_TABLE (controlled_vocabularies). whole_tract, described_part. A-41: whole_tract only, a part being a child tract; leases have refused described_part since R1.''']
+  "gross_acres_covered" numeric(14,4) [not null]
+  "leased_fraction" numeric(16,12) [note: '''share of the mineral estate under this tract that the lease reached.''']
+  "source_instrument_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References INSTRUMENT.instrument_id, not drawn: provenance: the instrument or document a fact comes from.''']
+  "end_source_instrument_id" uuid [note: '''ADR 0111 §3, A-40: the instrument that ended it (a release, an order contracting the unit), its public_id (A-7), resolved by changesets (ADR 0074); set only with end_date. Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References INSTRUMENT.instrument_id, not drawn: provenance: the instrument or document a fact comes from.''']
+  "retired_at" timestamptz [note: '''entered in error; final, out of every read at any date (ADR 0111 §2, A-42)''']
+  Note: '''Owner: leases. Domain: Land and ownership. one row per tract a lease covers (a part being a child tract, A-41), per depth interval and period. The join between a lease and the ground it covers, and the grain at which coverage, hold and net acres are computed. It is why a lease covering half a tract can say so: it covers the child tract for that half (A-41). Mixins: audit, scoped, dated_fact, depth_interval. Constraints: end_date is null or start_date is null or end_date >= start_date; a feet kind or stratigraphic_equivalent has its _ft; a formation kind has its _formation_id; surface has neither; a stratigraphic_equivalent bound has depth_reference_well_id; compared with a completion by FORMATION.stratigraphic_order or by true vertical feet; otherwise depth not comparable, never a guess; end_source_instrument_id is null or end_date is not null (A-40); coverage_kind = 'whole_tract' (A-41); built key (account_id, lease_id, tract_id) where retired_at is null, until depth is built; then no two rows of one lease and tract overlapping in depth and period (A-41; a warning where depths can't be compared); retired rows count in none of it (A-42); no two live rows of one lease on a tract and its descendant overlapping in depth and period: they count that ground twice; a read-side warning (leases can't read the tree; R3, SA-OI-1), the built key its backstop; a succession (one row's start_date the other's end_date) doesn't overlap (A-41); gross_acres_covered > 0; gross_acres_covered <= TRACT.gross_acres (quality rule). Indexes: (account_id, tract_area_id).'''
+}
+
+Table "LEASE_TERM" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "account_id" bigint [not null, note: '''A-3. Owning tenant. The ACCOUNT public_id, in access too (A-12). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "area_id" bigint [not null, note: '''Outside access, the AREA public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "lease_term_id" bigint [pk]
+  "public_id" uuid [not null, unique, note: '''the clause is its own change-set item (note LAND-26.2); area_id is the lease's (A-22)''']
+  "lease_id" bigint [not null, ref: > "LEASE"."lease_id"]
+  "term_type" text [not null, note: '''Vocabulary lease_term_type: a code from CODE_TABLE (controlled_vocabularies). continuous_development, continuous_operations, retained_acreage, pugh_horizontal, pugh_vertical, pooling_authority, shut_in_royalty, cessation_of_production, delay_rental, extension_option, depth_severance, consent_to_assign, preferential_right, minimum_royalty, force_majeure, offset_obligation, warranty.''']
+  "is_active" boolean [not null, default: true]
+  "effective_date" date
+  "expiry_date" date
+  "source_instrument_id" bigint [note: '''set when an amendment introduced or changed the clause. Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References INSTRUMENT.instrument_id, not drawn: provenance: the instrument or document a fact comes from.''']
+  "verbatim_text" text [note: '''the sentence the parameters were read from.''']
+  "trigger_event" text [note: '''Vocabulary term_trigger_event: a code from CODE_TABLE (controlled_vocabularies). Which well date starts the clock: spud, rig_release, completion, first_production, cessation_of_operations, plug_and_abandon.''']
+  "window_days" integer [note: '''days from trigger_event in which the next well must commence.''']
+  "window_basis" text [note: '''Vocabulary term_window_basis: a code from CODE_TABLE (controlled_vocabularies). rolling (every qualifying well restarts the clock), fixed_schedule (dated milestones regardless of activity), cumulative (a well count by a date)''']
+  "development_program_id" bigint [note: '''Set when this clause is satisfied by a drilling chain shared across several leases. Null means the chain is this lease alone. Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "DEVELOPMENT_PROGRAM"."development_program_id"]
+  "allows_substitute_payment" boolean [note: '''a payment may stand in for a well.''']
+  "substitute_payment_amount" numeric(18,2)
+  "allows_well_banking" boolean [note: '''wells drilled ahead of schedule bank credit against later obligations.''']
+  "max_banked_wells" integer
+  "allows_day_banking" boolean [note: '''A-41: unused days of one window carry into later ones (Endeavor v. Energen, Tex. 2020); a clause read two ways is recorded with estimate_reason clause_ambiguous on the holds it drives.''']
+  "max_banked_days" integer
+  "qualifying_depth_top_tvd_ft" numeric(10,2) [note: '''a well must reach this depth to count toward the chain.''']
+  "qualifying_depth_base_tvd_ft" numeric(10,2)
+  "qualifying_formation_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "FORMATION"."formation_id"]
+  "on_breach" text [note: '''Vocabulary term_breach_effect: a code from CODE_TABLE (controlled_vocabularies). terminate_lease (the whole lease ends); release_undeveloped (the lease survives as to retained acreage, pairs with a retained_acreage term); release_undeveloped_depths (pairs with pugh_vertical)''']
+  "acres_per_well" numeric(14,4)
+  "acreage_basis" text [note: '''Vocabulary retained_acreage_basis: a code from CODE_TABLE (controlled_vocabularies). proration_unit (the state's unit size for the producing formation), fixed_acres (acres_per_well as written), unit_boundary (whatever the producing unit covers), governmental_section. A-41: proration_unit_assigned (the acreage assigned to the well in the operator's filings, Endeavor v. Discovery, Tex. 2018), proration_unit_prescribed (the size the field rules prescribe, XOG v. Chesapeake, Tex. 2018); proration_unit is a clause not yet read for which.''']
+  "retention_depth_basis" text [note: '''Vocabulary retention_depth_basis: a code from CODE_TABLE (controlled_vocabularies). all_depths, deepest_producing_formation, perforated_interval_plus_buffer, deepest_depth_drilled (A-41)''']
+  "depth_buffer_ft" numeric(10,2)
+  "takes_effect_at" text [note: '''Vocabulary term_effect_point: a code from CODE_TABLE (controlled_vocabularies). A-41: when a pugh_horizontal, pugh_vertical, retained_acreage or depth_severance clause operates: primary_term_end, development_end, later_of_both, stated_date (effective_date)''']
+  "pooling_allowed" boolean
+  "max_pooled_acres_oil" numeric(14,4)
+  "max_pooled_acres_gas" numeric(14,4)
+  "pooling_requires_consent" boolean
+  "anti_dilution" boolean
+  "value_number" numeric(18,6)
+  "value_unit" text [note: '''Vocabulary value_unit: a code from CODE_TABLE (controlled_vocabularies). days, months, years, acres, usd, usd_per_acre, fraction, wells.''']
+  "notice_days" integer
+  "grace_days" integer
+  "max_consecutive_periods" integer [note: '''e.g. a shut-in royalty may hold the lease for at most two consecutive years.''']
+  "max_cumulative_days" integer [note: '''the most shut-in or cessation days the clause allows in total within cumulative_window_days, counted across separate gaps.''']
+  "cumulative_window_days" integer [note: '''the window over which max_cumulative_days accumulate, for example any 365 consecutive days.''']
+  "parameters" jsonb [note: '''clause-specific extras that no engine computes on.''']
+  Note: '''Owner: leases. Domain: Land and ownership. one row per operative clause per lease. Typed clause parameters that drive deadlines and acreage. The clause wording stays in the document; verbatim_text keeps the sentence that the parameters were read from. See the continuous_development and retained_acreage term types - this table is what makes clause obligations computable. Mixins: audit, scoped. Constraints: term_type <> 'continuous_development' or (trigger_event is not null and window_days is not null); term_type <> 'retained_acreage' or acreage_basis is not null; window_days is null or window_days > 0; max_cumulative_days is null or cumulative_window_days is not null; cumulative_window_days is null or cumulative_window_days > 0.'''
+}
+
+Table "INTEREST" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "account_id" bigint [not null, note: '''A-3. Owning tenant. The ACCOUNT public_id, in access too (A-12). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "area_id" bigint [not null, note: '''Outside access, the AREA public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "start_date" date
+  "end_date" date [note: '''null means current.''']
+  "depth_top_kind" text [note: '''Vocabulary depth_bound_kind: a code from CODE_TABLE (controlled_vocabularies). surface, feet_below_surface, feet_subsea, formation_top, formation_base, stratigraphic_equivalent; null is the surface.''']
+  "depth_top_ft" numeric(10,2) [note: '''the depth for a feet kind or a stratigraphic equivalent; for a formation kind, feet below that edge ("100 feet below the base of"), negative above it.''']
+  "depth_top_formation_id" bigint [note: '''In-service inside wells; elsewhere the FORMATION public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References FORMATION.formation_id, not drawn: a depth bound's datum: a formation's top or base, or the well whose log names it.''']
+  "depth_base_kind" text [note: '''Vocabulary depth_bound_kind: a code from CODE_TABLE (controlled_vocabularies). as depth_top_kind; null is no lower limit.''']
+  "depth_base_ft" numeric(10,2)
+  "depth_base_formation_id" bigint [note: '''In-service inside wells; elsewhere the FORMATION public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References FORMATION.formation_id, not drawn: a depth bound's datum: a formation's top or base, or the well whose log names it.''']
+  "depth_reference_well_id" bigint [note: '''the well whose log a stratigraphic_equivalent bound names. Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References WELL.well_id, not drawn: a depth bound's datum: a formation's top or base, or the well whose log names it.''']
+  "interest_id" bigint [pk]
+  "public_id" uuid [not null, unique]
+  "owner_party_id" bigint [not null, note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "PARTY"."party_id"]
+  "tract_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "TRACT"."tract_id"]
+  "lease_id" bigint [note: '''Set for leasehold interests. This is how working-interest ownership survives an assignment, and what makes "who owns the working interest in this lease today" answerable at all. Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "LEASE"."lease_id"]
+  "estate" text [not null, note: '''Vocabulary estate: a code from CODE_TABLE (controlled_vocabularies). mineral, surface, leasehold, water, geothermal.''']
+  "interest_type" text [not null, note: '''Vocabulary interest_type: a code from CODE_TABLE (controlled_vocabularies). full, executive, working, royalty, overriding_royalty, non_participating_royalty, net_profits, carried, reversionary, back_in, production_payment, surface_fee, easement.''']
+  "fraction" numeric(16,12) [not null]
+  "has_executive_right" boolean [note: '''the right to lease, severed from the mineral estate more often than people expect.''']
+  "burdened_interest_id" bigint [note: '''an ORRI burdens a specific working interest, not the tract in general.''', ref: > "INTEREST"."interest_id"]
+  "payout_status" text [not null, default: `n_a`, note: '''Vocabulary payout_status: a code from CODE_TABLE (controlled_vocabularies). n_a, before_payout, after_payout.''']
+  "payout_group_id" bigint [note: '''pairs the BPO and APO rows of one arrangement.''']
+  "payout_trigger" text [note: '''e.g. after 200% of well cost recovered.''']
+  "basis" text [not null, note: '''Vocabulary interest_basis: a code from CODE_TABLE (controlled_vocabularies). lease_record, title_opinion, stipulated, estimated. Reported decimals live only in REPORTED_INTEREST (DR-7).''']
+  "title_opinion_document_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References DOCUMENT.document_id, not drawn: provenance: the instrument or document a fact comes from.''']
+  "source_instrument_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References INSTRUMENT.instrument_id, not drawn: provenance: the instrument or document a fact comes from.''']
+  "notes" text
+  Note: '''Owner: title. Domain: Land and ownership. one dated, sourced ownership fact. Who owns what share of which estate, in which tract or lease, over which depths, from when, on what evidence. Homed in its tract's or lease's area (ADR 0027). Net acres are not stored: v_net_acres derives them (DR-4). Mixins: audit, scoped, dated_fact, depth_interval. Constraints: end_date is null or start_date is null or end_date >= start_date; a feet kind or stratigraphic_equivalent has its _ft; a formation kind has its _formation_id; surface has neither; a stratigraphic_equivalent bound has depth_reference_well_id; compared with a completion by FORMATION.stratigraphic_order or by true vertical feet; otherwise depth not comparable, never a guess; tract_id is not null or lease_id is not null; fraction > 0 and fraction <= 1; payout_status = 'n_a' or payout_group_id is not null; burdened_interest_id <> interest_id. Indexes: (tract_id, estate, start_date, end_date); (lease_id, interest_type, start_date, end_date); (owner_party_id).'''
+}
+
+Table "REPORTED_INTEREST" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "account_id" bigint [not null, note: '''A-3. Owning tenant. The ACCOUNT public_id, in access too (A-12). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "area_id" bigint [not null, note: '''Outside access, the AREA public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "reported_interest_id" bigint [pk]
+  "party_name_as_reported" text [not null]
+  "party_id" bigint [note: '''resolved later; null until matched. Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "PARTY"."party_id"]
+  "well_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "WELL"."well_id"]
+  "lease_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "LEASE"."lease_id"]
+  "tract_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "TRACT"."tract_id"]
+  "interest_type" text [note: '''Vocabulary interest_type: a code from CODE_TABLE (controlled_vocabularies).''']
+  "decimal_value" numeric(16,12) [not null]
+  "reported_net_acres" numeric(14,4) [note: '''net acres exactly as received from the seller or operator; a fact as received, not derived.''']
+  "as_of_date" date
+  "source_name" text [not null, note: '''seller DOI, ARIES export, PHDWin, operator check detail.''']
+  "source_document_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References DOCUMENT.document_id, not drawn: provenance: the instrument or document a fact comes from.''']
+  "load_batch_id" text
+  "reconciled_interest_id" bigint [ref: > "INTEREST"."interest_id"]
+  Note: '''Owner: title. Domain: Land and ownership. one row per decimal as received from an outside source. A seller's or operator's numbers, loaded verbatim before title exists, so acquisition files land immediately and can be diffed against title later. Never mixed into INTEREST. No stored variance. v_reported_vs_title computes reported minus title (DR-4, DR-7). Mixins: audit, scoped.'''
+}
+
+// ---- Units
+Table "CONTRACTUAL_UNIT" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "account_id" bigint [not null, note: '''A-3. Owning tenant. The ACCOUNT public_id, in access too (A-12). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "area_id" bigint [not null, note: '''Outside access, the AREA public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "depth_top_kind" text [note: '''Vocabulary depth_bound_kind: a code from CODE_TABLE (controlled_vocabularies). surface, feet_below_surface, feet_subsea, formation_top, formation_base, stratigraphic_equivalent; null is the surface.''']
+  "depth_top_ft" numeric(10,2) [note: '''the depth for a feet kind or a stratigraphic equivalent; for a formation kind, feet below that edge ("100 feet below the base of"), negative above it.''']
+  "depth_top_formation_id" bigint [note: '''In-service inside wells; elsewhere the FORMATION public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References FORMATION.formation_id, not drawn: a depth bound's datum: a formation's top or base, or the well whose log names it.''']
+  "depth_base_kind" text [note: '''Vocabulary depth_bound_kind: a code from CODE_TABLE (controlled_vocabularies). as depth_top_kind; null is no lower limit.''']
+  "depth_base_ft" numeric(10,2)
+  "depth_base_formation_id" bigint [note: '''In-service inside wells; elsewhere the FORMATION public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References FORMATION.formation_id, not drawn: a depth bound's datum: a formation's top or base, or the well whose log names it.''']
+  "depth_reference_well_id" bigint [note: '''the well whose log a stratigraphic_equivalent bound names. Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References WELL.well_id, not drawn: a depth bound's datum: a formation's top or base, or the well whose log names it.''']
+  "contractual_unit_id" bigint [pk]
+  "public_id" uuid [not null, unique]
+  "unit_name" text [not null]
+  "unit_type" text [not null, note: '''Vocabulary contractual_unit_type: a code from CODE_TABLE (controlled_vocabularies). pooled_unit, voluntary_unit, exploratory_unit, psa_unit, communitization_agreement (A-28, which reverses A-6: a communitization agreement is a pooled unit whose members are leases)''']
+  "linked_area_ids" "bigint[]" [not null, default: `'{}'`, note: '''areas of visible records that reference this row; maintained by the owning service from events (ADR 0027) Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "declaration_instrument_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "INSTRUMENT"."instrument_id"]
+  "land_description_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "LAND_DESCRIPTION"."land_description_id"]
+  "gross_acres" numeric(14,4)
+  "effective_date" date
+  "termination_date" date
+  Note: '''Owner: pooling. Domain: Units. one row per unit the lessee formed under pooling authority. Homed in the area where it is managed (ADR 0027). Its member leases may sit in other areas of the same account; those areas are listed in linked_area_ids. Mixins: audit, scoped, depth_interval. Constraints: a feet kind or stratigraphic_equivalent has its _ft; a formation kind has its _formation_id; surface has neither; a stratigraphic_equivalent bound has depth_reference_well_id; compared with a completion by FORMATION.stratigraphic_order or by true vertical feet; otherwise depth not comparable, never a guess.'''
+}
+
+Table "CONTRACTUAL_UNIT_LEASE" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "start_date" date
+  "end_date" date [note: '''null means current.''']
+  "depth_top_kind" text [note: '''Vocabulary depth_bound_kind: a code from CODE_TABLE (controlled_vocabularies). surface, feet_below_surface, feet_subsea, formation_top, formation_base, stratigraphic_equivalent; null is the surface.''']
+  "depth_top_ft" numeric(10,2) [note: '''the depth for a feet kind or a stratigraphic equivalent; for a formation kind, feet below that edge ("100 feet below the base of"), negative above it.''']
+  "depth_top_formation_id" bigint [note: '''In-service inside wells; elsewhere the FORMATION public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References FORMATION.formation_id, not drawn: a depth bound's datum: a formation's top or base, or the well whose log names it.''']
+  "depth_base_kind" text [note: '''Vocabulary depth_bound_kind: a code from CODE_TABLE (controlled_vocabularies). as depth_top_kind; null is no lower limit.''']
+  "depth_base_ft" numeric(10,2)
+  "depth_base_formation_id" bigint [note: '''In-service inside wells; elsewhere the FORMATION public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References FORMATION.formation_id, not drawn: a depth bound's datum: a formation's top or base, or the well whose log names it.''']
+  "depth_reference_well_id" bigint [note: '''the well whose log a stratigraphic_equivalent bound names. Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References WELL.well_id, not drawn: a depth bound's datum: a formation's top or base, or the well whose log names it.''']
+  "contractual_unit_lease_id" bigint [pk]
+  "contractual_unit_id" bigint [not null, ref: > "CONTRACTUAL_UNIT"."contractual_unit_id"]
+  "lease_id" bigint [not null, note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "LEASE"."lease_id"]
+  "lease_tract_id" bigint [note: '''the one lease tract committed, when the lease is pooled as to only some of its ground: never ground of its own. The lease's ground in the unit is that lease tract's (when null, all its lease tracts') overlap with CONTRACTUAL_UNIT_TRACT, at the depths of the lease tract, this row, the unit and the unit tract (A-41) Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "LEASE_TRACT"."lease_tract_id"]
+  "basis" text [not null, note: '''Vocabulary commitment_basis: a code from CODE_TABLE (controlled_vocabularies). pooling_clause, ratification, force_pooling, agreement, operation_of_law.''']
+  "committed_acres" numeric(14,4) [not null, note: '''as the source states it; the read compares it with the lease's ground in the unit (A-41, a warning)''']
+  "participation_fraction" numeric(16,12) [note: '''this lease's share of the pool as the source states it; null when none is stated, and the read then gives the share from acres, marked computed (A-26)''']
+  "pooling_date" date
+  "source_instrument_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References INSTRUMENT.instrument_id, not drawn: provenance: the instrument or document a fact comes from.''']
+  "end_source_instrument_id" uuid [note: '''ADR 0111 §3, A-40: the instrument that ended it (a release, an order contracting the unit), its public_id (A-7), resolved by changesets (ADR 0074); set only with end_date. Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References INSTRUMENT.instrument_id, not drawn: provenance: the instrument or document a fact comes from.''']
+  "retired_at" timestamptz [note: '''entered in error; final, out of every read at any date (ADR 0111 §2, A-42)''']
+  Note: '''Owner: pooling. Domain: Units. one row per lease, or lease-tract, committed to a contractual unit. Mixins: audit, dated_fact, depth_interval. Constraints: end_date is null or start_date is null or end_date >= start_date; a feet kind or stratigraphic_equivalent has its _ft; a formation kind has its _formation_id; surface has neither; a stratigraphic_equivalent bound has depth_reference_well_id; compared with a completion by FORMATION.stratigraphic_order or by true vertical feet; otherwise depth not comparable, never a guess; end_source_instrument_id is null or end_date is not null (A-40); committed_acres > 0; R1: unique nulls not distinct (account_id, contractual_unit_id, lease_id, lease_tract_id) where retired_at is null (A-27, A-42); quality rule, a note never a refusal (A-26): members' committed_acres against CONTRACTUAL_UNIT.gross_acres, and participation totalling 1.'''
+}
+
+Table "CONTRACTUAL_UNIT_TRACT" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "start_date" date
+  "end_date" date [note: '''null means current.''']
+  "depth_top_kind" text [note: '''Vocabulary depth_bound_kind: a code from CODE_TABLE (controlled_vocabularies). surface, feet_below_surface, feet_subsea, formation_top, formation_base, stratigraphic_equivalent; null is the surface.''']
+  "depth_top_ft" numeric(10,2) [note: '''the depth for a feet kind or a stratigraphic equivalent; for a formation kind, feet below that edge ("100 feet below the base of"), negative above it.''']
+  "depth_top_formation_id" bigint [note: '''In-service inside wells; elsewhere the FORMATION public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References FORMATION.formation_id, not drawn: a depth bound's datum: a formation's top or base, or the well whose log names it.''']
+  "depth_base_kind" text [note: '''Vocabulary depth_bound_kind: a code from CODE_TABLE (controlled_vocabularies). as depth_top_kind; null is no lower limit.''']
+  "depth_base_ft" numeric(10,2)
+  "depth_base_formation_id" bigint [note: '''In-service inside wells; elsewhere the FORMATION public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References FORMATION.formation_id, not drawn: a depth bound's datum: a formation's top or base, or the well whose log names it.''']
+  "depth_reference_well_id" bigint [note: '''the well whose log a stratigraphic_equivalent bound names. Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References WELL.well_id, not drawn: a depth bound's datum: a formation's top or base, or the well whose log names it.''']
+  "contractual_unit_tract_id" bigint [pk]
+  "public_id" uuid [not null, unique]
+  "contractual_unit_id" bigint [not null, ref: > "CONTRACTUAL_UNIT"."contractual_unit_id"]
+  "tract_id" bigint [not null, note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "TRACT"."tract_id"]
+  "tract_area_id" uuid [note: '''the tract's home area from changesets' ref_areas, as LEASE_TRACT's (ADR 0100) Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "tract_acres_in_unit" numeric(14,4) [not null, note: '''as the source states it.''']
+  "participation_factor" numeric(16,12) [note: '''the tract's share as the source states it (a CA's Exhibit B), shown as such and never converted into a lease's share, which stays CONTRACTUAL_UNIT_LEASE.participation_fraction (ADR 0113 §1); null when none is stated.''']
+  "source_instrument_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References INSTRUMENT.instrument_id, not drawn: provenance: the instrument or document a fact comes from.''']
+  "end_source_instrument_id" uuid [note: '''the instrument that ended it (ADR 0111 §3, A-40); set only with end_date. Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References INSTRUMENT.instrument_id, not drawn: provenance: the instrument or document a fact comes from.''']
+  "retired_at" timestamptz [note: '''entered in error; final, out of every read at any date (ADR 0111 §2, A-42)''']
+  Note: '''Owner: pooling. Domain: Units. one row per tract in a pooled unit's ground, per depth interval and period. A-41 (ADR 0116). A pooled unit's ground as the unit designation, a communitization agreement's Exhibit B or a unit agreement lists it: whole tracts, a part being a child tract. A member lease's ground in the unit is its lease tracts' overlap with these rows through the tract tree (DR-1), at the depths every row on the way allows, never a stated number. The shape of REGULATORY_UNIT_TRACT: a change-set item of its own whose account_id and area_id are its unit's (A-26). A tract no member lease covers is unleased or unpooled interest, R3's (ADR 0113 §5). Mixins: audit, dated_fact, depth_interval. Constraints: end_date is null or start_date is null or end_date >= start_date; a feet kind or stratigraphic_equivalent has its _ft; a formation kind has its _formation_id; surface has neither; a stratigraphic_equivalent bound has depth_reference_well_id; compared with a completion by FORMATION.stratigraphic_order or by true vertical feet; otherwise depth not comparable, never a guess; tract_acres_in_unit > 0; end_source_instrument_id is null or end_date is not null; unique nulls not distinct (account_id, contractual_unit_id, tract_id) where retired_at is null (A-42), until depth is built; then no two live rows of one unit and tract overlapping in depth and period; quality rule, a note never a refusal (A-26), pooling's own: the in-effect tracts' acres against CONTRACTUAL_UNIT.gross_acres; the read side's (R3, SA-OI-1; A-41), needing leases' and land's rows: a member lease with no ground among these tracts; a stated committed_acres that differs from the derived overlap; two rows of one unit on a tract and its descendant overlapping in depth and period.'''
+}
+
+Table "REGULATORY_UNIT" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "account_id" bigint [not null, note: '''A-3. Owning tenant. The ACCOUNT public_id, in access too (A-12). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "area_id" bigint [not null, note: '''Outside access, the AREA public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "depth_top_kind" text [note: '''Vocabulary depth_bound_kind: a code from CODE_TABLE (controlled_vocabularies). surface, feet_below_surface, feet_subsea, formation_top, formation_base, stratigraphic_equivalent; null is the surface.''']
+  "depth_top_ft" numeric(10,2) [note: '''the depth for a feet kind or a stratigraphic equivalent; for a formation kind, feet below that edge ("100 feet below the base of"), negative above it.''']
+  "depth_top_formation_id" bigint [note: '''In-service inside wells; elsewhere the FORMATION public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References FORMATION.formation_id, not drawn: a depth bound's datum: a formation's top or base, or the well whose log names it.''']
+  "depth_base_kind" text [note: '''Vocabulary depth_bound_kind: a code from CODE_TABLE (controlled_vocabularies). as depth_top_kind; null is no lower limit.''']
+  "depth_base_ft" numeric(10,2)
+  "depth_base_formation_id" bigint [note: '''In-service inside wells; elsewhere the FORMATION public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References FORMATION.formation_id, not drawn: a depth bound's datum: a formation's top or base, or the well whose log names it.''']
+  "depth_reference_well_id" bigint [note: '''the well whose log a stratigraphic_equivalent bound names. Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References WELL.well_id, not drawn: a depth bound's datum: a formation's top or base, or the well whose log names it.''']
+  "regulatory_unit_id" bigint [pk]
+  "public_id" uuid [not null, unique]
+  "unit_name" text [not null]
+  "unit_type" text [not null, note: '''Vocabulary regulatory_unit_type: a code from CODE_TABLE (controlled_vocabularies). spacing_unit, drilling_unit, proration_unit, participating_area, forced_pooling_unit, allocation_unit, single_lease_unit (A-37: a non-pooled lease's own unit around its acreage, PDR-0032 §3). SDU means spacing_unit or drilling_unit (see D-10).''']
+  "order_instrument_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "INSTRUMENT"."instrument_id"]
+  "order_number" text
+  "regulator" text [note: '''Vocabulary regulator: a code from CODE_TABLE (controlled_vocabularies). rrc_tx, occ_ok, ndic_nd, nmocd_nm, blm, state_other.''']
+  "field_code" text
+  "land_description_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "LAND_DESCRIPTION"."land_description_id"]
+  "gross_acres" numeric(14,4)
+  "status" text [note: '''Vocabulary regulatory_unit_status: a code from CODE_TABLE (controlled_vocabularies).''']
+  "effective_date" date
+  "expiration_date" date [note: '''the date an order lapses if its well is not commenced, as the order states (A-41: Oklahoma orders commonly 180 or 365 days, OCC; New Mexico's order template one year, OCD 2024-07-12); not a statutory term.''']
+  "linked_area_ids" "bigint[]" [not null, default: `'{}'`, note: '''areas of visible records that reference this row; maintained by the owning service from events (ADR 0027) Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  Note: '''Owner: regulatory. Domain: Units. one row per unit created by a regulator. Homed in the area where it is managed (ADR 0027). Its tracts and pooled leases may sit in other areas of the same account; those areas are listed in linked_area_ids. Mixins: audit, scoped, depth_interval. Constraints: a feet kind or stratigraphic_equivalent has its _ft; a formation kind has its _formation_id; surface has neither; a stratigraphic_equivalent bound has depth_reference_well_id; compared with a completion by FORMATION.stratigraphic_order or by true vertical feet; otherwise depth not comparable, never a guess.'''
+}
+
+Table "REGULATORY_UNIT_TRACT" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "start_date" date
+  "end_date" date [note: '''null means current.''']
+  "depth_top_kind" text [note: '''Vocabulary depth_bound_kind: a code from CODE_TABLE (controlled_vocabularies). surface, feet_below_surface, feet_subsea, formation_top, formation_base, stratigraphic_equivalent; null is the surface.''']
+  "depth_top_ft" numeric(10,2) [note: '''the depth for a feet kind or a stratigraphic equivalent; for a formation kind, feet below that edge ("100 feet below the base of"), negative above it.''']
+  "depth_top_formation_id" bigint [note: '''In-service inside wells; elsewhere the FORMATION public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References FORMATION.formation_id, not drawn: a depth bound's datum: a formation's top or base, or the well whose log names it.''']
+  "depth_base_kind" text [note: '''Vocabulary depth_bound_kind: a code from CODE_TABLE (controlled_vocabularies). as depth_top_kind; null is no lower limit.''']
+  "depth_base_ft" numeric(10,2)
+  "depth_base_formation_id" bigint [note: '''In-service inside wells; elsewhere the FORMATION public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References FORMATION.formation_id, not drawn: a depth bound's datum: a formation's top or base, or the well whose log names it.''']
+  "depth_reference_well_id" bigint [note: '''the well whose log a stratigraphic_equivalent bound names. Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References WELL.well_id, not drawn: a depth bound's datum: a formation's top or base, or the well whose log names it.''']
+  "regulatory_unit_tract_id" bigint [pk]
+  "regulatory_unit_id" bigint [not null, ref: > "REGULATORY_UNIT"."regulatory_unit_id"]
+  "tract_id" bigint [not null, note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "TRACT"."tract_id"]
+  "coverage_kind" text [not null, note: '''Vocabulary coverage_kind: a code from CODE_TABLE (controlled_vocabularies). whole_tract, described_part, as the source states it (A-28): a unit with no outline is drawn from its member tracts only when every member is whole_tract (ADR 0083). A-41: once agents can make a part of a recorded tract, a create, or an update that sets it, takes whole_tract only (the rule reads the item's values, not the merged record). A described_part row recorded before keeps its other edits (End, acres) and has no ground, so no hold is computed for it and the read says so, until it moves to the child tract (ADR 0111 §5)''']
+  "tract_acres_in_unit" numeric(14,4) [not null]
+  "participation_factor" numeric(16,12) [note: '''This tract's share of unit production. Held separately from tract_acres_in_unit because an order may state a participation that differs from the acreage ratio, and where it does, the order governs. Null when none is stated; the read then gives the share from acres, marked computed (A-26).''']
+  "factor_method" text [note: '''Vocabulary participation_method: a code from CODE_TABLE (controlled_vocabularies). acreage, surface_acreage, productive_acreage, order_stated, lateral_length, perforated_interval.''']
+  "source_instrument_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References INSTRUMENT.instrument_id, not drawn: provenance: the instrument or document a fact comes from.''']
+  "end_source_instrument_id" uuid [note: '''ADR 0111 §3, A-40: the instrument that ended it (a release, an order contracting the unit), its public_id (A-7), resolved by changesets (ADR 0074); set only with end_date. Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References INSTRUMENT.instrument_id, not drawn: provenance: the instrument or document a fact comes from.''']
+  "retired_at" timestamptz [note: '''entered in error; final, out of every read at any date (ADR 0111 §2, A-42)''']
+  Note: '''Owner: regulatory. Domain: Units. one row per tract included in a regulatory unit (a part being a child tract, A-41). Mixins: audit, dated_fact, depth_interval. Constraints: end_date is null or start_date is null or end_date >= start_date; a feet kind or stratigraphic_equivalent has its _ft; a formation kind has its _formation_id; surface has neither; a stratigraphic_equivalent bound has depth_reference_well_id; compared with a completion by FORMATION.stratigraphic_order or by true vertical feet; otherwise depth not comparable, never a guess; end_source_instrument_id is null or end_date is not null (A-40); tract_acres_in_unit > 0; unique (regulatory_unit_id, tract_id, its depth bounds, start_date), nulls not distinct; built (account_id, regulatory_unit_id, tract_id) until depth is built (A-26, A-41); each where retired_at is null (A-42); quality rule, a note never a refusal (A-26): members' tract_acres_in_unit against REGULATORY_UNIT.gross_acres, and participation totalling 1; two rows of one unit on a tract and its descendant overlapping in depth and period: a read-side warning (R3, SA-OI-1; A-41), the built key its backstop.'''
+}
+
+Table "REGULATORY_UNIT_POOL" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "start_date" date
+  "end_date" date [note: '''null means current.''']
+  "depth_top_kind" text [note: '''Vocabulary depth_bound_kind: a code from CODE_TABLE (controlled_vocabularies). surface, feet_below_surface, feet_subsea, formation_top, formation_base, stratigraphic_equivalent; null is the surface.''']
+  "depth_top_ft" numeric(10,2) [note: '''the depth for a feet kind or a stratigraphic equivalent; for a formation kind, feet below that edge ("100 feet below the base of"), negative above it.''']
+  "depth_top_formation_id" bigint [note: '''In-service inside wells; elsewhere the FORMATION public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References FORMATION.formation_id, not drawn: a depth bound's datum: a formation's top or base, or the well whose log names it.''']
+  "depth_base_kind" text [note: '''Vocabulary depth_bound_kind: a code from CODE_TABLE (controlled_vocabularies). as depth_top_kind; null is no lower limit.''']
+  "depth_base_ft" numeric(10,2)
+  "depth_base_formation_id" bigint [note: '''In-service inside wells; elsewhere the FORMATION public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References FORMATION.formation_id, not drawn: a depth bound's datum: a formation's top or base, or the well whose log names it.''']
+  "depth_reference_well_id" bigint [note: '''the well whose log a stratigraphic_equivalent bound names. Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References WELL.well_id, not drawn: a depth bound's datum: a formation's top or base, or the well whose log names it.''']
+  "regulatory_unit_pool_id" bigint [pk]
+  "regulatory_unit_id" bigint [not null, ref: > "REGULATORY_UNIT"."regulatory_unit_id"]
+  "lease_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "LEASE"."lease_id"]
+  "contractual_unit_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "CONTRACTUAL_UNIT"."contractual_unit_id"]
+  "basis" text [not null, note: '''Vocabulary pool_basis: a code from CODE_TABLE (controlled_vocabularies). pooled, ratified, force_pooled, communitized, participating_area (pooled); not_pooled, a lease in the unit by its acreage only (A-37, which drops the unbuilt spatial)''']
+  "assigned_acres" numeric(14,4) [not null]
+  "participation_fraction" numeric(16,12) [note: '''this row's share of the whole unit as the source states it, entered as a percentage and carried as the fraction (A-37); null when none is stated, and the read gives assigned_acres over the unit's gross_acres, marked computed (A-26)''']
+  "source_instrument_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References INSTRUMENT.instrument_id, not drawn: provenance: the instrument or document a fact comes from.''']
+  "end_source_instrument_id" uuid [note: '''ADR 0111 §3, A-40: the instrument that ended it (a release, an order contracting the unit), its public_id (A-7), resolved by changesets (ADR 0074); set only with end_date. Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References INSTRUMENT.instrument_id, not drawn: provenance: the instrument or document a fact comes from.''']
+  "retired_at" timestamptz [note: '''entered in error; final, out of every read at any date (ADR 0111 §2, A-42)''']
+  Note: '''Owner: regulatory. Domain: Units. one row per lease or contractual unit assigned to a regulatory unit. The second step of the two-step pooling path. A bare lease may be assigned directly, or a contractual unit may be, in which case the unit's acres split back to its member leases through CONTRACTUAL_UNIT_LEASE. A-37 (ADR 0113): built in R2 with LAND-54 as a change-set item of its own, as A-26 built the R1 members (no depth_scoped, no dated_fact, no instrument reference). A-40: a dated part, its dated_fact and end_source_instrument_id built in LAND-55 (ADR 0111 §3). Mixins: audit, dated_fact, depth_interval. Constraints: end_date is null or start_date is null or end_date >= start_date; a feet kind or stratigraphic_equivalent has its _ft; a formation kind has its _formation_id; surface has neither; a stratigraphic_equivalent bound has depth_reference_well_id; compared with a completion by FORMATION.stratigraphic_order or by true vertical feet; otherwise depth not comparable, never a guess; end_source_instrument_id is null or end_date is not null (A-40); exactly one of (lease_id, contractual_unit_id) is not null; assigned_acres > 0; participation_fraction >= 0 and participation_fraction <= 1; R2: unique nulls not distinct (account_id, regulatory_unit_id, lease_id, contractual_unit_id) where retired_at is null (A-37, A-42); quality rule, a note never a refusal (A-26): participation totalling 1; a single_lease_unit with other than one lease row; a not_pooled lease in a unit with more than one row (A-37).'''
+}
+
+// ---- Wells, completions and hold
+Table "FORMATION" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "account_id" bigint [not null, note: '''A-8. The home of an account-scoped row (ADR 0027). The ACCOUNT public_id, in access too (A-12). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "linked_area_ids" "bigint[]" [not null, default: `'{}'`, note: '''areas of visible records that reference this row; maintained by the owning service from events (ADR 0027). Outside access, AREA public_ids (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "formation_id" bigint [pk]
+  "formation_name" text [not null]
+  "parent_formation_id" bigint [note: '''a bench within a formation.''', ref: > "FORMATION"."formation_id"]
+  "basin" text
+  "play" text
+  "stratigraphic_order" integer [note: '''ascending with depth, so "shallower than X" becomes a query.''']
+  "is_active" boolean [not null, default: true]
+  Note: '''Owner: wells. Domain: Wells, completions and hold. one row per named formation. Kept as a table, not demoted to a code list: it carries stratigraphic order and is the FK target for every depth-severed row in the model. Homed in the account (ADR 0027) and not sensitive: visible to anyone with any grant in the account. Mixins: audit, account_scoped.'''
+}
+
+Table "WELL" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "account_id" bigint [not null, note: '''A-3. Owning tenant. The ACCOUNT public_id, in access too (A-12). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "area_id" bigint [not null, note: '''Outside access, the AREA public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "well_id" bigint [pk]
+  "public_id" uuid [not null, unique]
+  "api_number" text [not null, note: '''the 12-digit wellbore key: 10 digits take sidetrack 00, 14 drop the event code, any other length is refused (A-25)''']
+  "uwi" text
+  "well_name" text
+  "well_number" text
+  "operator_party_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "PARTY"."party_id"]
+  "classification" text [note: '''Vocabulary well_classification: a code from CODE_TABLE (controlled_vocabularies). exploratory, development, injection, disposal, water_supply, service.''']
+  "orientation" text [note: '''Vocabulary well_orientation: a code from CODE_TABLE (controlled_vocabularies). vertical, horizontal, directional.''']
+  "regulatory_status" text [note: '''Vocabulary well_status: a code from CODE_TABLE (controlled_vocabularies).''']
+  "surface_land_description_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "LAND_DESCRIPTION"."land_description_id"]
+  "bottomhole_land_description_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "LAND_DESCRIPTION"."land_description_id"]
+  "permit_date" date
+  "spud_date" date
+  "rig_release_date" date [note: '''A common continuous-development trigger, and one that LEASE_TERM.trigger_event can name.''']
+  "completion_date" date
+  "first_production_date" date
+  "cessation_date" date
+  "plugged_date" date
+  "total_measured_depth_ft" numeric(10,2)
+  "total_true_vertical_depth_ft" numeric(10,2)
+  "lateral_length_ft" numeric(10,2)
+  "linked_area_ids" "bigint[]" [not null, default: `'{}'`, note: '''areas of visible records that reference this row; maintained by the owning service from events (ADR 0027); always '{}' in R1 (A-24) Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  Note: '''Owner: wells. Domain: Wells, completions and hold. one row per wellbore, keyed by API. Homed in the area where it is managed (ADR 0027). A horizontal well may be allocated to tracts in other areas of the same account; those areas are listed in linked_area_ids. Mixins: audit, scoped. Constraints: unique (account_id, api_number). Indexes: (operator_party_id); (spud_date); (first_production_date).'''
+}
+
+Table "COMPLETION" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "depth_top_md_ft" numeric(10,2)
+  "depth_base_md_ft" numeric(10,2)
+  "depth_top_tvd_ft" numeric(10,2)
+  "depth_base_tvd_ft" numeric(10,2)
+  "formation_id" bigint [note: '''In-service inside wells; elsewhere the FORMATION public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "FORMATION"."formation_id"]
+  "completion_id" bigint [pk]
+  "public_id" uuid [not null, unique]
+  "well_id" bigint [not null, ref: > "WELL"."well_id"]
+  "completion_name" text
+  "field_code" text
+  "perf_top_md_ft" numeric(10,2)
+  "perf_base_md_ft" numeric(10,2)
+  "completion_date" date
+  "first_production_date" date
+  "last_production_date" date
+  "status" text [not null, note: '''Vocabulary completion_status: a code from CODE_TABLE (controlled_vocabularies). producing, shut_in, temporarily_abandoned, plugged, injecting, drilling.''']
+  "shut_in_date" date
+  "allowable_acres" numeric(14,4)
+  Note: '''Owner: wells. Domain: Wells, completions and hold. one row per completed interval in one formation in one wellbore. A well may be completed in several formations and recompleted over its life. Hold, allocation and production attach here, not to the well. Mixins: audit, depth_scoped. Constraints: depth_base_md_ft is null or depth_top_md_ft is null or depth_base_md_ft > depth_top_md_ft; depth_base_tvd_ft is null or depth_top_tvd_ft is null or depth_base_tvd_ft > depth_top_tvd_ft; unique (well_id, formation_id, completion_date).'''
+}
+
+Table "WELL_ALLOCATION" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "start_date" date
+  "end_date" date [note: '''null means current.''']
+  "well_allocation_id" bigint [pk]
+  "well_id" bigint [not null, ref: > "WELL"."well_id"]
+  "completion_id" bigint [ref: > "COMPLETION"."completion_id"]
+  "regulatory_unit_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "REGULATORY_UNIT"."regulatory_unit_id"]
+  "contractual_unit_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "CONTRACTUAL_UNIT"."contractual_unit_id"]
+  "tract_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "TRACT"."tract_id"]
+  "lease_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "LEASE"."lease_id"]
+  "factor" numeric(16,12) [not null, note: '''Share of this well's production attributable to the target. This is a REVENUE number. It must not be used to decide whether a lease is held. See design rule DR-2.''']
+  "assigned_acres" numeric(14,4)
+  "unit_coverage" text [note: '''Vocabulary unit_coverage: a code from CODE_TABLE (controlled_vocabularies). R3 (A-37, ADR 0113 §4): whole_unit or part_of_unit, as the source states it; required for a unit target, null otherwise. A mixed regulatory unit (a not_pooled row and another) with a part_of_unit allocation reads needs_split, never stored.''']
+  "method_code" text [not null, note: '''Vocabulary allocation_method: a code from CODE_TABLE (controlled_vocabularies). acreage, lateral_length, perforated_interval, psa, order_stated, agreement, equal_share.''']
+  "source_instrument_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References INSTRUMENT.instrument_id, not drawn: provenance: the instrument or document a fact comes from.''']
+  Note: '''Owner: wells. Domain: Wells, completions and hold. one row per allocation of a well or completion to a unit, tract or lease. Exclusive arc on the target. For hold, a row says where the well produces (a unit, a tract or a lease); its factor never decides hold (DR-2, A-41). Mixins: audit, dated_fact. Constraints: end_date is null or start_date is null or end_date >= start_date; exactly one of (regulatory_unit_id, contractual_unit_id, tract_id, lease_id) is not null; factor > 0 and factor <= 1; R3: unit_coverage is not null exactly when the target is a unit (A-37); sum of factor per (well_id, completion_id, period) = 1 (quality rule).'''
+}
+
+Table "LEASE_HOLD" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "start_date" date
+  "end_date" date [note: '''null means current.''']
+  "depth_top_kind" text [note: '''Vocabulary depth_bound_kind: a code from CODE_TABLE (controlled_vocabularies). surface, feet_below_surface, feet_subsea, formation_top, formation_base, stratigraphic_equivalent; null is the surface.''']
+  "depth_top_ft" numeric(10,2) [note: '''the depth for a feet kind or a stratigraphic equivalent; for a formation kind, feet below that edge ("100 feet below the base of"), negative above it.''']
+  "depth_top_formation_id" bigint [note: '''In-service inside wells; elsewhere the FORMATION public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References FORMATION.formation_id, not drawn: a depth bound's datum: a formation's top or base, or the well whose log names it.''']
+  "depth_base_kind" text [note: '''Vocabulary depth_bound_kind: a code from CODE_TABLE (controlled_vocabularies). as depth_top_kind; null is no lower limit.''']
+  "depth_base_ft" numeric(10,2)
+  "depth_base_formation_id" bigint [note: '''In-service inside wells; elsewhere the FORMATION public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References FORMATION.formation_id, not drawn: a depth bound's datum: a formation's top or base, or the well whose log names it.''']
+  "depth_reference_well_id" bigint [note: '''the well whose log a stratigraphic_equivalent bound names. Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References WELL.well_id, not drawn: a depth bound's datum: a formation's top or base, or the well whose log names it.''']
+  "lease_hold_id" bigint [pk]
+  "lease_tract_id" bigint [not null, note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "LEASE_TRACT"."lease_tract_id"]
+  "hold_basis" text [not null, note: '''Vocabulary hold_basis: a code from CODE_TABLE (controlled_vocabularies). production_on_lease, pooled_unit, regulatory_unit, retained_acreage, continuous_development, continuous_operations, shut_in_royalty, cessation_savings, force_majeure, drilling_operations, extension_payment, order_or_statute, allocation_estimate. The last one is the declared fallback used where no clause has been read for the lease; every other value means a clause or an instrument put the number there.''']
+  "held_acres" numeric(14,4) [not null, note: '''Set by the governing LEASE_TERM where one has been read, and defaulting to LEASE_TRACT.gross_acres_covered where no clause severs the acreage. Where no clause has been recorded at all, set by the allocation fallback with is_estimated = true.''']
+  "is_estimated" boolean [not null, default: false, note: '''True when held_acres came from the allocation fallback rather than from a clause. Distinct from is_derived, which says only that the engine wrote the row rather than a person. Both are commonly true at once. This flag travels to every endpoint that reports held acres (DR-11).''']
+  "estimate_reason" text [note: '''Vocabulary estimate_reason: a code from CODE_TABLE (controlled_vocabularies). no_clause_recorded, clause_not_yet_parsed, clause_ambiguous, lease_document_missing. Required when is_estimated is true, so the lease review backlog is queryable rather than inferred.''']
+  "held_tract_id" bigint [note: '''A-41 (replaces retained_land_description_id): the ground held, the lease tract's tract or a part of it (a child tract); null is the whole lease tract. Ground a clause keeps but no one has designated yet is null, with basis_note "ground not designated". Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "TRACT"."tract_id"]
+  "holding_completion_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "COMPLETION"."completion_id"]
+  "holding_well_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "WELL"."well_id"]
+  "holding_regulatory_unit_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "REGULATORY_UNIT"."regulatory_unit_id"]
+  "holding_contractual_unit_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "CONTRACTUAL_UNIT"."contractual_unit_id"]
+  "source_lease_term_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "LEASE_TERM"."lease_term_id"]
+  "source_obligation_id" bigint [note: '''the satisfied continuous-development obligation that carries the hold. Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "OBLIGATION"."obligation_id"]
+  "source_instrument_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References INSTRUMENT.instrument_id, not drawn: provenance: the instrument or document a fact comes from.''']
+  "is_derived" boolean [not null, default: true, note: '''written by the hold engine; false for hand-entered rows.''']
+  "basis_note" text
+  Note: '''Owner: position-hold. Domain: Wells, completions and hold. one row per lease-tract, per held ground (held_tract_id, A-41), per depth interval, per reason, per dated period that the acreage is held. A-1: a projection owned by position-hold, rebuilt from leases, wells, pooling, regulatory and obligations facts; the attributed manual override stays a fact on LEASE in leases. The record of "is this acreage still ours". A row's existence IS the hold. held_acres defaults to the lease-tract's full acreage and is reduced only where a clause retains less. Mixins: audit, dated_fact, depth_interval. Constraints: end_date is null or start_date is null or end_date >= start_date; a feet kind or stratigraphic_equivalent has its _ft; a formation kind has its _formation_id; surface has neither; a stratigraphic_equivalent bound has depth_reference_well_id; compared with a completion by FORMATION.stratigraphic_order or by true vertical feet; otherwise depth not comparable, never a guess; held_acres > 0; held_acres <= LEASE_TRACT.gross_acres_covered; no two current rows for the same (lease_tract_id, held_tract_id, depth interval, hold_basis) (A-41 adds held_tract_id); is_estimated = false or estimate_reason is not null; is_estimated = false or hold_basis = 'allocation_estimate'; hold_basis <> 'allocation_estimate' or source_lease_term_id is null; held_tract_id is null or is the lease tract's tract or a descendant of it (A-41).'''
+}
+
+// ---- Development programs and obligations
+Table "DEVELOPMENT_PROGRAM" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "account_id" bigint [not null, note: '''A-3. Owning tenant. The ACCOUNT public_id, in access too (A-12). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "area_id" bigint [not null, note: '''Outside access, the AREA public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "development_program_id" bigint [pk]
+  "public_id" uuid [not null, unique]
+  "name" text [not null]
+  "program_type" text [not null, note: '''Vocabulary program_type: a code from CODE_TABLE (controlled_vocabularies). continuous_development, drilling_commitment, farmout_earning, lease_capture, regulatory_commitment.''']
+  "company_id" bigint [not null, note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "COMPANY"."company_id"]
+  "project_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "PROJECT"."project_id"]
+  "contract_id" bigint [note: '''set when the program comes from a farmout or JOA rather than from the leases themselves. Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "CONTRACT"."contract_id"]
+  "default_trigger_event" text [note: '''Vocabulary term_trigger_event: a code from CODE_TABLE (controlled_vocabularies).''']
+  "default_window_days" integer
+  "wells_required" integer [note: '''for cumulative programs, N wells by end_date.''']
+  "wells_banked" integer [not null, default: 0, note: '''derived; wells drilled ahead of the chain.''']
+  "start_date" date [not null]
+  "end_date" date
+  "status" text [note: '''Vocabulary program_status: a code from CODE_TABLE (controlled_vocabularies).''']
+  "notes" text
+  Note: '''Owner: obligations. Domain: Development programs and obligations. one row per drilling chain that satisfies clauses across leases. A continuous-development obligation is frequently written over a package of leases: one qualifying well anywhere in the package resets the clock for all of them. The programme is a real entity with its own dates, defaults and audit trail, not a grouping key on the lease. Member leases are not a separate table. A lease joins a program by setting LEASE_TERM.development_program_id on its continuous development term. That keeps membership and clause parameters in one place and makes it impossible to be in a program without a clause that says so. Mixins: audit, scoped.'''
+}
+
+Table "OBLIGATION" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "account_id" bigint [not null, note: '''A-3. Owning tenant. The ACCOUNT public_id, in access too (A-12). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "area_id" bigint [not null, note: '''Outside access, the AREA public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "obligation_id" bigint [pk]
+  "public_id" uuid [not null, unique]
+  "obligation_type" text [not null, note: '''Vocabulary obligation_type: a code from CODE_TABLE (controlled_vocabularies). continuous_development_well, continuous_operations, delay_rental, shut_in_royalty, minimum_royalty, bonus_payment, extension_option, title_requirement, curative_item, joa_election, afe_approval, preferential_right_notice, consent_to_assign, regulatory_filing, surface_damage_payment, offset_well, pooling_order_expiry, report_due.''']
+  "lease_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "LEASE"."lease_id"]
+  "lease_tract_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "LEASE_TRACT"."lease_tract_id"]
+  "tract_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "TRACT"."tract_id"]
+  "contract_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "CONTRACT"."contract_id"]
+  "contractual_unit_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "CONTRACTUAL_UNIT"."contractual_unit_id"]
+  "regulatory_unit_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "REGULATORY_UNIT"."regulatory_unit_id"]
+  "well_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "WELL"."well_id"]
+  "development_program_id" bigint [note: '''the chain-level obligation; member leases inherit it.''', ref: > "DEVELOPMENT_PROGRAM"."development_program_id"]
+  "source_lease_term_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "LEASE_TERM"."lease_term_id"]
+  "source_instrument_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References INSTRUMENT.instrument_id, not drawn: provenance: the instrument or document a fact comes from.''']
+  "is_derived" boolean [not null, default: false, note: '''true when generated by the obligation engine from a term.''']
+  "generated_at" timestamptz
+  "trigger_date" date [note: '''the well date the clock ran from, for a derived chain obligation.''']
+  "trigger_well_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "WELL"."well_id"]
+  "due_date" date
+  "notice_date" date [note: '''when notice must go out.''']
+  "grace_end_date" date
+  "completed_date" date
+  "extends_to_date" date [note: '''the date the lease or order is carried to if this is satisfied.''']
+  "satisfied_by_well_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "WELL"."well_id"]
+  "satisfied_by_completion_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "COMPLETION"."completion_id"]
+  "satisfied_by_instrument_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References INSTRUMENT.instrument_id, not drawn: provenance: the instrument or document a fact comes from.''']
+  "satisfied_by_document_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References DOCUMENT.document_id, not drawn: provenance: the instrument or document a fact comes from.''']
+  "amount" numeric(18,2)
+  "currency" text [default: `USD`]
+  "responsible_party_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "PARTY"."party_id"]
+  "assigned_to_principal_id" bigint [note: '''A-3. Was assigned_to_user_id referencing APP_USER, which is replaced by PRINCIPAL. Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "PRINCIPAL"."principal_id"]
+  "status" text [not null, note: '''Vocabulary obligation_status: a code from CODE_TABLE (controlled_vocabularies). open, satisfied, waived, missed, superseded, not_applicable.''']
+  "priority" text [note: '''Vocabulary obligation_priority: a code from CODE_TABLE (controlled_vocabularies).''']
+  "description" text
+  Note: '''Owner: obligations. Domain: Development programs and obligations. one dated thing that must be done, paid or elected. Both hand-entered obligations (title requirements, JOA elections) and engine-generated ones (the next continuous-development well, the next delay rental). Exclusive arc on the scope target. Mixins: audit, scoped. Constraints: exactly one scope FK is not null; status <> 'satisfied' or completed_date is not null; at most one open derived obligation per source_lease_term_id, or per development_program_id. Indexes: (due_date) where status = 'open'; (development_program_id, due_date); (lease_id, obligation_type, status).'''
+}
+
+// ---- Cross-cutting
+Table "SPATIAL_FEATURE" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "account_id" bigint [not null, note: '''A-3. Owning tenant. The ACCOUNT public_id, in access too (A-12). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "area_id" bigint [not null, note: '''Outside access, the AREA public_id (A-7). Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "spatial_feature_id" bigint [pk]
+  "geometry_role" text [not null, note: '''Vocabulary geometry_role: a code from CODE_TABLE (controlled_vocabularies). surface_point, bottomhole_point, lateral_line, wellbore_path, boundary, unit_outline, retained_acreage, easement_centerline.''']
+  "geom" geometry [not null, note: '''PostGIS.''']
+  "srid" bigint [not null, note: '''bigint for Squawk's prefer-bigint (note LAND-24.1 §3); always 4326 in R1.''']
+  "source_srid" bigint [note: '''the datum the source gave, when the proposer converted it to srid (A-24); null when the source gave srid's own.''']
+  "source_file" text
+  "load_batch_id" text
+  "loaded_at" timestamptz
+  "valid_from" date
+  "valid_to" date
+  "is_authoritative" boolean [not null, default: false, note: '''always false; the column exists so the rule is visible in the data rather than only in a document.''']
+  "well_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "WELL"."well_id"]
+  "completion_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "COMPLETION"."completion_id"]
+  "tract_id" bigint [ref: > "TRACT"."tract_id"]
+  "lease_tract_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "LEASE_TRACT"."lease_tract_id"]
+  "regulatory_unit_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "REGULATORY_UNIT"."regulatory_unit_id"]
+  "contractual_unit_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "CONTRACTUAL_UNIT"."contractual_unit_id"]
+  "land_description_id" bigint [ref: > "LAND_DESCRIPTION"."land_description_id"]
+  "project_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "PROJECT"."project_id"]
+  Note: '''Owner: land. Domain: Cross-cutting. one geometry for one record, for one role, over one validity period. Explicitly non-authoritative. Exclusive arc. Mixins: audit, scoped. Constraints: exactly one target FK is not null; is_authoritative = false. Indexes: GIST (geom).'''
+}
+
+Table "EXTERNAL_ID" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "external_id_id" bigint [pk]
+  "id_system" text [not null, note: '''Vocabulary id_system: a code from CODE_TABLE (controlled_vocabularies). rrc_lease, rrc_field, rrc_operator, rrc_district, onrr_serial, blm_serial, blm_legacy_serial, api, phdwin, aries, enverus, county_clerk, state_permit, internal_legacy.''']
+  "id_value" text [not null]
+  "qualifier" text [note: '''district, state or vintage, where the id alone is ambiguous.''']
+  "is_primary" boolean [not null, default: false]
+  "valid_from" date
+  "valid_to" date
+  "well_id" bigint [note: '''References WELL.well_id, not drawn: the record's id in an outside system.''']
+  "completion_id" bigint [note: '''References COMPLETION.completion_id, not drawn: the record's id in an outside system.''']
+  "lease_id" bigint [note: '''References LEASE.lease_id, not drawn: the record's id in an outside system.''']
+  "tract_id" bigint [note: '''References TRACT.tract_id, not drawn: the record's id in an outside system.''']
+  "party_id" bigint [note: '''References PARTY.party_id, not drawn: the record's id in an outside system.''']
+  "contract_id" bigint [note: '''References CONTRACT.contract_id, not drawn: the record's id in an outside system.''']
+  "regulatory_unit_id" bigint [note: '''References REGULATORY_UNIT.regulatory_unit_id, not drawn: the record's id in an outside system.''']
+  "contractual_unit_id" bigint [note: '''References CONTRACTUAL_UNIT.contractual_unit_id, not drawn: the record's id in an outside system.''']
+  "instrument_id" bigint [note: '''References INSTRUMENT.instrument_id, not drawn: the record's id in an outside system.''']
+  Note: '''Owner: every service (split per owner, A-2). Domain: Cross-cutting. one outside identifier for one record. Exclusive arc. Identifiers are text with no assumed length, because ONRR allows serials up to 25 characters and legacy BLM serials need a crosswalk. Mixins: audit. Constraints: exactly one target FK is not null; unique (id_system, id_value, qualifier) where is_primary.'''
+}
+
+Table "CODE_TABLE" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "code_type" text [not null]
+  "code" text [not null]
+  "label" text [not null]
+  "description" text
+  "sort_order" integer
+  "is_active" boolean [not null, default: true]
+  "parent_code_type" text
+  "parent_code" text [note: '''dependent lists, for example regulatory_unit_type varying by regulator.''']
+  "valid_from" date
+  "valid_to" date
+  Note: '''Owner: every service (split per owner, A-2). Domain: Cross-cutting. one row per permitted value of one governed vocabulary. Every type, kind, status, method, basis and role column in the model has a composite FK to this table. Adding a contract type is a row, not a migration. Mixins: audit. Constraints: primary key (code_type, code).'''
+}
+
+// ---- Settings and views (ADR 0024)
+Table "AREA_THRESHOLD" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "area_threshold_id" bigint [pk]
+  "account_id" bigint [not null, note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "area_id" bigint [not null, unique, note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "critical_months" integer [not null, default: 6, note: '''without an extension option, critical is this many months or less.''']
+  "at_risk_months" integer [not null, default: 12, note: '''without an extension option, at risk up to this many months.''']
+  "extension_critical_months" integer [not null, default: 3, note: '''with an extension option, critical is this many months or less.''']
+  "extension_at_risk_months" integer [not null, default: 6, note: '''with an extension option, at risk up to this many months.''']
+  "act_by_lead_days" integer [note: '''days before a controlling date by which the work that keeps the lease must start. Null until it is set with the release that delivers it (PDR-0010).''']
+  "updated_by_principal_id" bigint [not null, note: '''the human who last changed it; updated_at is the audit column. Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References PRINCIPAL.principal_id, not drawn: audit: who did it.''']
+  Note: '''Owner: position-hold. Domain: Settings and views (ADR 0024). one row per area. The expiry buckets and the act-by lead time an area uses (PDR-0010, PDR-0013). Set by an account owner, so everyone in the area and every export uses the same buckets. A setting, written directly by a human, not by a change set (ADR 0024). Every output that used it states the values it was computed with. An area without a row uses the defaults. Mixins: audit. Constraints: critical_months > 0 and at_risk_months > critical_months; extension_critical_months > 0 and extension_at_risk_months > extension_critical_months; act_by_lead_days is null or act_by_lead_days >= 0.'''
+}
+
+Table "USER_PREFERENCE" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "user_preference_id" bigint [pk]
+  "account_id" bigint [not null, note: '''References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "principal_id" bigint [not null, ref: > "PRINCIPAL"."principal_id"]
+  "headline_desktop" "text[]" [not null, default: `'{}'`, note: '''catalogue figure ids, in order, up to 5.''']
+  "headline_phone" "text[]" [not null, default: `'{}'`, note: '''catalogue figure ids, in order, up to 3.''']
+  Note: '''Owner: access. Domain: Settings and views (ADR 0024). one row per user per account. A person's own headline strip: which catalogue figures, in what order, chosen separately for desktop and phone (PDR-0013). A setting, written directly by the user, not by a change set (ADR 0024). No row means the default strip. Mixins: audit. Constraints: unique (account_id, principal_id); cardinality(headline_desktop) <= 5; cardinality(headline_phone) <= 3.'''
+}
+
+Table "SAVED_VIEW" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "saved_view_id" bigint [pk]
+  "public_id" uuid [not null, unique]
+  "account_id" bigint [not null, note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "owner_principal_id" bigint [not null, note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "PRINCIPAL"."principal_id"]
+  "name" text [not null]
+  "view_state" jsonb [not null, note: '''A-29 (ADR 0087 §1). Choices only, never values: extent, layers, color, up to two labels, filters, in maps' versioned view schema (the page address's). At most 16 KB. Variable ids are not checked against the catalogue.''']
+  "shared_at" timestamptz [note: '''A-29. Shared with the account when set; null is the author's own.''']
+  "retired_at" timestamptz [note: '''A-29. Deleting a view retires it (nothing is hard-deleted); a retired view is in no list.''']
+  Note: '''Owner: maps. Domain: Settings and views (ADR 0024). one row per map view a person saved. A named map view. A setting, written directly by a signed-in human, not by a change set (ADR 0024). show_on_map does not create these: it returns a link carrying the view state, and the human saves it if they want to. Mixins: audit. Constraints: unique (account_id, owner_principal_id, lower(name)) where retired_at is null; char_length(name) between 1 and 100.'''
+}
+
+Table "HOME_VIEW" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "home_view_id" bigint [pk]
+  "account_id" bigint [not null, note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "principal_id" bigint [note: '''null is the account default. Cross-service reference (fk_scope cross_service): a public_id, not a database FK.''', ref: > "PRINCIPAL"."principal_id"]
+  "saved_view_id" bigint [note: '''null is cleared; retiring or unsharing a view sets it null on every row naming it.''', ref: > "SAVED_VIEW"."saved_view_id"]
+  Note: '''Owner: maps. Domain: Settings and views (ADR 0024). one row per person's home view, and one per account default. A-29 (ADR 0087 §1). Which saved view a person's map opens on, or the account's default when principal_id is null (set by an owner, a shared view only). A setting. Deleting (retiring) or unsharing a view clears the rows naming it, in the same transaction; rows are updated, never deleted. With no view set, the next rule applies (the person's, the account's, the plain map). Mixins: audit. Constraints: unique nulls not distinct (account_id, principal_id).'''
+}
+
+Table "SHARED_VIEW" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "shared_view_id" bigint [pk]
+  "public_id" uuid [not null, unique]
+  "account_id" bigint [not null, note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References ACCOUNT.account_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "area_ids" "bigint[]" [not null, note: '''the areas the snapshot covers. Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References AREA.area_id, not drawn: tenancy: the row's account or area, or the areas it is visible in.''']
+  "created_by_principal_id" bigint [not null, note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References PRINCIPAL.principal_id, not drawn: audit: who did it.''']
+  "view_state" jsonb [not null, note: '''theme, filters, extent and as-of, as shared.''']
+  "as_of" timestamptz [not null]
+  "thresholds" jsonb [not null, note: '''the AREA_THRESHOLD settings the snapshot was computed with.''']
+  "snapshot_key" text [not null, note: '''R2 key of the frozen snapshot, {account_id}/shares/{share_id}.''']
+  "expires_at" timestamptz [not null, note: '''30 days by default, at most 90 (ADR 0028)''']
+  "revoked_at" timestamptz
+  "revoked_by_principal_id" bigint [note: '''Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References PRINCIPAL.principal_id, not drawn: audit: who did it.''']
+  Note: '''Owner: maps. Domain: Settings and views (ADR 0024). one row per frozen snapshot shared with named recipients. A frozen snapshot of a view, stamped with its as-of, opened by named recipients with a one-time code (PDR-0005, ADR 0028). It opens no records, documents or search. A setting, created directly by a signed-in human with a recent sign-in, never by an agent or a change set (ADR 0024). It covers only what the sharer could see (ADR 0027). Mixins: audit. Constraints: expires_at > created_at and expires_at <= created_at + interval '90 days'; revoked_at is null or revoked_by_principal_id is not null.'''
+}
+
+Table "SHARE_RECIPIENT" {
+  "created_at" timestamptz [not null, default: `now()`]
+  "created_by" text
+  "updated_at" timestamptz [not null, default: `now()`]
+  "modified_by" text
+  "version_id" integer [not null, default: 1]
+  "changeset_id" uuid [note: '''public id of the change set that last wrote this row (cross-service, A-7); null for settings rows, which are not written by change sets (ADR 0024). Projections count a change set only after changeset.applied (review 0001, A1)''']
+  "share_recipient_id" bigint [pk]
+  "shared_view_id" bigint [not null, ref: > "SHARED_VIEW"."shared_view_id"]
+  "email" citext [not null]
+  "workos_user_id" text [note: '''set on the first verified open.''']
+  "added_by_principal_id" bigint [not null, note: '''added_at is the audit column created_at. Cross-service reference (fk_scope cross_service): a public_id, not a database FK. References PRINCIPAL.principal_id, not drawn: audit: who did it.''']
+  "revoked_at" timestamptz
+  "last_opened_at" timestamptz
+  Note: '''Owner: maps. Domain: Settings and views (ADR 0024). one row per named recipient of one shared view. Who may open a shared view. The recipient proves the email with a one-time code sent by WorkOS Magic Auth and needs no account (ADR 0028). Added and revoked one by one. A setting, written directly by the sharer, not by a change set (ADR 0024). Mixins: audit. Constraints: unique (shared_view_id, email).'''
+}
+
+DiagramView Organization_and_scope {
+  Tables {
+    "COMPANY"
+    "AREA"
+    "PROJECT"
+    "PROJECT_MEMBER"
+    "ACCOUNT"
+    "ACCOUNT_CLOSURE"
+    "PRINCIPAL"
+    "MEMBERSHIP"
+    "GRANT"
+    "INVITATION"
+    "AGENT_CREDENTIAL"
+  }
+}
+
+DiagramView Parties {
+  Tables {
+    "PARTY"
+    "PARTY_ALIAS"
+    "PARTY_RELATIONSHIP"
+  }
+}
+
+DiagramView Instruments_and_documents {
+  Tables {
+    "INSTRUMENT"
+    "INSTRUMENT_PARTY"
+    "INSTRUMENT_LINK"
+    "DOCUMENT"
+    "DOCUMENT_LINK"
+    "DOCUMENT_VERSION"
+    "CITATION"
+    "STORAGE_CONNECTION"
+    "STORAGE_ROOT"
+  }
+}
+
+DiagramView Contracts {
+  Tables {
+    "CONTRACT"
+    "CONTRACT_PARTY"
+    "CONTRACT_SCOPE"
+  }
+}
+
+DiagramView Land_and_ownership {
+  Tables {
+    "LAND_DESCRIPTION"
+    "TRACT"
+    "LEASE"
+    "LEASE_COUNTERPART"
+    "LEASE_TRACT"
+    "LEASE_TERM"
+    "INTEREST"
+    "REPORTED_INTEREST"
+  }
+}
+
+DiagramView Units {
+  Tables {
+    "CONTRACTUAL_UNIT"
+    "CONTRACTUAL_UNIT_LEASE"
+    "CONTRACTUAL_UNIT_TRACT"
+    "REGULATORY_UNIT"
+    "REGULATORY_UNIT_TRACT"
+    "REGULATORY_UNIT_POOL"
+  }
+}
+
+DiagramView Wells_completions_and_hold {
+  Tables {
+    "FORMATION"
+    "WELL"
+    "COMPLETION"
+    "WELL_ALLOCATION"
+    "LEASE_HOLD"
+  }
+}
+
+DiagramView Development_programs_and_obligations {
+  Tables {
+    "DEVELOPMENT_PROGRAM"
+    "OBLIGATION"
+  }
+}
+
+DiagramView Cross_cutting {
+  Tables {
+    "SPATIAL_FEATURE"
+    "EXTERNAL_ID"
+    "CODE_TABLE"
+  }
+}
+
+DiagramView Settings_and_views_ADR_0024 {
+  Tables {
+    "AREA_THRESHOLD"
+    "USER_PREFERENCE"
+    "SAVED_VIEW"
+    "HOME_VIEW"
+    "SHARED_VIEW"
+    "SHARE_RECIPIENT"
+  }
+}
