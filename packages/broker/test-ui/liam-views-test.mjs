@@ -100,7 +100,7 @@ export async function liamViewsTest(browser, shots) {
   const results = [];
   const page = async (width, dbml) => {
     const phone = width === 390;
-    const p = await browser.newPage({ viewport: phone ? { width: 390, height: 844 } : { width: 1280, height: 900 }, deviceScaleFactor: 2, hasTouch: phone, isMobile: phone });
+    const p = await browser.newPage({ viewport: phone ? { width: 390, height: 844 } : width === 768 ? { width: 768, height: 1024 } : { width: 1280, height: 900 }, deviceScaleFactor: 2, hasTouch: phone || width === 768, isMobile: phone });
     const errors = [];
     p.on("pageerror", (e) => errors.push(e.message));
     p.on("console", (m) => m.type() === "error" && !m.text().includes("fonts.googleapis.com") && errors.push(m.text()));
@@ -119,7 +119,7 @@ export async function liamViewsTest(browser, shots) {
     return frame.locator(".react-flow__node-table").count();
   };
   try {
-    for (const width of [1280, 390]) {
+    for (const width of [1280, 768, 390]) {
       const { p, errors, phone } = await page(width, sample);
       await p.goto(`${server.url()}#project/${KEY}/library/data`);
       assert.equal(await drawn(p, 9), 9);
@@ -128,7 +128,7 @@ export async function liamViewsTest(browser, shots) {
       if (shots) await p.screenshot({ path: join(shots, `all-tables-${width}.png`), fullPage: phone });
       // A tab is a link: a new address and a frame of its own, drawing only the view's tables.
       const lending = p.locator(".dia-tabs a", { hasText: "Lending" });
-      if (phone) await lending.tap(); else await lending.click();
+      if (phone || width === 768) await lending.tap(); else await lending.click();
       await p.waitForFunction(() => location.hash.endsWith("/data/lending"));
       assert.equal(await drawn(p, 6), 6);
       assert.equal(await current(p), "Lending 6");
