@@ -1,4 +1,4 @@
-The library's diagram viewers (likec4-viewer-1.61.1.html, erd-viewer-0.7.24-2.html), packed by tools/vendor/build.mjs.
+The library's diagram viewers (likec4-viewer-1.61.1.html, erd-viewer-0.7.24-3.html), packed by tools/vendor/build.mjs.
 Every package whose code is in them, its version and its licence. Liam ERD's app is Liam's own prebuilt bundle,
 credited as @liam-hq/cli; the packages it carries are under their own licences, as Liam publishes it.
 

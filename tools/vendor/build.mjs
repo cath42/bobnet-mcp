@@ -1,9 +1,10 @@
 // BOB-212 (ADR 0016 §7, 0017 §7): packs the library's two diagram viewers, each one self-contained HTML file that the
 // dashboard frames with sandbox="allow-scripts", into packages/broker/public/vendor/:
 //   - likec4-viewer-<likec4>.html: likec4-viewer.jsx (LikeC4's React viewer, 0016 §7's settings) bundled with esbuild;
-//   - erd-viewer-<liam>.html: Liam ERD as is (Casper's Q-23), from architecture/spikes/bob212/pack-liam-as-is.mjs. Liam
-//     CLI's prebuilt app byte for byte, after DBML's official exporter (@dbml/core) and Liam's own Postgres parser
-//     (@liam-hq/schema), which turn the library's DBML into the schema JSON the app fetches;
+//   - erd-viewer-<liam>-<build>.html: Liam ERD as is (Casper's Q-23), from architecture/spikes/bob212/pack-liam-as-is.mjs.
+//     Liam CLI's prebuilt app byte for byte, after DBML's official parser and exporter (@dbml/core), cut to a
+//     DiagramView in between (dbml-views.js), and Liam's own Postgres parser (@liam-hq/schema), which turn the
+//     library's DBML into the schema JSON the app fetches;
 //   - viewers.json: each viewer's file and its script hashes, which the Worker puts in the viewer's CSP;
 //   - THIRD_PARTY.txt: every package whose code is in a viewer, its version and licence, and the licence texts.
 // It also writes the fixtures the broker's frame tests compare the viewers against (test-ui/fixtures/viewers/): the
@@ -26,8 +27,9 @@ const fixtures = join(repo, "packages/broker/test-ui/fixtures/viewers");
 const SAMPLE = join(repo, "architecture/spikes/bob212/sample/library");
 const CHUNKS = join(here, "liam-chunks.js");
 // The ERD viewer's own build, after Liam's CLI version in its name: a new one for each change to what is packed with
-// it (liam-chunks.js, the shell), since the browsers cache a viewer immutable by its name. 2: BOB-341's chunks.
-const ERD_BUILD = 2;
+// it (liam-chunks.js, dbml-views.js, the shell), since the browsers cache a viewer immutable by its name. 2: BOB-341's
+// chunks. 3: BOB-344's views.
+const ERD_BUILD = 3;
 const require = createRequire(join(here, "package.json"));
 const pkg = (name) => JSON.parse(readFileSync(join(here, "node_modules", name, "package.json"), "utf8"));
 const pins = JSON.parse(readFileSync(join(here, "package.json"), "utf8")).dependencies;
@@ -65,23 +67,31 @@ const likec4Html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><
 // ---------- Liam ERD as is (pack-liam-as-is.mjs) ----------
 // @dbml/core's SQL importers (14.6 MB of ANTLR parsers that export never calls) are stubbed; the broker's test checks
 // that the frame's DDL is still the unbundled exporter's.
-const entry = `import { exporter } from "@dbml/core";
+const entry = `import { Parser, ModelExporter } from "@dbml/core";
 import { processor } from "./node_modules/@liam-hq/schema/dist/parser/sql/index.js"; // Liam's Postgres reader, not in its exports map
 import { hooks } from "./liam-chunks.js";
-// progress, if given, is told before each chunk the parser reads: {read, of, at, bytes} (liam-chunks.js).
-window.dbmlToLiam = async (text, progress) => {
-  let sql, r;
-  try { sql = exporter.export(text, "postgres"); }
-  catch (e) { return { schema: null, sql: null, errors: (e.diags ?? [e]).map((d) => ({ line: d.location?.start?.line ?? 0, message: d.message })) }; }
+import { viewsOf, narrow } from "./dbml-views.js";
+// progress, if given, is told before each chunk the parser reads: {read, of, at, bytes} (liam-chunks.js). view, if one
+// of the file's DiagramViews, draws only its tables (dbml-views.js); else all of them. views: every DiagramView, in the
+// file's order, with its table count and its line; none when there are errors.
+window.dbmlToLiam = async (text, progress, view) => {
+  let sql, r, views;
+  try {
+    const db = new Parser().parse(text, "dbmlv2"), model = db.normalize(), all = viewsOf(db, model);
+    const v = typeof view === "string" ? all.find((x) => x.name === view) : null;
+    sql = ModelExporter.export(v ? narrow(model, v.tables) : model, "postgres");
+    views = all.map((x) => ({ name: x.name, tables: x.tables.size, line: x.line }));
+  }
+  catch (e) { return { schema: null, sql: null, errors: (e.diags ?? [e]).map((d) => ({ line: d.location?.start?.line ?? 0, message: d.message })), views: [] }; }
   hooks.progress = progress ?? null;
   try { r = await processor(sql); }
-  catch (e) { return { schema: null, sql, errors: [{ line: 0, message: "The model's parser failed: " + (e?.message ?? String(e)) }] }; }
+  catch (e) { return { schema: null, sql, errors: [{ line: 0, message: "The model's parser failed: " + (e?.message ?? String(e)) }], views: [] }; }
   finally { hooks.progress = null; }
   if (r.errors.length) {
     const m = String(r.errors[0].message);
-    return { schema: null, sql, errors: [{ line: 0, message: /^The model's parser /.test(m) ? m : "The viewer couldn't read the converted model: " + m }] };
+    return { schema: null, sql, errors: [{ line: 0, message: /^The model's parser /.test(m) ? m : "The viewer couldn't read the converted model: " + m }], views: [] };
   }
-  return { schema: r.value, sql, errors: [] };
+  return { schema: r.value, sql, errors: [], views };
 };`;
 const stubImporters = { name: "stub-importers", setup(b) {
   b.onResolve({ filter: /(ANTLR\/ASTGeneration\/index|deprecated\/\w+Parser)\.mjs$/ }, (a) => ({ path: a.path, namespace: "stub" }));
@@ -108,12 +118,13 @@ const asset = (re) => {
   return readFileSync(join(app, found[0]), "utf8");
 };
 const liamJs = inline(asset(/^index-.*\.js$/)), liamCss = asset(/^index-.*\.css$/);
-// The frame shell: the page posts {t:"files", kind:"erd", files:[{path, text}]}; the shell answers {t:"ready", errors,
-// tables}, and Liam's fetch("schema.json") with the parse. It draws nothing and styles nothing.
+// The frame shell: the page posts {t:"files", kind:"erd", files:[{path, text}], view?}; the shell answers {t:"ready",
+// errors, tables, views}, and Liam's fetch("schema.json") with the parse. It draws nothing and styles nothing.
+// view is a DiagramView's name (absent or null: all tables); views is [{name, tables, line}] (BOB-344, 0017 §7).
 // While the parser reads, it says {t:"progress", read, of, at} before each chunk, so a stall says where it stopped.
 const shell = `(()=>{let give;const schema=new Promise(r=>give=r);let done=false;
-addEventListener("message",async e=>{if(e.source!==parent||!e.data||e.data.t!=="files"||e.data.kind!=="erd"||done)return;done=true;const f=e.data.files[0],r=await window.dbmlToLiam(f.text,p=>parent.postMessage({t:"progress",read:p.read,of:p.of,at:p.at},"*"));
- const errors=r.errors.map(x=>({path:f.path,...x}));if(r.schema)give(r.schema);parent.postMessage({t:"ready",errors,tables:r.schema?Object.keys(r.schema.tables).length:0},"*")});
+addEventListener("message",async e=>{if(e.source!==parent||!e.data||e.data.t!=="files"||e.data.kind!=="erd"||done)return;done=true;const f=e.data.files[0],r=await window.dbmlToLiam(f.text,p=>parent.postMessage({t:"progress",read:p.read,of:p.of,at:p.at},"*"),typeof e.data.view==="string"?e.data.view:null);
+ const errors=r.errors.map(x=>({path:f.path,...x}));if(r.schema)give(r.schema);parent.postMessage({t:"ready",errors,tables:r.schema?Object.keys(r.schema.tables).length:0,views:r.views},"*")});
 const real=window.fetch;window.fetch=(u,o)=>String(u).endsWith("schema.json")?schema.then(s=>new Response(JSON.stringify(s),{headers:{"content-type":"application/json"}})):real(u,o);
 parent.postMessage({t:"hello"},"*")})();`;
 const erdHtml = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${liamCss}</style></head><body><div id="root"></div><script>${SHIM}</script><script>${parser}</script><script>${shell}</script><script type="module">${liamJs}</script></body></html>`;

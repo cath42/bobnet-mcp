@@ -1619,6 +1619,19 @@ a.cref .ct { text-decoration: underline; }
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px; box-shadow: 0 10px 30px rgb(0 0 0 / .14); }
 .lib-rail.folded.open .secs-nav { display: grid; }
 @media (pointer: coarse), (max-width: 760px) { .lib-rail.folded .secs-pick { min-height: 44px; font-size: 20px; } .lib-rail.folded .secs-nav a { min-height: 44px; align-items: center; } }
+/* The data model's diagrams (BOB-344; spec v5 §11.1): tabs on the head row after the owner, the current one underlined
+   in accent as the project's tabs are; on a phone they take their own row and scroll sideways. */
+.lib.diagram .doc-page { grid-template-columns: minmax(0, 1fr); }
+.dia-tabs { flex: 0 1 auto; min-width: 0; margin: 0; gap: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; align-self: stretch; align-items: stretch; }
+.dia-tabs[hidden] { display: none; }
+.dia-tabs::-webkit-scrollbar { display: none; }
+.dia-tabs a { flex: none; display: inline-flex; align-items: center; border-radius: 0; padding: 6px 12px; border: 0; border-bottom: 2px solid transparent; color: var(--muted); font-size: 14px; white-space: nowrap; }
+.dia-tabs a:hover { color: var(--text); }
+.dia-tabs a[aria-current] { background: none; border: 0; border-bottom: 2px solid var(--accent); color: var(--text); font-weight: 600; }
+.dia-tabs .n { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.dia-tabs .skel-t { flex: none; align-self: center; width: 9em; height: 12px; margin: 0 12px; border-radius: 6px; background: var(--line); opacity: .6; }
+@media (max-width: 760px) { .dia-tabs { flex-basis: 100%; border-bottom: 1px solid var(--line); } .dia-tabs a { margin-bottom: -1px; } }
+@media (pointer: coarse), (max-width: 760px) { .dia-tabs a { min-height: 44px; padding: 0 14px; } }
 
 /* ---------- The architecture: BobNet's bar, then LikeC4 in its sandboxed frame (spec §10) ---------- */
 .vf { display: grid; gap: 8px; min-width: 0; scroll-margin-top: 64px; }

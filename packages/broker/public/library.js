@@ -11,7 +11,7 @@ export const VENDOR = {
   // A viewer at its extensionless address, where Workers' assets serve its .html and the Worker sets its own CSP
   // (csp.ts viewerPath). public/vendor/viewers.json names the file; the page can't read JSON under its CSP.
   likec4: new URL("./vendor/likec4-viewer-1.61.1", import.meta.url).href,
-  erd: new URL("./vendor/erd-viewer-0.7.24-2", import.meta.url).href,
+  erd: new URL("./vendor/erd-viewer-0.7.24-3", import.meta.url).href,
 };
 /** Set on this device once the reader has touched the data model's frame: the hint about zooming goes (spec §11.2). */
 const ERD_HINT = "bobnet.library.erdHint";
@@ -93,6 +93,8 @@ export function libraryPages(app) {
     return { key: parts[1], section: dec(parts[3]), item: dec(parts[4]), focus: dec(parts[5]) };
   }
   const shownKey = () => route()?.key ?? null;
+  /** The address's first n parts: what a page's redraw key takes of it. */
+  const hashTo = (n) => location.hash.split("?")[0].split("/").slice(0, n).join("/");
 
   // ---------- reads ----------
   const libraryRead = (key, again = false) => keptRead({ op: "library", project: key }, key, () => shownKey() === key, again);
@@ -370,10 +372,11 @@ export function libraryPages(app) {
     const sec = r.section ? sectionsOf(read.reply).find((s) => s.id === r.section) : null;
     const pages = pagesFor(key, read.reply, lib, sec, r);
     // A diagram's frame is redrawn only when its model changes, not at each read: a new frame loads the viewer again.
+    // The data model's tab is in the address and loads a frame of its own; the architecture's view moves in its frame.
     const pageKey = sec && isDiagram(sec.id)
-      ? [location.hash.split("?")[0].split("/").slice(0, 4).join("/"), lib.commit, JSON.stringify(lib.problems.filter((x) => x.kind !== "fetch_failed")),
+      ? [hashTo(sec.id === "data" ? 5 : 4), lib.commit, JSON.stringify(lib.problems.filter((x) => x.kind !== "fetch_failed")),
         ...pages.map((x) => (x?.reply ? `r:${x.reply.commit}` : x?.error ? "e" : "-"))].join("|")
-      : [location.hash.split("?")[0].split("/").slice(0, sec && ["decisions", "usecases", "ux"].includes(sec.id) ? 5 : 4).join("/"), read.read,
+      : [hashTo(sec && ["decisions", "usecases", "ux"].includes(sec.id) ? 5 : 4), read.read,
         ...pages.map((x) => (x ? `${x.read}:${x.error ?? ""}` : "-")), Boolean(md.lib), md.error ?? ""].join("|");
     if (drawn.key !== pageKey) {
       drawn.key = pageKey;
@@ -626,11 +629,13 @@ export function libraryPages(app) {
       return el;
     }
     const files = page?.reply?.files;
+    const tabs = sec.id === "data" ? diagramTabs(key, fs, files, r.item) : null;
+    if (tabs) head.append(tabs.el);
     if (!files) {
       el.append(h("div", { class: `vf vf-${sec.id === "data" ? "erd" : "likec4"}` }, h("div", { class: "vf-box" }, loading(m))), source);
       return el;
     }
-    const v = sec.id === "data" ? erdFrame(key, lib, fs, files) : c4Frame(key, lib, fs, files, r.item);
+    const v = sec.id === "data" ? erdFrame(key, lib, fs, files, r.item, tabs) : c4Frame(key, lib, fs, files, r.item);
     el.append(v.el, source);
     el.viewer = v;
     return el;
@@ -794,11 +799,54 @@ export function libraryPages(app) {
     return me;
   }
 
+  /** The data model's diagrams (BOB-344), by the DBML's blob: the viewer's last views for it, and its All tables count. */
+  const diagrams = new Map();
+  /** A DiagramView's name as a tab says it: capitalised, with _ and - as spaces (spec v5 §11.1). */
+  const diagramLabel = (name) => { const s = name.replace(/[_-]+/g, " ").trim() || name; return s.charAt(0).toUpperCase() + s.slice(1); };
   /**
-   * Liam ERD as is (spec §11; 0017 §7): the frame is handed the DBML once and says ready with its errors and how many
-   * tables it drew. Everything inside is Liam's; the page has the count, Full screen and, on a phone, a hint.
+   * The data model's tabs, on the section's head row (BOB-344; spec v5 §11.1, ruling §1.7): All tables, then each
+   * DiagramView in the file's order, each with its count, muted. Names and counts come only from the viewer's ready,
+   * kept for the blob in memory, so a tab switch draws the row at once. A file with no DiagramView has no row.
    */
-  function erdFrame(key, lib, index, files) {
+  function diagramTabs(key, index, files, view) {
+    const blob = index[0]?.blob ?? null;
+    const st = { cur: view ?? null, ...(diagrams.get(blob) ?? { views: null, all: null }) };
+    // Before the first ready: the row is held, All tables and a grey bar, when the text has a view.
+    const some = files?.some((f) => /^DiagramView\b/m.test(f.text)) ?? false;
+    const el = h("nav", { class: "sec-tabs dia-tabs", "aria-label": "Diagrams" });
+    const tab = (name, label, n) => h("a", { href: libHref(key, "data", name), "aria-current": name === st.cur ? "page" : null },
+      h("span", null, label, n == null ? null : h("span", { class: "n" }, ` ${n}`)));
+    function draw() {
+      el.hidden = st.views ? !st.views.length : !some;
+      el.replaceChildren(tab(null, "All tables", st.all), ...(st.views ?? []).map((v) => tab(v.name, diagramLabel(v.name), v.tables)),
+        ...(st.views ? [] : [h("span", { class: "skel-t", "aria-hidden": "true" })]));
+      el.querySelector("[aria-current]")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    }
+    draw();
+    return {
+      el,
+      /** The viewer's views, and how many tables it drew on All tables (null on a view's tab). */
+      ready(views, all) {
+        st.views = views;
+        if (all != null) st.all = all;
+        diagrams.set(blob, { views: st.views, all: st.all });
+        draw();
+      },
+      view: (name) => st.views?.find((v) => v.name === name) ?? null,
+      /** The address named a view the file doesn't have: All tables. */
+      unknown() {
+        st.cur = null;
+        draw();
+      },
+    };
+  }
+
+  /**
+   * Liam ERD as is (spec §11; 0017 §7): the frame is handed the DBML once, and a DiagramView's name for its tab
+   * (BOB-344), and says ready with its errors, how many tables it drew and the file's views. Everything inside is
+   * Liam's; the page has the tabs, the count, Full screen and, on a phone, a hint.
+   */
+  function erdFrame(key, lib, index, files, view, tabs) {
     const title = overviewHead(lib).title || key;
     const st = { ready: false, failed: false, timer: 0, read: null };
     const post = (m) => iframe.contentWindow?.postMessage(m, "*");
@@ -806,7 +854,8 @@ export function libraryPages(app) {
     const fullB = h("button", { type: "button", class: "vf-full-b", onclick: () => fullScreen(wrap, fullB, !wrap.classList.contains("full")) }, "Full screen");
     const seen = (() => { try { return localStorage.getItem(ERD_HINT) === "1"; } catch { return false; } })();
     const hint = h("p", { class: "vf-hint", hidden: seen || null }, "Pinch to zoom, tap a table for its columns.");
-    const iframe = h("iframe", { sandbox: "allow-scripts", src: VENDOR.erd, title: `${title}'s data model: every table and its relations, in Liam ERD` });
+    const iframe = h("iframe", { sandbox: "allow-scripts", src: VENDOR.erd,
+      title: view ? `${title}'s data model, ${diagramLabel(view)}: its tables and their relations, in Liam ERD` : `${title}'s data model: every table and its relations, in Liam ERD` });
     const veil = loading(MODELS.data);
     const box = h("div", { class: "vf-box" }, iframe, veil);
     const bar = h("div", { class: "vf-bar" }, count, h("span", { class: "vf-btns" }, fullB));
@@ -815,6 +864,14 @@ export function libraryPages(app) {
       clearTimeout(st.timer);
       st.failed = true;
       box.replaceWith(failCard(lib, index, MODELS.data, why, errors));
+      bar.hidden = hint.hidden = true;
+    }
+    function empty(v) {
+      clearTimeout(st.timer);
+      st.failed = true;
+      const path = index[0]?.path ?? "library/data-model.dbml";
+      box.replaceWith(h("div", { class: "empty-card lib-empty nw-card vf-empty" }, h("p", null, h("b", null, diagramLabel(v.name)), " has no tables."),
+        h("p", null, "Its DiagramView: ", ext(ghBlob(lib, path, v.line ? `L${v.line}` : null), `${path.split("/").pop()}${v.line ? ` line ${v.line}` : ""}${lib.github ? " ↗" : ""}`))));
       bar.hidden = hint.hidden = true;
     }
     wrap.addEventListener("keydown", (e) => {
@@ -850,7 +907,7 @@ export function libraryPages(app) {
           }
           wait();
           st.read = null;
-          post({ t: "files", kind: "erd", files });
+          post({ t: "files", kind: "erd", files, ...(view ? { view } : {}) });
         } else if (d.t === "progress") {
           // The parser is about to read the next chunk: where it is, for a stall's message.
           if (st.ready || !Number.isInteger(d.read) || !Number.isInteger(d.of) || !str(d.at)) return;
@@ -859,6 +916,19 @@ export function libraryPages(app) {
         } else if (d.t === "ready") {
           clearTimeout(st.timer);
           const errors = errorsOf(d.errors), n = Number.isInteger(d.tables) ? d.tables : 0;
+          // The file's views: none when the DBML has errors, which are every tab's (ruling §1.6), so there is no row.
+          const views = Array.isArray(d.views) ? d.views.filter((x) => x && str(x.name) && Number.isInteger(x.tables))
+            .map((x) => ({ name: x.name, tables: x.tables, line: Number.isInteger(x.line) ? x.line : 0 })) : [];
+          const shown = view ? views.find((x) => x.name === view) ?? null : null;
+          tabs?.ready(views, !shown && !errors.length ? n : null);
+          // A view the file doesn't have (renamed; an old link): the viewer drew all tables, and the address says so.
+          const own = errors.filter((x) => x.line || !/^The (model's parser failed|viewer couldn't read the converted model)/.test(x.message));
+          if (view && !shown && !own.length && route()?.section === "data") {
+            history.replaceState(null, "", libHref(key, "data"));
+            drawn.key = [hashTo(5), ...drawn.key.split("|").slice(1)].join("|");
+            tabs?.unknown();
+            iframe.title = `${title}'s data model: every table and its relations, in Liam ERD`;
+          }
           // The parser itself broke (liam-chunks.js): said as such, with its reason.
           const broke = errors.find((x) => !x.line && /^The model's parser failed: /.test(x.message));
           const why = broke?.message.replace(/^The model's parser failed: /, "");
@@ -866,7 +936,9 @@ export function libraryPages(app) {
           // Liam couldn't read what the DBML became: one error, no line (0017 §7). Toad: it shouldn't happen.
           const unread = errors.find((x) => !x.line && /^The viewer couldn't read the converted model/.test(x.message));
           if (unread) return fail(h("p", null, h("b", null, "The viewer couldn't read the converted model.")), [{ path: "", line: 0, message: unread.message.replace(/^[^:]*:\s*/, "") }]);
-          // The DBML's own errors: nothing is drawn, never half an ERD.
+          // An empty view is valid DBML: a plain card with its line, not the fail card.
+          if (shown && !shown.tables && !errors.length) return empty(shown);
+          // The DBML's own errors, a view's included (ruling §1.6): nothing is drawn, in any tab, never half an ERD.
           if (errors.length || !n) return fail(h("p", null, "The viewer found errors in it:"), errors);
           st.ready = true;
           veil.hidden = true;

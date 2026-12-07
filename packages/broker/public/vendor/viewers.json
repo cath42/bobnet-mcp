@@ -9,15 +9,15 @@
     "sha256": "ca59324a1ab738de9610a76c00a7a11ac20df1b9ed57e49a3afc487b95633b64"
   },
   "erd": {
-    "file": "erd-viewer-0.7.24-2.html",
+    "file": "erd-viewer-0.7.24-3.html",
     "scripts": [
       "'sha256-fk1kIOp7afkwS8FmFVMjO772Of/ysc4OvrOTFeJbQ5c='",
-      "'sha256-rD/IjX7ITItSo8oju+BhlJraKGuyw0k9p87vkZH/BUM='",
-      "'sha256-hvYQ8LvWsm+mS0np5MZvy/ygs6plTdc1pZ/V7+OK3wY='",
+      "'sha256-85pHCb0x3gJJKY/z/Yx6YCm0VD967IVqOeqjCCWArTI='",
+      "'sha256-mSbC17wNsRr90mdsp+SmLuNKpuj53AUEkGN8EpJ7nI0='",
       "'sha256-e2HD7XajHEReKOLzuXrNR5F+kvlbSloHdvxFbjCENZ4='"
     ],
-    "bytes": 5651366,
-    "sha256": "28147b76e34d9f56047fdaab0302fb3923b0c906e00b7ca14b2696dc250c2b9e"
+    "bytes": 5652683,
+    "sha256": "587d16ff7d8e8fdad87bd3cbcc99c1778384f61590dc0272372b11a761207440"
   },
   "pins": {
     "@dbml/core": "13.1.0",

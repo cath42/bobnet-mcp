@@ -61,7 +61,7 @@ export async function liamBigTest(browser, shots) {
       const t0 = Date.now();
       const v = await open(browser, server, width);
       const ready = (await v.msgs()).find((m) => m.t === "ready");
-      assert.deepEqual(ready, { t: "ready", errors: [], tables: 70 });
+      assert.deepEqual({ ...ready, views: ready.views.length }, { t: "ready", errors: [], tables: 70, views: 10 });
       const progress = (await v.msgs()).filter((m) => m.t === "progress");
       assert.equal(progress.length >= 2, true, "the frame says how far the parser has read");
       assert.deepEqual(progress.at(-1), { t: "progress", read: progress.at(-1).of, of: progress.at(-1).of, at: "" });
@@ -86,6 +86,12 @@ export async function liamBigTest(browser, shots) {
         assert.equal(wide.schema, null);
         assert.match(wide.errors[0].message, /^The model's parser failed: one statement is \d+ KB, more than the 32 KB it can read at once/);
         results.push({ wide: wide.errors[0].message.slice(0, 120) });
+        // BOB-344: a view's tab parses only its tables: 8.0.0's widest, Land_and_ownership, 9 tables and 16 refs.
+        const t1 = Date.now();
+        const land = await v.frame.evaluate((t) => window.dbmlToLiam(t, null, "Land_and_ownership"), v8);
+        assert.deepEqual([land.errors, Object.keys(land.schema.tables).length], [[], 9]);
+        assert.equal(Date.now() - t1 < LIMIT_MS, true);
+        results.push({ view: "Land_and_ownership", tables: 9, ms: Date.now() - t1 });
         await v.page.close();
       }
     }

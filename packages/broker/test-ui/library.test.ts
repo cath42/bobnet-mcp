@@ -555,6 +555,120 @@ describe("the data model (spec §11; ADR 0017 §7)", () => {
     expect(hrefs(".vf-fail .files a")).toEqual([`${GH}/blob/${COMMIT}/library/data-model.dbml`]);
   });
 
+  // BOB-344 (ruling §1.5-1.7; spec v5 §11.1): All tables, then a tab per DiagramView, each its own address and frame.
+  const VIEWS = [{ name: "catalogue", tables: 4, line: 117 }, { name: "lending", tables: 6, line: 126 }];
+  const tabs = () => texts(".sec-head .dia-tabs a");
+  const tabRow = () => view().querySelector<HTMLElement>(".sec-head .dia-tabs")!;
+
+  it("draws All tables, then a tab per DiagramView in the file's order, from the viewer's ready, on the head row after the owner", async () => {
+    await at("#project/toolshed/library/data");
+    // Before ready the row is held: the text has a DiagramView, so All tables and a grey bar.
+    expect(tabRow().hidden).toBe(false);
+    expect(tabs()).toEqual(["All tables"]);
+    expect(view().querySelector(".dia-tabs .skel-t")).not.toBeNull();
+    expect([...view().querySelector(".sec-head")!.children].map((x) => x.className)).toEqual(["lib-rail folded", "doc-title", "muted", "sec-tabs dia-tabs"]);
+    const v = frame();
+    await v.say({ t: "hello" });
+    expect(v.posted).toEqual([{ t: "files", kind: "erd", files: DBML() }]);
+    await v.say({ t: "ready", errors: [], tables: 9, views: VIEWS });
+    expect(tabs()).toEqual(["All tables 9", "Catalogue 4", "Lending 6"]);
+    expect(texts(".dia-tabs a .n")).toEqual(["9", "4", "6"]);
+    expect(hrefs(".dia-tabs a")).toEqual(["#project/toolshed/library/data", "#project/toolshed/library/data/catalogue", "#project/toolshed/library/data/lending"]);
+    expect(text(".dia-tabs a[aria-current]")).toBe("All tables 9");
+    expect(view().querySelector(".dia-tabs .skel-t")).toBeNull();
+    expect(text(".vf-count")).toBe("9 tables");
+  });
+
+  it("has no tab row when the file has no DiagramView, as before", async () => {
+    files = SAMPLE_FILES.map((f) => (f.path === "library/data-model.dbml" ? { ...f, text: f.text.slice(0, f.text.indexOf("// The diagrams.")) } : f));
+    lib["toolshed"] = libraryOf("toolshed", files);
+    await at("#project/toolshed/library/data");
+    expect(tabRow().hidden).toBe(true);
+    const v = frame();
+    await v.say({ t: "hello" });
+    await v.say({ t: "ready", errors: [], tables: 9, views: [] });
+    expect(tabRow().hidden).toBe(true);
+    expect(text(".vf-count")).toBe("9 tables");
+  });
+
+  it("opens a view's tab from its address: the frame is handed its name, and the row is drawn at once from the last ready", async () => {
+    await at("#project/toolshed/library/data");
+    let v = frame();
+    await v.say({ t: "hello" });
+    await v.say({ t: "ready", errors: [], tables: 9, views: VIEWS });
+    // A tab is a link: a new address, a history entry, and a frame of its own.
+    await go("#project/toolshed/library/data/lending");
+    await settle(100);
+    expect(tabs()).toEqual(["All tables 9", "Catalogue 4", "Lending 6"]);
+    expect(text(".dia-tabs a[aria-current]")).toBe("Lending 6");
+    expect(view().querySelector(".vf-erd iframe")!.getAttribute("title")).toBe("Toolshed's data model, Lending: its tables and their relations, in Liam ERD");
+    v = frame();
+    await v.say({ t: "hello" });
+    expect(v.posted).toEqual([{ t: "files", kind: "erd", files: DBML(), view: "lending" }]);
+    await v.say({ t: "ready", errors: [], tables: 6, views: VIEWS });
+    expect(text(".vf-count")).toBe("6 tables");
+    // All tables keeps the count it drew.
+    expect(tabs()).toEqual(["All tables 9", "Catalogue 4", "Lending 6"]);
+    // Back: All tables, in a new frame.
+    history.back();
+    await settle(200);
+    expect(location.hash).toBe("#project/toolshed/library/data");
+    expect(text(".dia-tabs a[aria-current]")).toBe("All tables 9");
+  });
+
+  it("draws all tables for a view the file doesn't have, and puts the address back on All tables, saying nothing", async () => {
+    await at("#project/toolshed/library/data/orders");
+    const v = frame();
+    await v.say({ t: "hello" });
+    expect(v.posted).toEqual([{ t: "files", kind: "erd", files: DBML(), view: "orders" }]);
+    const length = history.length;
+    await v.say({ t: "ready", errors: [], tables: 9, views: VIEWS });
+    expect(location.hash).toBe("#project/toolshed/library/data");
+    expect(history.length).toBe(length);
+    expect(text(".dia-tabs a[aria-current]")).toBe("All tables 9");
+    expect(text(".vf-count")).toBe("9 tables");
+    expect(view().querySelector(".vf-fail, .banner")).toBeNull();
+    // The next read doesn't load the frame again.
+    const el = view().querySelector(".vf-erd iframe");
+    window.dispatchEvent(new Event("hashchange"));
+    await settle(100);
+    expect(view().querySelector(".vf-erd iframe")).toBe(el);
+  });
+
+  it("says an empty view has no tables, with its line on GitHub: a plain card, not the fail card", async () => {
+    await at("#project/toolshed/library/data/later");
+    const v = frame();
+    await v.say({ t: "hello" });
+    await v.say({ t: "ready", errors: [], tables: 0, views: [...VIEWS, { name: "later", tables: 0, line: 137 }] });
+    expect(tabs()).toEqual(["All tables", "Catalogue 4", "Lending 6", "Later 0"]);
+    expect(text(".dia-tabs a[aria-current]")).toBe("Later 0");
+    expect(view().querySelector(".vf-box, .vf-fail")).toBeNull();
+    expect(text(".vf-empty")).toBe("Later has no tables.Its DiagramView: data-model.dbml line 137 ↗");
+    expect(hrefs(".vf-empty a")).toEqual([`${GH}/blob/${COMMIT}/library/data-model.dbml#L137`]);
+    expect(view().querySelector<HTMLElement>(".vf-erd .vf-bar")!.hidden).toBe(true);
+  });
+
+  it("shows a view naming a missing table as DBML's own error, by line, and draws nothing, with no tab row (ruling §1.6)", async () => {
+    await at("#project/toolshed/library/data/lending");
+    const v = frame();
+    await v.say({ t: "hello" });
+    await v.say({ t: "ready", errors: [{ path: "library/data-model.dbml", line: 133, message: "Could not find table 'loans'" }], tables: 0, views: [] });
+    expect(location.hash).toBe("#project/toolshed/library/data/lending");
+    expect(view().querySelector(".vf-box")).toBeNull();
+    expect(texts(".vf-fail .errs li")).toEqual(["data-model.dbml line 133 ↗: Could not find table 'loans'"]);
+    expect(hrefs(".vf-fail .errs a")).toEqual([`${GH}/blob/${COMMIT}/library/data-model.dbml#L133`]);
+    expect(tabRow().hidden).toBe(true);
+  });
+
+  it("names a view's tab as the DBML does, capitalised, with _ and - as spaces", async () => {
+    await at("#project/toolshed/library/data");
+    const v = frame();
+    await v.say({ t: "hello" });
+    await v.say({ t: "ready", errors: [], tables: 9, views: [{ name: "identity_accounts", tables: 12, line: 1 }, { name: "My view", tables: 2, line: 9 }, { name: "money-out", tables: 3, line: 20 }] });
+    expect(tabs()).toEqual(["All tables 9", "Identity accounts 12", "My view 2", "Money out 3"]);
+    expect(hrefs(".dia-tabs a")[2]).toBe("#project/toolshed/library/data/My%20view");
+  });
+
   it("drops the hint about zooming once the frame has been touched, on this device", async () => {
     await at("#project/toolshed/library/data");
     expect(text(".vf-hint")).toBe("Pinch to zoom, tap a table for its columns.");
