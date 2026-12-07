@@ -26,9 +26,9 @@ describe("the vendored viewers (ADR 0017 §7)", () => {
     expect(results[2]).toEqual({ view: "lending", tables: 6 });
   }, 180_000);
 
-  it("draws the data model's tabs on the library page: All tables, a view's own address and tables, Back, an unknown view, an empty one, at 1280 and 390 (liam-views-test, BOB-344)", async () => {
+  it("draws the data model's tabs on the library page: All tables, a view's own address and tables, Back, an unknown view, an empty one, at 1280, 768 and 390 (liam-views-test, BOB-344)", async () => {
     const results = await liamViewsTest(browser);
-    expect(results.map((r: { width: number }) => r.width)).toEqual([1280, 390, 1280, 390]);
+    expect(results.map((r: { width: number }) => r.width)).toEqual([1280, 768, 390, 1280, 390]);
   }, 240_000);
 
   it(`parses helix's model at BOB-320's stall, at 8.0.0's size and twice it, and adversarial layouts, each within ${LIMIT_MS / 1000} s and no chunk over 32 KiB; draws 8.0.0's 70 tables at 1280 and 390 (liam-big-test, BOB-341)`, async () => {
