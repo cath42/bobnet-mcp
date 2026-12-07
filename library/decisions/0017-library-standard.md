@@ -15,6 +15,9 @@ feature: BOB-212
   section, at `6f27396`): the data model is drawn by Liam ERD, unpatched, fed from the DBML by DBML's own exporter.
   Our viewer, its per-table control and the entity card are dropped. §2's diagrams, §3, §7, the consequences, the
   alternatives, build A task 6 and build B. What §7 said under Q-22 is in git at `6f27396`.
+- **Amended** 2026-12-06 (Toad), for BOB-341 (fixes BOB-320, built `6b8ef7b`): Liam's app is still as is, but one
+  module of Liam's parser package, its SQL chunker, is replaced by ours in the bundle (§7, "The one module that is
+  ours"), and the frame says `progress` while it parses. Review: `architecture/reviews/bob341-A.md`.
 - **The author's guide** is `architecture/library-standard.md`: every file's template and rules. It is part of this
   decision; changing it takes an amendment here.
 - **The sample** is `architecture/spikes/bob212/sample/`: a fictional project, Toolshed, written to the standard. It
@@ -222,10 +225,12 @@ role's name from there, else the role. That replaces the manifest's per-section 
   does the per-table toggle as well as embedding. Of those it tried, Liam alone embeds as it is: Apache-2.0, a
   prebuilt static app, nothing to fetch.
 
-#### The ERD viewer: Liam ERD, unpatched, at one release
+#### The ERD viewer: Liam ERD's app unpatched, at one release
 
-- **What is vendored**: `/vendor/erd-viewer-<version>.html`, one file packed by the vendoring tool
-  (`spikes/bob212/pack-liam-as-is.mjs`). It holds four things:
+- **What is vendored**: `/vendor/erd-viewer-<version>-<build>.html`, one file packed by the vendoring tool
+  (`tools/vendor/build.mjs`; it began as `spikes/bob212/pack-liam-as-is.mjs`). `<build>` is the tool's `ERD_BUILD`,
+  bumped for any change to what is packed beside Liam's release, since the file is cached immutable by its name. It
+  holds four things:
   - **Liam's app**: `@liam-hq/cli` 0.7.24's `dist-cli/html`, its script and stylesheet byte for byte. No patch, no
     override stylesheet, no recoloured accent, nothing hidden: its header, its show switch (names · keys · all
     columns, for the whole diagram), its side pane and its look are Liam's.
@@ -235,9 +240,27 @@ role's name from there, else the role. That replaces the manifest's per-section 
   - **Liam's own Postgres parser**: `@liam-hq/schema` 0.6.1's SQL processor, on `pg-query-emscripten` 5.1.0. The
     parser and the app must agree (0016 §6). npm's 0.6.1 is older than the CLI's bundled one, and in 0016's spike it
     cut Vitals' CHECK bodies. So the test checks that its parse of the exported DDL is the CLI's own
-    `liam erd build --format postgres` output for the same DDL. On the sample it is.
+    `liam erd build --format postgres` output for the same DDL. On the sample it is. One module of it is ours, below.
   - **The frame shell**, about 1 KB, which every sandboxed embed needs: storage and cookie shims for the opaque origin
     (0016 §6), and the answer to Liam's `fetch("schema.json")`. It draws nothing and styles nothing.
+- **The one module that is ours** (amended 2026-12-06, BOB-341). `pg-query-emscripten` crashes or hangs once one
+  input reaches about 64 KiB (65,400 bytes measured), and Liam's `processSqlInChunks.js` cuts the DDL into 500 lines
+  whatever their size. DBML's exporter writes each note as one `COMMENT ON`, so helix's notes made 70 KB cuts and the
+  viewer stalled for good (BOB-320). So the build resolves that module to `tools/vendor/liam-chunks.js`, with the same
+  export and callback contract:
+  - It cuts only between statements, outside strings, `E''` strings, quoted names, nested comments and dollar quotes.
+  - It packs whole statements up to 32 KiB of UTF-8 (half the measured limit) and Liam's 500 lines.
+  - A statement alone over 32 KiB has its longest string literals shortened, each ending "… (cut: too long for the
+    viewer)". One that can't be shortened fails plainly.
+  - The chunk offsets it hands Liam's converter are JS indices into the whole DDL, as Liam's own are.
+
+  This is not a patch on Liam's app, which is byte for byte, nor on Liam's parse: on helix 7.8.0 and the sample the
+  schema is identical to Liam's own chunker's. It is accepted over the alternatives because no Liam release fixes it
+  (`@liam-hq/schema` 0.6.1 is still the latest, 2026-12-06). Shrinking notes before the exporter would lose them for
+  every model, not only the oversize. Converting in the supervisor stays rejected (below). The build refuses a bundle
+  where Liam's module is still in, and the big-model test (`test-ui/liam-big-test.mjs`) fails without the module's
+  `progress`. On a Liam release, the module is re-checked against Liam's: drop it if Liam's chunker no longer hands
+  pg_query an input near 64 KiB. Report the limit upstream (Liam, and pg-query-emscripten).
 - **One Liam release, pinned.** Moving to a new Liam or DBML release is a vendoring change: re-pack, re-run the test,
   look at the shots.
 - **Size**: 5.65 MB, 1.38 MB gzip: Liam's app 2.45 MB, and the parsers 3.19 MB (pg-query is 2.4 MB of that). It is
@@ -268,11 +291,15 @@ role's name from there, else the role. That replaces the manifest's per-section 
 |---|---|---|
 | viewer → page | `{t: "hello"}` | The frame is listening. |
 | page → viewer | `{t: "files", kind: "erd", files: [{path: "library/data-model.dbml", text}]}` | The DBML, once. |
+| viewer → page | `{t: "progress", read, of, at}` | Before each chunk the parser reads: statements read, of all, and the next one's head (BOB-341). |
 | viewer → page | `{t: "ready", errors: [{path, line, message}], tables}` | `tables` is the count drawn. With errors there is nothing to draw. |
 
 - **`errors`**: the DBML's own, by line, from the exporter's parse (`line` from 1). The page lists them with the
   file's GitHub line link (§5). If Liam's parser rejects the exporter's DDL (it shouldn't), it is one error with
-  `line: 0`: "the viewer couldn't read the converted model".
+  `line: 0`: "the viewer couldn't read the converted model", or, from our chunker, "The model's parser failed: …"
+  with the line of the converted model and the statement's head.
+- **The wait** (amended 2026-12-06, BOB-341): the page waits 15 s for `hello`, then 15 s from the last word from the
+  frame (`hello` or a `progress`). A parse that keeps reading is never a stall. A stall says how far it read and where.
 - **Nothing else crosses**: no `view`, `focus`, `fit`, `hover`, `inset`, `show`, `expand`, `expanded`, and no
   `tables`, `enums` or `note` lists. Liam's focus, fit, zoom, show switch and side pane are used inside the frame.
 - **Only "All tables" is drawn.** Liam has no named diagrams, so the `DiagramView`s are not drawn (§2).
@@ -323,8 +350,9 @@ in. On a phone, the page's Full screen and a pinch are the way in (Daisy's).
   - Until a project converts, its library shows "not written yet" with the guide's link.
 - **The DBML is a second description** beside a project's migrations, and can drift from them. We accept that: the
   library is the readable model.
-- **No viewer code of ours.** The data model is drawn by Liam as it is, with DBML's exporter and Liam's own parser in
-  front. Liam's limits are accepted (Casper, Q-23):
+- **No viewer code of ours, apart from the parser's chunker** (BOB-341, §7). The data model is drawn by Liam as it
+  is, with DBML's exporter and Liam's own parser in front, whose chunker is ours (about 180 lines) so that pg_query is
+  never handed more than 32 KiB. Liam's limits are accepted (Casper, Q-23):
   - columns show for all tables or none (Liam's switch), not per table: Q-22's per-entity toggle is given up until a
     viewer does it;
   - only "All tables": the `DiagramView`s are written but not drawn;
