@@ -18,6 +18,9 @@ feature: BOB-212
 - **Amended** 2026-12-06 (Toad), for BOB-341 (fixes BOB-320, built `6b8ef7b`): Liam's app is still as is, but one
   module of Liam's parser package, its SQL chunker, is replaced by ours in the bundle (§7, "The one module that is
   ours"), and the frame says `progress` while it parses. Review: `architecture/reviews/bob341-A.md`.
+- **Amended** 2026-12-06 (Toad), for BOB-344 (helix LAND-459 AC 10, Mario's ask): the data page draws a tab per
+  `DiagramView`, "All tables" first. The frame narrows DBML's own model to the view's tables before DBML's exporter,
+  so Liam stays unpatched (§2, §7, "A tab per DiagramView"). The ruling and build notes: `architecture/bob344/ruling.md`.
 - **The author's guide** is `architecture/library-standard.md`: every file's template and rules. It is part of this
   decision; changing it takes an amendment here.
 - **The sample** is `architecture/spikes/bob212/sample/`: a fictional project, Toolshed, written to the standard. It
@@ -142,10 +145,13 @@ The decision below, and the other options it was weighed against:
   - **Every relation is a ref:** inline `[ref: > table.id]`, or a `Ref:` line. `>` is many-to-one and `-` is
     one-to-one. `<>` is not used: a many-to-many is its join table, written out.
   - `Enum`s with a `note:` per value where it helps.
-  - **The diagrams.** Each `DiagramView` lists its `Tables { … }`, and may also take `TableGroups { … }`. Views may
-    overlap, which `TableGroup`s can't: DBML puts a table in one group only. They stay in the standard (Casper,
-    Q-23: "DBML stays the standard, DiagramViews included"), though Liam draws only all the tables (§7). A viewer
-    that draws them can replace Liam with no change to any repo.
+  - **The diagrams.** Each `DiagramView` lists its `Tables { … }`, and may also take `TableGroups { … }` and
+    `Schemas { … }`. Its tables are the union of those, and `{ * }` or `Tables { * }` is every table, as DBML's parser
+    resolves them; `Notes { … }` is not drawn. Views may overlap, which `TableGroup`s can't: DBML puts a table in
+    one group only. Each is a tab on the data page, after "All tables" (§7, amended for BOB-344). A name that isn't
+    in the file is DBML's own error, by line, and nothing is drawn until it is fixed.
+  - **Columns every table carries** (tenancy keys, audit columns) may be left out of the model and named once in
+    the `Project` note: the model is for readers (§3). A view has no column filter.
 - **Glossary:** `# Glossary`, then `## Term` per entry in alphabetical order. A first line `Also: other words` is
   optional. Then the definition, in users' words.
 
@@ -300,12 +306,37 @@ role's name from there, else the role. That replaces the manifest's per-section 
   with the line of the converted model and the statement's head.
 - **The wait** (amended 2026-12-06, BOB-341): the page waits 15 s for `hello`, then 15 s from the last word from the
   frame (`hello` or a `progress`). A parse that keeps reading is never a stall. A stall says how far it read and where.
-- **Nothing else crosses**: no `view`, `focus`, `fit`, `hover`, `inset`, `show`, `expand`, `expanded`, and no
-  `tables`, `enums` or `note` lists. Liam's focus, fit, zoom, show switch and side pane are used inside the frame.
-- **Only "All tables" is drawn.** Liam has no named diagrams, so the `DiagramView`s are not drawn (§2).
-- **The route** is `#project/<key>/library/data`, with no diagram and no table.
-- **Around the frame** the page shows the section's title, owner, source link and staleness, and its own Full
-  screen. That is Daisy's spec §11. There is no diagram picker, no table picker, no card and no hover.
+- **Two optional fields** (amended 2026-12-06, BOB-344): `files` may carry `view`, a `DiagramView`'s name (absent
+  or `null`: all tables), and `ready` carries `views: [{name, tables, line}]`, every view in file order with its
+  table count and first line (`[]` with none, or with errors).
+- **Nothing else crosses**: no `focus`, `fit`, `hover`, `inset`, `show`, `expand`, `expanded`, and no `tables`,
+  `enums` or `note` lists. Liam's focus, fit, zoom, show switch and side pane are used inside the frame.
+- **The route** is `#project/<key>/library/data[/<view>]`, the view's name URI-encoded, with no table.
+- **Around the frame** the page shows the section's title, owner, the view tabs, source link and staleness, and
+  its own Full screen. That is Daisy's spec §11, with v5's tabs (§11.1 at `ce7581a`) back. There is no table
+  picker, no card and no hover.
+
+#### A tab per DiagramView (amended 2026-12-06, BOB-344)
+
+- **"All tables" first, then each `DiagramView`** in file order. With none, there is no tab row. Casper wanted named
+  diagrams (Q-21), and Q-23 accepted losing them only as a Liam limit. Liam still draws them unpatched: it is
+  handed a smaller model.
+- **Where the cut is: in the frame, on DBML's model, before DBML's exporter.** `exporter.export` is
+  `ModelExporter.export(new Parser().parse(text).normalize(), "postgres")`. The frame runs those steps itself and
+  narrows each schema's `tableIds` to the view's tables, its `refIds` to refs with both ends in, and its `enumIds`
+  to the enums a kept column uses, with no records. Then the DDL goes to Liam's parser and our chunker as before.
+  The code is ours, `tools/vendor/dbml-views.js`, about 40 lines, beside `liam-chunks.js`.
+- **Why there:** the page would need DBML's parser too. Cutting Liam's schema JSON after the parse would tie us to
+  Liam's format and parse the whole model on every tab. Cut first, and a helix view parses 3-73 KB of its 150 KB.
+- **What it relies on:** `@dbml/core`'s normalized model, which is not documented, pinned at 13.1.0. The test
+  checks that narrowing to every table gives `exporter.export`'s DDL byte for byte (true on the sample and on helix
+  8.0.0), so a DBML release that changes the model fails it.
+- **A ref with one end outside the view is dropped.** Its column stays, as a plain column.
+- **A bad view:** an unknown table, group or schema, a name used twice, or a table listed twice in one view is
+  DBML's own error, so nothing draws on any tab (§5). An empty view is valid: its tab shows "has no tables" and its
+  line. A view in the address that the file lacks draws all tables, and the page replaces the address with
+  `…/data`.
+- **One frame per tab**, since Liam fetches its schema once. `ERD_BUILD` 3.
 
 #### The evidence
 
@@ -350,12 +381,14 @@ in. On a phone, the page's Full screen and a pinch are the way in (Daisy's).
   - Until a project converts, its library shows "not written yet" with the guide's link.
 - **The DBML is a second description** beside a project's migrations, and can drift from them. We accept that: the
   library is the readable model.
-- **No viewer code of ours, apart from the parser's chunker** (BOB-341, §7). The data model is drawn by Liam as it
+- **No viewer code of ours, apart from the parser's chunker** (BOB-341, §7) **and the view's cut** (BOB-344, §7,
+  `dbml-views.js`). The data model is drawn by Liam as it
   is, with DBML's exporter and Liam's own parser in front, whose chunker is ours (about 180 lines) so that pg_query is
   never handed more than 32 KiB. Liam's limits are accepted (Casper, Q-23):
   - columns show for all tables or none (Liam's switch), not per table: Q-22's per-entity toggle is given up until a
     viewer does it;
-  - only "All tables": the `DiagramView`s are written but not drawn;
+  - a `DiagramView` is a tab that loads its own frame (BOB-344), not a switch inside Liam; a ref leaving the view
+    isn't drawn;
   - Liam's own look, header and side pane, not the dashboard's;
   - no entity card.
 - **The viewer can be replaced.** DBML is the source, so a better viewer is a vendoring change, with no change to any

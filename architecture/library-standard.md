@@ -122,6 +122,11 @@ Write it in [LikeC4](https://likec4.dev/), with C4's levels as its views.
   - Add no kinds of your own. An element may set its own `style { shape browser }` (or `mobile`).
 - **The model and the views** go in other `.c4` files in the same folder, with no subfolders, and at most 64 files.
   Every element has a `description`, and a container also has its `technology`.
+- **An element's page is its `description`.** Write it as Markdown in `'''…'''` when one line isn't enough: what
+  the element is responsible for, its main entities, its interfaces, its open issues (arc42 §5's black box). The
+  reader opens it from the element, in the viewer's details. An optional one-line `summary` is what the node shows
+  in its place. A bounded context is a container or a component, and its `description` is its page. There is no
+  separate Markdown page for it (`architecture/bob344/ruling.md` §2).
 - **The view ids are fixed:**
 
   | View id | What it shows |
@@ -222,11 +227,22 @@ Write it in [DBML](https://dbml.dbdiagram.io/docs/), in one file.
   - `-` is one-to-one, with `[unique]` on the referring column.
   - Don't use `<>`. A many-to-many is its join table, written out.
 - **`Enum`s** for fixed sets of values, with a `note:` per value where it helps.
-- **The diagrams.** Write a `DiagramView` per area a reader thinks in, of about 4-8 tables. A table may be in
-  several. They are part of the standard even though today's viewer, Liam ERD, draws only all the tables (ADR 0017
-  §7): a later viewer that draws them replaces Liam with no change to this file.
-- **What the reader sees.** Liam ERD, as it is: all tables, with Liam's own switch between names, keys and all
-  columns for the whole diagram, and its side pane with a table's notes and columns. Nothing in the file sets that.
+- **The diagrams.** Write a `DiagramView` per area a reader thinks in, of about 4-8 tables, and an overview of
+  each area's main tables if there are several. A table may be in several views. Each view is a tab on the data
+  page, after "All tables", in the file's order (ADR 0017 §7).
+  - Its tables are those named in `Tables { … }`, every table of each group in `TableGroups { … }`, and of each
+    schema in `Schemas { … }`. `{ * }` is every table. `Notes { … }` isn't drawn.
+  - A view draws its tables with all their columns, the refs with both ends in the view, and the enums they use. A
+    ref to a table outside the view isn't drawn; its column shows as a plain column.
+  - Name a view plainly, unique in the file: the tab shows the name with `_` and `-` as spaces, and the address
+    ends in it (`…/library/data/<view>`).
+  - A name in a view that isn't in the file is DBML's error, and nothing is drawn until it is fixed. An empty view
+    draws nothing.
+- **Columns every table carries** (tenancy keys, audit columns) may be left out and named once in the `Project`
+  note. The model is for readers, and a view can't hide columns.
+- **What the reader sees.** Liam ERD, as it is: the tab's tables, with Liam's own switch between names, keys and
+  all columns for the whole diagram, and its side pane with a table's notes and columns. Nothing in the file sets
+  that.
   BobNet converts the file with DBML's own exporter (`dbml2sql`, below), so a file that converts cleanly draws.
 - **Check it** with `npx -p @dbml/cli dbml2sql library/data-model.dbml`. It prints each error as `file(line,col)`,
   but still exits 0, so read its output. To start one from an existing Postgres schema, use
