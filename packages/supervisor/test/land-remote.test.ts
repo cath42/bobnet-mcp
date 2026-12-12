@@ -47,7 +47,8 @@ const g = (cwd: string, ...args: string[]) => execFileSync("git", ["-C", cwd, "-
  * A bare origin with v2, the seed clone that moves it, the host's clone and the worker's worktree on
  * luigi/work. The host's land script does what `mode` says: ok pushes HEAD to v2; held, flaky and fail
  * exit 4, 3 and 1; move pushes a commit to v2 from the seed, then fails; gate waits for the go file,
- * then pushes. prepare.sh fails while prepare-fails exists.
+ * then pushes; freed waits for the free file,
+ * prints BOBNET_FREE_SLOT twice, then does as gate. prepare.sh fails while prepare-fails exists.
  */
 function fixture() {
   const root = temp("bobnet-landr-");
@@ -84,6 +85,7 @@ case $mode in
   fail) echo "tests failed"; exit 1;;
   move) git -C ${seed} pull -q --rebase origin v2 && echo moved > ${seed}/moved && git -C ${seed} add moved && git -C ${seed} -c user.name=Seed -c user.email=s@x commit -qm moved && git -C ${seed} push -q origin HEAD:v2; echo "tests failed"; exit 1;;
   gate) while [ ! -f ${root}/go ]; do sleep 0.05; done; [ -f ${root}/abort ] && exit 9; git push -q origin HEAD:v2 && echo "landed: $(git rev-parse --short HEAD)";;
+  freed) while [ ! -f ${root}/free ]; do sleep 0.05; done; echo BOBNET_FREE_SLOT; echo BOBNET_FREE_SLOT; while [ ! -f ${root}/go ]; do sleep 0.05; done; git push -q origin HEAD:v2 && echo "landed: $(git rev-parse --short HEAD)";;
 esac`,
   );
   const prepare = script("prepare.sh", `echo prepared >> ${root}/prepared\n[ ! -f ${root}/prepare-fails ]`);
@@ -331,6 +333,24 @@ describe("the host, running (ADR 0020 §4 steps 4-5, §6; BOB-292)", SLOW, () =>
     f.mode(mode);
     expect(await p.ended(await p.send(landOf(f)))).toMatchObject({ stage: "ended", outcome, code, timed_out: false, pushed: null, output: expect.stringMatching(output) });
     expect(f.tip()).toBe(before);
+  });
+
+  it("BOBNET_FREE_SLOT frees the slot while the command runs on; its end is the land's outcome (BOB-347)", async () => {
+    const { f, ubu, p } = await host();
+    const sha = f.commit(f.worker, "a.txt", "a\n");
+    f.mode("freed");
+    const id = await p.send(landOf(f));
+    await until(() => p.events(id).some((e) => e["stage"] === "running"), 20_000);
+    // A run queued behind the land is given the slot while the land still runs.
+    expect(ubu.sup.takeSlot("bobnet", "Casper", "a probe")).toEqual({ queued: true, position: 1 });
+    writeFileSync(join(f.root, "free"), "");
+    await until(() => ubu.sup.slotStatus().holders.some((h) => h.label === "a probe"), 20_000);
+    expect(ubu.sup.slotStatus().holders).toHaveLength(1);
+    expect(p.events(id).some((e) => e["stage"] === "ended")).toBe(false);
+    expect(ubu.store.lastAudit("remote:land:slot-freed")).toMatchObject({ worker: "w_1" });
+    f.go();
+    expect(await p.ended(id)).toMatchObject({ outcome: "landed", code: 0, pushed: sha, output: expect.stringMatching(/BOBNET_FREE_SLOT\n/) });
+    expect(f.tip()).toBe(sha);
   });
 
   it("stale, behind: a tip that doesn't rebase onto the target; the command never runs", async () => {

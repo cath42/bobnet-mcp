@@ -64,7 +64,7 @@ import { summarize, tail, type Summary } from "./events.ts";
 import type { Policy } from "./policy.ts";
 import { type Answer, authorOf, Router } from "./router.ts";
 import { holdReader, RunSlots, type SlotEntry } from "./slots.ts";
-import { git, LAND_OUTPUT_MAX, parseExports, runCommand } from "./proc.ts";
+import { git, LAND_FREE_SLOT, LAND_OUTPUT_MAX, parseExports, runCommand } from "./proc.ts";
 import { LandHost, LandRefused, type Machine, ownMachine } from "./land-host.ts";
 import { LandPlacer, type Placed } from "./land-placer.ts";
 export { parseExports } from "./proc.ts";
@@ -3271,7 +3271,17 @@ export class Supervisor {
         this.store.audit("supervisor", "land:start", workerId, { command: land.command, head });
         // A land command that throws failed; one that returns says how below.
         this.slotOutcomes.set(workerId, "failed");
-        const r = await runCommand(land.command, worktree, env, land.timeoutMinutes * 60_000);
+        // BOB-347: a command that prints the marker is done with this laptop; the slot goes to the
+        // next run while the land call waits for its end. Once per run; the run counts as passed.
+        let freed = false;
+        const r = await runCommand(land.command, worktree, env, land.timeoutMinutes * 60_000, (line) => {
+          if (line !== LAND_FREE_SLOT || freed) return;
+          freed = true;
+          this.store.audit("supervisor", "land:slot-freed", workerId, { head });
+          this.slotOutcomes.set(workerId, "passed");
+          release();
+          this.progress(w, "local steps passed, slot freed; remote steps pending");
+        });
         const output = r.output.length > LAND_OUTPUT_MAX ? `…${r.output.slice(-LAND_OUTPUT_MAX)}` : r.output;
         const ok = r.code === 0;
         const held = !ok && !r.timedOut && land.heldExit !== undefined && r.code === land.heldExit;
@@ -3287,7 +3297,8 @@ export class Supervisor {
         if (ok || held || stale) this.refusedHeads.delete(worktree);
         else this.refusedHeads.set(worktree, { head, oneMore });
         this.store.audit("supervisor", ok ? "land:ok" : held ? "land:held" : stale ? "land:stale" : flaky ? "land:flaky" : "land:failed", workerId, { code: r.code, head });
-        this.slotOutcomes.set(workerId, ok ? "passed" : held || stale ? "cancelled" : "failed");
+        // A freed slot's run was reported; an outcome set now would be the worker's next run's.
+        if (!freed) this.slotOutcomes.set(workerId, ok ? "passed" : held || stale ? "cancelled" : "failed");
         if (ok) await this.reportPush(w, worktree, target ?? project.rebase, tipBefore);
         // The push moved the clone's ref, so the library is read again with no fetch (ADR 0015 §1).
         if (ok && project.board === "service" && !this.closing) void this.library.sync(project, false);

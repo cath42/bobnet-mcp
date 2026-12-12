@@ -133,6 +133,14 @@ const Project = z.object({
   /** How a worker lands its commits: run by the supervisor in the worker's worktree, in a run slot. */
   land: z
     .object({
+      /**
+       * The land, run in the slot. A stdout line exactly `BOBNET_FREE_SLOT` (BOB-347) says its local
+       * steps are done: the slot goes to the next run, counted as passed, while the land call waits
+       * for the command's end and reports its exit code as ever (a second marker is ignored; hold
+       * files still hold). After the marker the command owns any race on its target: another land
+       * may push meanwhile, so it re-checks the target before it pushes and fails loudly if it moved;
+       * the supervisor doesn't retry.
+       */
       command: z.array(z.string()).min(1),
       timeout_minutes: z.number().positive().default(30),
       /** Prints `export NAME='value'` lines for the land's environment (read at run time, never stored). */

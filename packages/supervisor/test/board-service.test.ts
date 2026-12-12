@@ -626,6 +626,55 @@ projects:
     expect(downsample([1, 2], 2000)).toEqual([1, 2]);
   });
 
+  it("a land that prints BOBNET_FREE_SLOT frees its slot to a queued run and goes on; its exit code still reaches the worker (BOB-347)", async () => {
+    const free = join(dir, "free");
+    const go = join(dir, "go");
+    const wait = (f: string) => `while [ ! -f ${f} ]; do sleep 0.05; done`;
+    const { config } = landable(`${wait(free)}\necho BOBNET_FREE_SLOT\necho BOBNET_FREE_SLOT\n${wait(go)}\necho "gate failed"\nexit 1`);
+    const { sup, broker, sessions } = await setup(config);
+    const w = await sup.spawnJoined(spawn);
+    await until(() => sessions.length === 1);
+    let done = false;
+    const landing = sup.land(w.id).finally(() => (done = true));
+    await until(() => sup.slotStatus().holders.some((h) => h.holder === w.id));
+    expect(sup.takeSlot("bobnet", "Casper", "a probe")).toEqual({ queued: true, position: 1 });
+    writeFileSync(free, "");
+    await until(() => sup.slotStatus().holders.some((h) => h.label === "a probe"));
+    expect(sup.slotStatus().holders).toHaveLength(1);
+    expect(done).toBe(false);
+    expect(store.lastAudit("land:slot-freed")).toMatchObject({ head: expect.any(String) });
+    writeFileSync(go, "");
+    expect(await landing).toMatchObject({ ok: false, output: expect.stringMatching(/exited 1\n\nBOBNET_FREE_SLOT\nBOBNET_FREE_SLOT\ngate failed/) });
+    expect(store.lastAudit("land:failed")).toMatchObject({ code: 1 });
+    // The land's slot run is reported once, passed when it was freed, and nothing more at the land's end.
+    await until(() => ops(broker, "slot_run").length >= 2);
+    await tick(100);
+    expect(ops(broker, "slot_run").map((o) => o.op as Extract<BoardOpInput, { op: "slot_run" }>).map((r) => [r.name, r.status])).toEqual([
+      ["land", "running"],
+      ["land", "passed"],
+    ]);
+    // Nothing of the land's end is left for the worker's next slot run.
+    expect((sup as unknown as { slotOutcomes: Map<string, string> }).slotOutcomes.has(w.id)).toBe(false);
+  });
+
+  it("a land without the marker holds its slot to its end", async () => {
+    const go = join(dir, "go");
+    const { config } = landable(`while [ ! -f ${go} ]; do sleep 0.05; done\necho landed`);
+    const { sup, broker, sessions } = await setup(config);
+    const w = await sup.spawnJoined(spawn);
+    await until(() => sessions.length === 1);
+    const landing = sup.land(w.id);
+    await until(() => sup.slotStatus().holders.some((h) => h.holder === w.id));
+    sup.takeSlot("bobnet", "Casper", "a probe");
+    await tick(300);
+    expect(sup.slotStatus().holders.map((h) => h.holder)).toEqual([w.id]);
+    writeFileSync(go, "");
+    expect(await landing).toMatchObject({ ok: true });
+    await until(() => sup.slotStatus().holders.some((h) => h.label === "a probe"));
+    await until(() => ops(broker, "slot_run").filter((o) => (o.op as { name: string }).name === "land").length === 2);
+    expect(store.lastAudit("land:slot-freed")).toBeNull();
+  });
+
   it("reports a worker's run slot from its grant to its release, with an id unique to the laptop", async () => {
     const { sup, broker, sessions } = await setup();
     mkdirSync(join(dir, "wt"), { recursive: true });

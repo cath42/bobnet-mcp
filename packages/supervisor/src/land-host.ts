@@ -5,7 +5,7 @@ import { isValidSegment, type LandOutcome, type RemoteRequestV2, type RoomReply 
 import type { Logger } from "@bobnet/client/log";
 import { repoName } from "./ci-poll.ts";
 import type { ProjectConfig, SupervisorConfig } from "./config.ts";
-import { git, LAND_OUTPUT_MAX, parseExports, runCommand } from "./proc.ts";
+import { git, LAND_FREE_SLOT, LAND_OUTPUT_MAX, parseExports, runCommand } from "./proc.ts";
 import type { RunSlots } from "./slots.ts";
 import type { Store } from "./store.ts";
 import { workerEnv } from "./worker.ts";
@@ -215,7 +215,14 @@ export class LandHost {
 
       const head = await git(wt, ["rev-parse", "HEAD"]);
       say({ stage: "running", head });
-      const c = await runCommand(land.command, wt, env, land.timeoutMinutes * 60_000);
+      // BOB-347, as doLand: the marker frees the slot; the worktree index stays busy until the command ends.
+      let freed = false;
+      const c = await runCommand(land.command, wt, env, land.timeoutMinutes * 60_000, (line) => {
+        if (line !== LAND_FREE_SLOT || freed) return;
+        freed = true;
+        this.deps.audit(from, "remote:land:slot-freed", { message: req, worker: r.worker });
+        release();
+      });
       const ok = c.code === 0;
       const held = !ok && !c.timedOut && land.heldExit !== undefined && c.code === land.heldExit;
       let stale = false;
