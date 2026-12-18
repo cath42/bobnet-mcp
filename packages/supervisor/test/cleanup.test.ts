@@ -313,6 +313,23 @@ describe("a real run on the fixtures (AC 3)", () => {
     expect(existsSync(join(f.repo, "dist"))).toBe(false);
   });
 
+  it("never cleans the maps pipeline's cache/ and out/ at services/maps/maps either, where Helix's LAND-572 moves them", SLOW, async () => {
+    const f = fixture();
+    write(join(f.repo, "services/maps/maps/pipeline/cache/tiles.bin"));
+    write(join(f.repo, "services/maps/maps/pipeline/out/maps.pmtiles"));
+    const kept = (step: { kept: Array<{ path: string; why: string }> }) => step.kept.filter((k) => k.why.startsWith("never cleaned")).map((k) => k.path.slice(f.repo.length + 1));
+    for (const steps of ["[ignored]", "[{ paths: [services/maps/maps/pipeline/cache, services/maps/maps/pipeline/out, services/maps/maps] }]"]) {
+      const { cleanup } = cleanupFor(f.repo, steps);
+      const dry = await cleanup.run({ trigger: "demand", dryRun: true });
+      expect(kept(dry.projects[0]!.steps[0]!)).toEqual(expect.arrayContaining(["services/maps/maps/pipeline/cache", "services/maps/maps/pipeline/out"]));
+      await cleanup.run({ trigger: "schedule", dryRun: false });
+      expect(existsSync(join(f.repo, "services/maps/maps/pipeline/cache/tiles.bin"))).toBe(true);
+      expect(existsSync(join(f.repo, "services/maps/maps/pipeline/out/maps.pmtiles"))).toBe(true);
+    }
+    // The dist beside them went.
+    expect(existsSync(join(f.repo, "dist"))).toBe(false);
+  });
+
   it("freed_bytes is the change in free space, null (never 0) when it can't be read", SLOW, async () => {
     const f = fixture();
     let free = 100;

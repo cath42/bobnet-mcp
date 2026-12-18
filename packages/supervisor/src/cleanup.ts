@@ -45,8 +45,10 @@ export const PRUNE_COMMANDS: Record<"docker" | "pnpm-store", string[]> = {
 /**
  * Casper's ruling (via poe, 2026-11-21): helix-navigator-maps' pipeline cache and out are never
  * cleaned, though git ignores them, by `ignored` or by a `paths` entry. Anywhere in a repository.
+ * The maps service lives at services/read/maps until Helix's LAND-572 moves it to
+ * services/maps/maps; both are kept.
  */
-const NEVER_CLEAN = /(^|\/)services\/read\/maps\/pipeline\/(cache|out)(\/|$)/;
+const NEVER_CLEAN = /(^|\/)services\/(read|maps)\/maps\/pipeline\/(cache|out)(\/|$)/;
 const NEVER_WHY = "never cleaned: Casper's ruling, 2026-11-21";
 
 /** A browser build's folder in Playwright's registry: chromium-1243, chromium_headless_shell-1243, ffmpeg-1011. */
