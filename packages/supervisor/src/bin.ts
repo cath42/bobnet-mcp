@@ -164,12 +164,19 @@ supervisor = new Supervisor({
 writeFileSync(pidFile, String(process.pid));
 // Healthy (started, listening, registered): a change's outcome goes to whoever asked, and its marker goes.
 trial.whenHealthy(() => supervisor?.reportConfigOutcome());
+/**
+ * A start or listen that failed: exit 1. The pid file goes only if this run made it: one left by a crash stays,
+ * so the next start still reads that exit as unplanned and tells it (BOB-354).
+ */
+function failedToStart(what: string, err: unknown): never {
+  log.error(`supervisor failed to ${what}`, { err: (err as Error).message });
+  if (!uncleanExit) rmSync(pidFile!, { force: true });
+  process.exit(1);
+}
 try {
   await trialStep(trial, "start", () => supervisor!.start());
 } catch (err) {
-  log.error("supervisor failed to start", { err: (err as Error).message });
-  rmSync(pidFile, { force: true });
-  process.exit(1);
+  failedToStart("start", err);
 }
 
 // The board's nightly backup, on the laptop whose config names a repository for it.
@@ -179,7 +186,12 @@ const backup = config.boardBackup
 backup?.start();
 
 const token = ensureToken(join(dir, "supervisor.token"));
-const http = await trialStep(trial, "listen", () => serveMcp(supervisor!, { port: config.mcpPort, token, log }));
+let http: Awaited<ReturnType<typeof serveMcp>>;
+try {
+  http = await trialStep(trial, "listen", () => serveMcp(supervisor!, { port: config.mcpPort, token, log }));
+} catch (err) {
+  failedToStart("listen", err);
+}
 log.info("supervisor ready", { mcp: `http://127.0.0.1:${config.mcpPort}/mcp`, projects: [...config.projects.keys()] });
 
 let stopping = false;
@@ -187,13 +199,25 @@ shutdown = async (code = 0) => {
   if (stopping) return;
   stopping = true;
   log.info("shutting down", { code });
-  http.close();
-  backup?.stop();
-  await supervisor?.shutdown();
-  connection.stop();
-  store.close();
-  rmSync(pidFile, { force: true });
-  process.exit(code);
+  // Exits whatever throws: a rejection no longer ends the process, and an upgrade's 75 must still reach the
+  // service manager. One that threw keeps the pid file, so the next start says it ended badly.
+  try {
+    http.close();
+    backup?.stop();
+    await supervisor?.shutdown();
+    connection.stop();
+    store.close();
+    rmSync(pidFile!, { force: true });
+  } catch (err) {
+    log.error("shutdown failed", { err: describe(err) });
+    try {
+      store.audit("supervisor", "crash", null, { error: `shutdown failed: ${describe(err)}` });
+    } catch {
+      // Closed already, or what failed.
+    }
+  } finally {
+    process.exit(code);
+  }
 };
 process.on("SIGTERM", () => void shutdown?.());
 process.on("SIGINT", () => void shutdown?.());

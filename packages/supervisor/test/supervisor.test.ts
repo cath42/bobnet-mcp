@@ -542,7 +542,7 @@ describe("an unplanned restart's notice (BOB-354)", () => {
     await dies();
     const second = await setup("", store, { uncleanExit: true });
     await until(() => notices(second.broker).length === 1);
-    expect(notices(second.broker)[0]).toMatch(/after \S+ \(the last thing it recorded\); no crash was recorded/);
+    expect(notices(second.broker)[0]).toMatch(/No crash was recorded .*; the last thing it recorded was at \S+\./);
     expect(notices(second.broker)[0]).not.toContain("an old one");
   });
 
@@ -569,7 +569,37 @@ describe("an unplanned restart's notice (BOB-354)", () => {
     await dies();
     const fourth = await setup("", store, { uncleanExit: true, now: () => Date.now() + 31 * 60_000 });
     await until(() => notices(fourth.broker).length === 1);
-    expect(notices(fourth.broker)[0]).toContain("restarted unplanned 1 time since the last such notice");
+    expect(notices(fourth.broker)[0]).toContain("It restarted unplanned 1 more time since its last such notice");
+  });
+
+  it("tells a held-back restart once the quiet window has passed, with no further crash (Toad M2)", async () => {
+    await dies();
+    const second = await setup("", store, { uncleanExit: true });
+    await until(() => notices(second.broker).length === 1);
+    const w = await dies();
+    await setup("", store, { uncleanExit: true });
+    const later = await setup("", store, { uncleanExit: false, now: () => Date.now() + 31 * 60_000 });
+    later.sup.tellUntold();
+    await until(() => later.broker.toOrchestrator().some((b) => b.includes("more time since its last such notice")));
+    expect(later.broker.toOrchestrator().find((b) => b.includes("more time"))).toContain(`Bill (helix, ${w.id})`);
+    later.sup.tellUntold();
+    await tick(50);
+    expect(later.broker.toOrchestrator().filter((b) => b.includes("more time"))).toHaveLength(1);
+  });
+
+  it("still tells it when the start after the crash fails past the orphan pass (Toad M1)", async () => {
+    const w = await dies();
+    const broker = new FakeBroker();
+    broker.register = async () => {
+      throw Object.assign(new Error("refused"), { code: "forbidden" });
+    };
+    const { queryFn } = fakeQuery();
+    const failing = new Supervisor({ config: testConfig(dir), policy: POLICY, store, broker, queryFn, log: quiet, sandboxCheck: async () => null, ownerCheck, uncleanExit: true });
+    await expect(failing.start()).rejects.toThrow("refused");
+    await failing.shutdown();
+    const next = await setup("", store, { uncleanExit: true });
+    await until(() => notices(next.broker).length === 1);
+    expect(notices(next.broker)[0]).toContain(`Bill (helix, ${w.id})`);
   });
 });
 

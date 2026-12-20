@@ -171,7 +171,7 @@ export class BrokerConnection {
 
   /** Fire-and-forget frames (acks). Dropped if disconnected; the broker redelivers. */
   sendRaw(frame: ClientFrame): void {
-    if (this.ready) this.ws?.send(JSON.stringify(frame));
+    if (this.ready && this.ws?.readyState === OPEN) this.ws.send(JSON.stringify(frame));
   }
 
   // ---------- Internals ----------
@@ -276,7 +276,6 @@ export class BrokerConnection {
    * it unready, for the next welcome (BOB-352: ready on a dead socket, the next send threw).
    */
   private async onWelcome(ws: WebSocket): Promise<void> {
-    this.backoff = BACKOFF_MIN_MS;
     this.startPings();
     await Promise.all(
       [...this.registrations].map(async ([key, identity]) => {
@@ -290,6 +289,8 @@ export class BrokerConnection {
       }),
     );
     if (ws !== this.ws) return;
+    // Reset only once ready: a broker that welcomes and drops must not get the whole burst every second.
+    this.backoff = BACKOFF_MIN_MS;
     if (this.unrestored.size > 0) this.scheduleRetry();
     this.ready = true;
     this.downSince = null;

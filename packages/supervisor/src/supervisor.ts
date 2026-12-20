@@ -816,6 +816,8 @@ export class Supervisor {
         this.boardReport(this.store.worker(w.id)!, { op: "run_end", project: w.project, id: w.id, ended_at, tokens: ZERO_USAGE.tokens, calls: 0, outcome: "lost", reason: "supervisor restarted" });
       }
     }
+    // Queued now, in the outbox, so a start that fails from here on still tells it once registered (BOB-354).
+    this.crashNotice(orphaned, crash ? { at: crash.ts, error: crash.detail.error ?? null } : null, lastSeen);
     // An open usage-limit episode survives the restart (BOB-188 §2): read after the orphan pass, armed before schedule().
     this.limitHold = this.store.openHold();
     const orphanedRequests = this.store.requests(["open"]);
@@ -875,7 +877,6 @@ export class Supervisor {
         p.key,
       );
     }
-    this.crashNotice(orphaned, crash ? { at: crash.ts, error: crash.detail.error ?? null } : null, lastSeen);
     this.lastHold = JSON.stringify(this.slots.held);
     this.holdTimer = setInterval(() => this.checkHold(), HOLD_CHECK_MS);
     this.holdTimer.unref();
@@ -884,6 +885,7 @@ export class Supervisor {
       this.checkStalls();
       // An upgrade waiting for idle looks again each minute too, should an end not have poked it (ADR 0008 §4).
       this.pokeRestarts();
+      this.tellUntold();
       if (this.expireOrphans()) this.writeStatus();
       this.flushOutbox();
       // The usage limit's backstop, should its timer not have fired (§5).
@@ -4332,30 +4334,52 @@ export class Supervisor {
 
   /**
    * After an unplanned exit that ended workers (BOB-354): one message to the laptop's orchestrator, which
-   * wakes it, saying when, why if the crash was recorded, and the leads and workers lost. None after a
-   * planned restart (its shutdown ends the workers first), nor after an exit that ended none. In a crash
-   * loop, one per CRASH_NOTICE_QUIET_MS; the next one counts the restarts it didn't tell.
+   * wakes it, saying when, why if the crash was recorded, and the leads and workers lost. Queued in the
+   * outbox at the orphan pass, so a start that fails later still tells it. None after a planned restart
+   * (its shutdown ends the workers first), nor after an exit that ended none. In a crash loop, one per
+   * CRASH_NOTICE_QUIET_MS: the restarts in between are held, and told once it has passed (tellUntold).
    */
   private crashNotice(lost: WorkerRow[], crash: { at: string; error: string | null } | null, lastSeen: string | null): void {
     if (!this.uncleanExit || lost.length === 0) return;
-    const ids = lost.map((w) => w.id);
+    const name = (w: WorkerRow) => `${this.config.projects.get(w.project)?.roles.has(w.role) ? this.roleOf(w).name : w.role} (${w.project}, ${w.id}${w.run_as === "lead" ? ", lead" : ""})`;
+    const names = lost.map(name);
     const last = this.store.lastAuditRow("crash:notice");
     if (last && this.now() - Date.parse(last.ts) < CRASH_NOTICE_QUIET_MS) {
-      this.store.audit("supervisor", "crash:untold", null, { lost: ids });
+      this.store.audit("supervisor", "crash:untold", null, { lost: names });
       return;
     }
-    const untold = last ? this.store.auditCountAfter("crash:untold", last.seq) : 0;
-    const name = (w: WorkerRow) => `${this.config.projects.get(w.project)?.roles.has(w.role) ? this.roleOf(w).name : w.role} (${w.project}, ${w.id})`;
-    const leads = lost.filter((w) => w.run_as === "lead");
-    const workers = lost.filter((w) => w.run_as !== "lead");
+    const untold = last ? this.store.auditAfter<{ lost: string[] }>("crash:untold", last.seq) : [];
+    // A secret in the error would have the broker refuse the whole notice.
+    const error = crash?.error && this.detect(crash.error) ? "its error is withheld: it looks like a credential" : crash?.error;
+    const leads = lost.filter((w) => w.run_as === "lead").map(name);
+    const workers = lost.filter((w) => w.run_as !== "lead").map(name);
     const body =
-      `Supervisor ${this.config.name}${this.laptop ? `@${this.laptop}` : ""} restarted after an unplanned exit` +
-      (crash ? ` at ${crash.at}: ${crash.error ?? "no error recorded"}.` : `, after ${lastSeen ?? "an unknown time"} (the last thing it recorded); no crash was recorded (a kill, a power loss or running out of memory leave none).`) +
-      ` Leads lost: ${leads.map(name).join(", ") || "none"}. Workers lost: ${workers.map(name).join(", ") || "none"}.` +
-      (untold > 0 ? ` It also restarted unplanned ${untold} time${untold === 1 ? "" : "s"} since the last such notice, untold.` : "");
-    this.store.audit("supervisor", "crash:notice", null, { lost: ids, untold });
-    this.log.error("restarted after an unplanned exit; the orchestrator is told", { lost: ids.length, crash: crash?.error ?? null });
-    this.notifyTo(this.config.orchestrator, body);
+      `Supervisor ${this.config.name} restarted after an unplanned exit` +
+      (crash ? ` at ${crash.at}: ${error ?? "no error recorded"}.` : `. No crash was recorded (a kill, a power loss or running out of memory leave none); the last thing it recorded was at ${lastSeen ?? "an unknown time"}.`) +
+      ` Leads lost: ${leads.join(", ") || "none"}. Workers lost: ${workers.join(", ") || "none"}.` +
+      (untold.length > 0 ? ` ${this.untoldLine(untold)}` : "");
+    this.store.audit("supervisor", "crash:notice", null, { lost: names, untold: untold.length });
+    this.log.error("restarted after an unplanned exit; the orchestrator is told", { lost: names.length, crash: crash?.error ?? null });
+    this.store.addOutbox(this.config.orchestrator, body);
+  }
+
+  /** The unplanned restarts a crash loop's quiet window held back, told once it has passed (minute timer). */
+  tellUntold(): void {
+    const last = this.store.lastAuditRow("crash:notice");
+    if (!last || this.now() - Date.parse(last.ts) < CRASH_NOTICE_QUIET_MS) return;
+    const untold = this.store.auditAfter<{ lost: string[] }>("crash:untold", last.seq);
+    if (untold.length === 0) return;
+    this.store.audit("supervisor", "crash:notice", null, { lost: [], untold: untold.length });
+    this.store.addOutbox(this.config.orchestrator, `Supervisor ${this.config.name}: ${this.untoldLine(untold)}`);
+    this.flushOutbox();
+  }
+
+  private untoldLine(untold: Array<{ ts: string; detail: { lost: string[] } }>): string {
+    const lost = untold.flatMap((u) => u.detail.lost);
+    return (
+      `It restarted unplanned ${untold.length} more time${untold.length === 1 ? "" : "s"} since its last such notice, held back then (${untold.map((u) => u.ts).join(", ")}). ` +
+      `Lost in those: ${lost.join(", ") || "none"}.`
+    );
   }
 
   private notifyTo(to: string, body: string): void {

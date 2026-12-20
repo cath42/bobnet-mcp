@@ -937,9 +937,9 @@ export class Store {
     return row ? { seq: row.seq, ts: row.ts, detail: JSON.parse(row.detail) as T } : null;
   }
 
-  /** How many audit rows of `action` came after row `seq`. */
-  auditCountAfter(action: string, seq: number): number {
-    return this.one<{ n: number }>("SELECT COUNT(*) AS n FROM audit WHERE action = ? AND seq > ?", action, seq)?.n ?? 0;
+  /** The audit rows of `action` after row `seq`, oldest first. */
+  auditAfter<T>(action: string, seq: number): Array<{ seq: number; ts: string; detail: T }> {
+    return this.all<{ seq: number; ts: string; detail: string }>("SELECT seq, ts, detail FROM audit WHERE action = ? AND seq > ? ORDER BY seq", action, seq).map((r) => ({ seq: r.seq, ts: r.ts, detail: JSON.parse(r.detail) as T }));
   }
 
   auditLog(limit = 100): Array<{ ts: string; actor: string; action: string; worker_id: string | null; detail: string }> {
