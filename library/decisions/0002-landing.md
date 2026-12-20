@@ -92,6 +92,15 @@ The decision below, and the other options it was weighed against:
 - **Workers:** the supervisor holds a Bash command its policy marks as a slot run until a slot is
   free (`policy.ts`'s `slot`, the preflight). A land takes a slot for its whole command. Reading,
   editing and short commands never wait.
+- **Amended 2026-12-20 (BOB-347, rc.67).** A land command whose stdout prints the line
+  `BOBNET_FREE_SLOT`, exactly, frees the slot early. Its local steps are done, so the slot goes to
+  the next run, counted as passed. The land call stays open until the command ends, and the command's
+  exit code still decides the outcome (§5: landed, held, stale, flaky or failed), so the land reports
+  exactly as before. A second marker is ignored, and hold files still hold. From the marker on, the
+  land script owns the race on its target: another land may push in the meantime, so the script must
+  check the target again before its push and fail loudly if it moved. The supervisor doesn't retry.
+  The contract is documented on `land.command` (`config.ts:137-142`), and the marker constant is
+  `LAND_FREE_SLOT` (`proc.ts:10`).
 - **Interactive agents** are queued by their orchestrator (`take_slot`, `free_slot`;
   `supervisor.ts:468`), in the same queue. A long interactive hold is recorded and shown.
 - The queue is first come, first served. The slot and its queue are in memory: a supervisor restart
