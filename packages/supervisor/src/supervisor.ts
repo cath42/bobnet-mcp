@@ -136,6 +136,8 @@ const HOLDS_SESSIONS_MAX = 10;
 const TIMER_MAX_MS = 2 ** 31 - 1;
 /** How long a shutdown waits for its workers' exits to be recorded: past a stop's grace period and kill. */
 const SHUTDOWN_WAIT_MS = 15_000;
+/** In a crash loop, the unplanned-restart notice goes at most once in this long (BOB-354). */
+const CRASH_NOTICE_QUIET_MS = 30 * 60_000;
 const REGISTER_RETRY_MS = 5_000;
 /** How long a spawn waits on the board for its feature's release, which only names the Remote Control session. */
 const RELEASE_WAIT_MS = 5_000;
@@ -635,6 +637,11 @@ export class Supervisor {
      * (tests that don't say), the config ops are refused, so no test touches ~/.config/bobnet.
      */
     configDir?: string;
+    /**
+     * Whether the last run ended without its shutdown (bin.ts: its pid file was left): a crash, or a kill.
+     * Then a start that finds workers it ended tells the laptop's orchestrator (BOB-354). Unsaid: not told.
+     */
+    uncleanExit?: boolean;
     /** What a config change's preflight reads the broker's config and credentials from (start's: process.env); tests give their own. */
     configEnv?: NodeJS.ProcessEnv;
     /** The cleanup's clock, free space, commands and waits (BOB-123); tests give their own. */
@@ -647,6 +654,7 @@ export class Supervisor {
     this.now = deps.now ?? Date.now;
     this.detect = deps.detect ?? findSecret;
     this.configDir = deps.configDir ?? null;
+    this.uncleanExit = deps.uncleanExit ?? false;
     this.configEnv = deps.configEnv ?? process.env;
     this.restartForUpgrade = deps.restart ?? (() => this.log.error("an upgrade switched current, but this supervisor has no restart to run: restart it by hand"));
     const releases = deps.releases !== undefined ? deps.releases : deps.config.upgrade ? new GitReleases(deps.config.upgrade) : null;
@@ -775,7 +783,15 @@ export class Supervisor {
   // ---------- Lifecycle ----------
 
   /** Reconciles state left by a previous run, joins BobNet, and starts scheduling. */
+  private readonly uncleanExit: boolean;
+
   async start(): Promise<void> {
+    // The last run's end, read before this start records anything (BOB-354): its crash, if bin.ts recorded one since the last start.
+    const lastSeen = this.store.lastAuditRow()?.ts ?? null;
+    const lastStart = this.store.lastAuditRow("supervisor:start");
+    const crashRow = this.store.lastAuditRow<{ error?: string }>("crash");
+    const crash = crashRow && (!lastStart || crashRow.seq > lastStart.seq) ? crashRow : null;
+    this.store.audit("supervisor", "supervisor:start", null, { unclean: this.uncleanExit });
     // A cleanup path git doesn't ignore stops the start, named (BOB-123): it would never be cleared.
     checkCleanupPaths(this.config, gitIgnores);
     this.lastCleanup = this.store.lastAudit<CleanupReport>("cleanup:run");
@@ -859,6 +875,7 @@ export class Supervisor {
         p.key,
       );
     }
+    this.crashNotice(orphaned, crash ? { at: crash.ts, error: crash.detail.error ?? null } : null, lastSeen);
     this.lastHold = JSON.stringify(this.slots.held);
     this.holdTimer = setInterval(() => this.checkHold(), HOLD_CHECK_MS);
     this.holdTimer.unref();
@@ -4311,6 +4328,34 @@ export class Supervisor {
   /** Messages the project's orchestrator (the laptop's if none); what the broker can't take waits in the outbox. */
   private notify(body: string, project?: string): void {
     this.notifyTo(this.orchestratorOf(project), body);
+  }
+
+  /**
+   * After an unplanned exit that ended workers (BOB-354): one message to the laptop's orchestrator, which
+   * wakes it, saying when, why if the crash was recorded, and the leads and workers lost. None after a
+   * planned restart (its shutdown ends the workers first), nor after an exit that ended none. In a crash
+   * loop, one per CRASH_NOTICE_QUIET_MS; the next one counts the restarts it didn't tell.
+   */
+  private crashNotice(lost: WorkerRow[], crash: { at: string; error: string | null } | null, lastSeen: string | null): void {
+    if (!this.uncleanExit || lost.length === 0) return;
+    const ids = lost.map((w) => w.id);
+    const last = this.store.lastAuditRow("crash:notice");
+    if (last && this.now() - Date.parse(last.ts) < CRASH_NOTICE_QUIET_MS) {
+      this.store.audit("supervisor", "crash:untold", null, { lost: ids });
+      return;
+    }
+    const untold = last ? this.store.auditCountAfter("crash:untold", last.seq) : 0;
+    const name = (w: WorkerRow) => `${this.config.projects.get(w.project)?.roles.has(w.role) ? this.roleOf(w).name : w.role} (${w.project}, ${w.id})`;
+    const leads = lost.filter((w) => w.run_as === "lead");
+    const workers = lost.filter((w) => w.run_as !== "lead");
+    const body =
+      `Supervisor ${this.config.name}${this.laptop ? `@${this.laptop}` : ""} restarted after an unplanned exit` +
+      (crash ? ` at ${crash.at}: ${crash.error ?? "no error recorded"}.` : `, after ${lastSeen ?? "an unknown time"} (the last thing it recorded); no crash was recorded (a kill, a power loss or running out of memory leave none).`) +
+      ` Leads lost: ${leads.map(name).join(", ") || "none"}. Workers lost: ${workers.map(name).join(", ") || "none"}.` +
+      (untold > 0 ? ` It also restarted unplanned ${untold} time${untold === 1 ? "" : "s"} since the last such notice, untold.` : "");
+    this.store.audit("supervisor", "crash:notice", null, { lost: ids, untold });
+    this.log.error("restarted after an unplanned exit; the orchestrator is told", { lost: ids.length, crash: crash?.error ?? null });
+    this.notifyTo(this.config.orchestrator, body);
   }
 
   private notifyTo(to: string, body: string): void {

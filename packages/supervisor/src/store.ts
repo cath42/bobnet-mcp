@@ -929,6 +929,19 @@ export class Store {
     return row ? (JSON.parse(row.detail) as T) : null;
   }
 
+  /** The newest audit row of `action`, or of any action without one; null for none. */
+  lastAuditRow<T>(action?: string): { seq: number; ts: string; detail: T } | null {
+    const row = action
+      ? this.one<{ seq: number; ts: string; detail: string }>("SELECT seq, ts, detail FROM audit WHERE action = ? ORDER BY seq DESC LIMIT 1", action)
+      : this.one<{ seq: number; ts: string; detail: string }>("SELECT seq, ts, detail FROM audit ORDER BY seq DESC LIMIT 1");
+    return row ? { seq: row.seq, ts: row.ts, detail: JSON.parse(row.detail) as T } : null;
+  }
+
+  /** How many audit rows of `action` came after row `seq`. */
+  auditCountAfter(action: string, seq: number): number {
+    return this.one<{ n: number }>("SELECT COUNT(*) AS n FROM audit WHERE action = ? AND seq > ?", action, seq)?.n ?? 0;
+  }
+
   auditLog(limit = 100): Array<{ ts: string; actor: string; action: string; worker_id: string | null; detail: string }> {
     return this.all("SELECT ts, actor, action, worker_id, detail FROM audit ORDER BY seq DESC LIMIT ?", limit);
   }

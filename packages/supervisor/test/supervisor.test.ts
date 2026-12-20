@@ -37,10 +37,10 @@ afterEach(async () => {
 /** Accepts only the token "good-token" for owner@example.com. */
 const ownerCheck = async (token: string, email: string) => token === "good-token" && email === "owner@example.com";
 
-async function setup(over = "", s = store) {
+async function setup(over = "", s = store, extra: { uncleanExit?: boolean; now?: () => number } = {}) {
   const broker = new FakeBroker();
   const { queryFn, sessions } = fakeQuery();
-  const sup = new Supervisor({ config: testConfig(dir, over), policy: POLICY, store: s, broker, queryFn, log: quiet, sandboxCheck: async () => null, ownerCheck });
+  const sup = new Supervisor({ config: testConfig(dir, over), policy: POLICY, store: s, broker, queryFn, log: quiet, sandboxCheck: async () => null, ownerCheck, ...extra });
   await sup.start();
   running.push(sup);
   return { sup, broker, sessions };
@@ -513,6 +513,63 @@ describe("restart", () => {
     await expect(s.ask("WebFetch", { url: "https://x" })).resolves.toMatchObject({ behavior: "allow" });
     void s.ask("WebFetch", { url: "https://x" });
     await until(() => second.sup.pending().length === 1);
+  });
+});
+
+describe("an unplanned restart's notice (BOB-354)", () => {
+  /** A supervisor that runs a worker for Bill, then dies with it. */
+  async function dies() {
+    const first = await setup();
+    const w = first.sup.spawn({ project: "helix", role: "bill", task: "t" });
+    await until(() => store.worker(w.id)!.session_id !== null);
+    return w;
+  }
+  const notices = (broker: FakeBroker) => broker.toOrchestrator().filter((b) => b.includes("unplanned exit"));
+
+  it("tells the laptop's orchestrator once, with when, the crash and who was lost", async () => {
+    const w = await dies();
+    store.audit("supervisor", "crash", null, { error: "TypeError: code?.slice is not a function" });
+    const second = await setup("", store, { uncleanExit: true });
+    await until(() => notices(second.broker).length === 1);
+    const [notice] = notices(second.broker);
+    expect(notice).toContain("TypeError: code?.slice is not a function");
+    expect(notice).toContain(`Workers lost: Bill (helix, ${w.id})`);
+    expect(notice).toContain("Leads lost: none");
+  });
+
+  it("says when it was last seen when no crash was recorded, and an older crash isn't this one", async () => {
+    store.audit("supervisor", "crash", null, { error: "an old one" });
+    await dies();
+    const second = await setup("", store, { uncleanExit: true });
+    await until(() => notices(second.broker).length === 1);
+    expect(notices(second.broker)[0]).toMatch(/after \S+ \(the last thing it recorded\); no crash was recorded/);
+    expect(notices(second.broker)[0]).not.toContain("an old one");
+  });
+
+  it("says nothing after a planned restart, or an unplanned one that ended no worker", async () => {
+    await dies();
+    const planned = await setup("", store, { uncleanExit: false });
+    await tick(50);
+    expect(notices(planned.broker)).toEqual([]);
+    const idle = await setup("", store, { uncleanExit: true });
+    await tick(50);
+    expect(notices(idle.broker)).toEqual([]);
+  });
+
+  it("in a crash loop, tells once, and counts the restarts it didn't tell in the next notice", async () => {
+    await dies();
+    const second = await setup("", store, { uncleanExit: true });
+    await until(() => notices(second.broker).length === 1);
+    await dies();
+    const third = await setup("", store, { uncleanExit: true });
+    await tick(50);
+    expect(notices(third.broker)).toEqual([]);
+    expect(store.auditLog().filter((a) => a.action === "crash:untold")).toHaveLength(1);
+    // Past the quiet half hour, the next one tells, with the one it skipped.
+    await dies();
+    const fourth = await setup("", store, { uncleanExit: true, now: () => Date.now() + 31 * 60_000 });
+    await until(() => notices(fourth.broker).length === 1);
+    expect(notices(fourth.broker)[0]).toContain("restarted unplanned 1 time since the last such notice");
   });
 });
 

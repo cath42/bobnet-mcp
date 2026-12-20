@@ -82,7 +82,9 @@ if (stranded) {
 
 // One supervisor per laptop: a second would fight the first for every role name.
 pidFile = join(config.stateDir, "supervisor.pid");
-if (existsSync(pidFile)) {
+// Left behind: the last run ended without its shutdown, which removes it (BOB-354).
+const uncleanExit = existsSync(pidFile);
+if (uncleanExit) {
   const pid = Number(readFileSync(pidFile, "utf8"));
   let alive = false;
   try {
@@ -102,6 +104,18 @@ const brokerConfig = loadConfig();
 const store = new Store(join(config.stateDir, "supervisor.db"));
 
 const describe = (err: unknown) => (err instanceof Error ? (err.stack ?? err.message).split("\n").slice(0, 2).join(" ") : String(err));
+// A crash is recorded for the next start's notice (BOB-354), then ends the process as Node would. The pid file
+// stays: the next start reads it as an unplanned exit. Registered after the trial's handlers, which go first.
+process.on("uncaughtException", (err) => {
+  try {
+    store.audit("supervisor", "crash", null, { error: describe(err) });
+  } catch {
+    // The store may be what failed; the log still has it.
+  }
+  log.error("uncaught exception; exiting", { err: describe(err) });
+  console.error(err);
+  process.exit(1);
+});
 // A rejection no one awaited is one async step that failed: logged, never the end of every worker (BOB-352).
 process.on("unhandledRejection", (err) => log.error("unhandled rejection; carrying on", { err: describe(err) }));
 
@@ -135,6 +149,7 @@ supervisor = new Supervisor({
   log,
   ...(access ? { ownerCheck: ownerCheck(access) } : {}),
   boards: {},
+  uncleanExit,
   version: ownPackage.version,
   releases: config.upgrade ? new GitReleases(config.upgrade, { configDir: dir }) : null,
   // Where a supervisor.yaml change is staged (ADR 0021): the folder this config was read from.
