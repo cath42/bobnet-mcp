@@ -194,11 +194,19 @@ try {
 }
 log.info("supervisor ready", { mcp: `http://127.0.0.1:${config.mcpPort}/mcp`, projects: [...config.projects.keys()] });
 
+/** Past the workers' stop grace (10 s) and SHUTDOWN_WAIT_MS (15 s), with room for the store's close. */
+const SHUTDOWN_HARD_MS = 40_000;
 let stopping = false;
 shutdown = async (code = 0) => {
   if (stopping) return;
   stopping = true;
   log.info("shutting down", { code });
+  // A stop that never settles (an SDK interrupt) must not hold the exit either: past the stops' grace and
+  // SHUTDOWN_WAIT_MS, it goes anyway. The pid file stays, so the next start says it ended badly.
+  setTimeout(() => {
+    log.error("shutdown didn't finish; exiting", { code });
+    process.exit(code);
+  }, SHUTDOWN_HARD_MS).unref();
   // Exits whatever throws: a rejection no longer ends the process, and an upgrade's 75 must still reach the
   // service manager. One that threw keeps the pid file, so the next start says it ended badly.
   try {

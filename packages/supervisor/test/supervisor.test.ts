@@ -537,6 +537,16 @@ describe("an unplanned restart's notice (BOB-354)", () => {
     expect(notice).toContain("Leads lost: none");
   });
 
+  it("still names the crash when the start after it failed before its orphan pass (Toad n1)", async () => {
+    await dies();
+    store.audit("supervisor", "crash", null, { error: "TypeError: code?.slice is not a function" });
+    // What a start that fails early leaves: its start row, and no orphan pass.
+    store.audit("supervisor", "supervisor:start", null, { unclean: true });
+    const next = await setup("", store, { uncleanExit: true });
+    await until(() => notices(next.broker).length === 1);
+    expect(notices(next.broker)[0]).toContain("TypeError: code?.slice is not a function");
+  });
+
   it("says when it was last seen when no crash was recorded, and an older crash isn't this one", async () => {
     store.audit("supervisor", "crash", null, { error: "an old one" });
     await dies();

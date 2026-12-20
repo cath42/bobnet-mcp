@@ -788,9 +788,10 @@ export class Supervisor {
   async start(): Promise<void> {
     // The last run's end, read before this start records anything (BOB-354): its crash, if bin.ts recorded one since the last start.
     const lastSeen = this.store.lastAuditRow()?.ts ?? null;
-    const lastStart = this.store.lastAuditRow("supervisor:start");
+    // A crash is the last exit's until a start has read it at its orphan pass: a start that failed before then leaves it for the next.
+    const lastRead = this.store.lastAuditRow("crash:read");
     const crashRow = this.store.lastAuditRow<{ error?: string }>("crash");
-    const crash = crashRow && (!lastStart || crashRow.seq > lastStart.seq) ? crashRow : null;
+    const crash = crashRow && (!lastRead || crashRow.seq > lastRead.seq) ? crashRow : null;
     this.store.audit("supervisor", "supervisor:start", null, { unclean: this.uncleanExit });
     // A cleanup path git doesn't ignore stops the start, named (BOB-123): it would never be cleared.
     checkCleanupPaths(this.config, gitIgnores);
@@ -818,6 +819,7 @@ export class Supervisor {
     }
     // Queued now, in the outbox, so a start that fails from here on still tells it once registered (BOB-354).
     this.crashNotice(orphaned, crash ? { at: crash.ts, error: crash.detail.error ?? null } : null, lastSeen);
+    if (crash) this.store.audit("supervisor", "crash:read", null, { crash: crash.seq });
     // An open usage-limit episode survives the restart (BOB-188 §2): read after the orphan pass, armed before schedule().
     this.limitHold = this.store.openHold();
     const orphanedRequests = this.store.requests(["open"]);
