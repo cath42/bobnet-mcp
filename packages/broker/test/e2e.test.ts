@@ -33,6 +33,11 @@ function accessEdge(jwts: Record<string, string>): NonNullable<ConnectionOptions
       this.ws?.addEventListener(type, listener);
     }
 
+    /** CONNECTING until the Worker's socket is accepted: the client sends only on an open socket (BOB-352). */
+    get readyState(): number {
+      return this.ws?.readyState ?? 0;
+    }
+
     send(data: string): void {
       this.ws!.send(data);
     }
