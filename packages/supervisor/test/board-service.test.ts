@@ -316,6 +316,28 @@ describe("a run's reports", () => {
     expect(ops(broker, "run_end")).toHaveLength(1);
     expect(store.auditLog().filter((a) => a.action === "board:refused").map((a) => JSON.parse(a.detail).code)).toEqual(["bad_row"]);
   });
+
+  it("waits on an error whose code isn't a string, and the flush that met it never ends the process (BOB-352)", async () => {
+    const { sup, broker } = await setup();
+    const ctx = { worker: "w_1", role: "luigi", project: "bobnet", session: null, tasks: [] };
+    store.addOutbox("Luigi", JSON.stringify({ ctx, op: { op: "run_end", project: "bobnet", id: "w_1", ended_at: "2026-11-15T00:00:00.000Z", tokens: { input: 0, output: 0, cache_read: 0, cache_write: 0 }, calls: 0 } }), "board_op");
+    // What rc.68 met: a send on a socket still connecting, whose DOMException code is the number 11.
+    let tries = 0;
+    broker.board = () => {
+      tries++;
+      throw new DOMException("Sent before connected.", "InvalidStateError");
+    };
+    sup.onConnected();
+    await until(() => tries === 1);
+    await tick(20);
+    expect(store.outbox("board_op")).toHaveLength(1);
+    expect(sup.snapshot().board_outbox?.code).toBeNull();
+    broker.board = () => ({ ref: null, seq: 1 });
+    sup.onConnected();
+    await until(() => store.outbox().length === 0);
+    // Taken on the retry, not dropped as refused.
+    expect(store.auditLog().some((a) => a.action === "board:refused")).toBe(false);
+  });
 });
 
 describe("the board outbox in the report (BOB-28, ADR 0012 §3)", () => {

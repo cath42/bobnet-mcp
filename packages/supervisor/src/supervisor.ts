@@ -74,6 +74,7 @@ import { type Outcome, type QueryFn, sumTokens, type Usage, WorkerRun, type Work
 import { WORKER_SERVER, workerTools } from "./worker-tools.ts";
 import { type ChangeAsk, checkChange, ConfigRefused, configShow, readMarker, stageChange } from "./config-change.ts";
 import { CONFIG_OUTCOME_MS, type ConfigEvent, configNotice, configOverdueNotice, ConfigRestarts } from "./config-restart.ts";
+import { errorCode } from "./errors.ts";
 import { GitReleases, overdueNotice, UPGRADE_READY_MS, UpgradeRefused, type Releases, upgradeNotice, Upgrades, type WaitingOn } from "./upgrade.ts";
 import ownPackage from "../package.json" with { type: "json" };
 
@@ -1046,7 +1047,7 @@ export class Supervisor {
     try {
       await this.broker.boardOp(role.name, { op: "session_join", project: project.key, session: ctx.session! }, ctx);
     } catch (err) {
-      const code = (err as { code?: string }).code;
+      const code = errorCode(err);
       const refused = code !== undefined && ["invalid", "forbidden", "conflict"].includes(code);
       throw new SupervisorError(`${role.name} isn't spawned: the board ${refused ? "refused to join" : "can't be reached to join"} ${sessionName(d)}: ${(err as Error).message}`);
     }
@@ -4372,6 +4373,9 @@ export class Supervisor {
         await this.flushMessages();
         await this.flushBoardReports();
         await this.flushRemote();
+      } catch (err) {
+        // Run off a timer, with no one to catch it: thrown on, it ended the process (BOB-352). The next flush retries.
+        this.log.error("the outbox flush failed", { err: (err as Error).message });
       } finally {
         this.flushing = false;
         if (this.flushAgain) {
@@ -4388,7 +4392,7 @@ export class Supervisor {
       try {
         await this.sendChecked(item.to_name, `(sent ${item.created_at}) ${item.body}`);
       } catch (err) {
-        const code = (err as { code?: string }).code;
+        const code = errorCode(err);
         // Still unreachable; the next flush retries.
         if (code === undefined || !FINAL_SEND_ERRORS.has(code)) return;
         this.log.error("a queued message can't be sent; dropped", { to: item.to_name, code, err: (err as Error).message });
@@ -4416,7 +4420,7 @@ export class Supervisor {
           await this.sendChecked(row.to_name, row.body, row.in_reply_to, row.ttl_seconds);
           break;
         } catch (err) {
-          const code = (err as { code?: string }).code;
+          const code = errorCode(err);
           if (code === undefined || !FINAL_SEND_ERRORS.has(code)) {
             if (this.remoteWaitLogged !== row.seq) this.log.warn("replies and events to other laptops wait", { seq: row.seq, to: row.to_name, code, err: (err as Error).message });
             this.remoteWaitLogged = row.seq;
@@ -4473,7 +4477,7 @@ export class Supervisor {
         const result = await this.broker.boardOp(item.to_name, op, report.ctx ?? undefined, 0);
         if (ask) this.askedOnWaits(ask, result as Partial<BoardResults["supervisor_ask"]> | null);
       } catch (err) {
-        const code = (err as { code?: string }).code ?? (report ? undefined : "bad_row");
+        const code = errorCode(err) ?? (report ? undefined : "bad_row");
         const final = code !== undefined && (FINAL_BOARD_ERRORS.has(code) || code === "bad_row" || (code === "not_hosted" && !names.has(item.to_name.toLowerCase())));
         if (!final) {
           // Said once per row, so a wait that doesn't end is seen in the log (BOB-27).
@@ -4618,7 +4622,7 @@ export class Supervisor {
       try {
         return await this.broker.register(identity);
       } catch (err) {
-        const code = (err as { code?: string }).code;
+        const code = errorCode(err);
         if (code !== "name_in_use" && code !== "disconnected" && code !== "timeout") throw err;
         if (Date.now() > deadline) throw err;
         this.log.warn("register failed; retrying", { name: identity.name, code });

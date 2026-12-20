@@ -2,6 +2,7 @@ import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { BOARD_TOOLS, type BoardToolDeps } from "@bobnet/client/board-tools";
 import type { PeerInfo } from "@bobnet/protocol";
 import { z } from "zod";
+import { errorCode } from "./errors.ts";
 
 // The BobNet tools a worker gets, served in-process. Messages go out under the
 // worker's role name over the supervisor's one broker connection, so a worker
@@ -200,7 +201,7 @@ export function workerTools(deps: WorkerToolDeps) {
               try {
                 return text(await t.run(deps.board!, a as Record<string, unknown>));
               } catch (err) {
-                const code = (err as { code?: string }).code;
+                const code = errorCode(err);
                 return failed(code ? new Error(`${code}: ${(err as Error).message}`) : err);
               }
             }),

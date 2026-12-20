@@ -101,6 +101,10 @@ const policy = Policy.load(dir, guardedFolders(config));
 const brokerConfig = loadConfig();
 const store = new Store(join(config.stateDir, "supervisor.db"));
 
+const describe = (err: unknown) => (err instanceof Error ? (err.stack ?? err.message).split("\n").slice(0, 2).join(" ") : String(err));
+// A rejection no one awaited is one async step that failed: logged, never the end of every worker (BOB-352).
+process.on("unhandledRejection", (err) => log.error("unhandled rejection; carrying on", { err: describe(err) }));
+
 let supervisor: Supervisor | null = null;
 const connection = new BrokerConnection({
   url: brokerConfig.url,

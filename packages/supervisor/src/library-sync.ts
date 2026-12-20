@@ -3,6 +3,7 @@ import type { Logger } from "@bobnet/client/log";
 import { catFiles, exec as run, type Exec } from "./board.ts";
 import { repoName } from "./ci-poll.ts";
 import type { ProjectConfig } from "./config.ts";
+import { errorCode } from "./errors.ts";
 
 // A project's library (ADR 0015 §1, 0017 §4): the supervisor reads `library/` from its clone's ref and sends it to the
 // Board as blobs and an index, with the clone's own remote and no new credential. The broker never reaches GitHub.
@@ -223,7 +224,7 @@ export class LibrarySync {
         state.blobs.clear();
       }
     } catch (err) {
-      const code = (err as { code?: string }).code ?? "";
+      const code = errorCode(err) ?? "";
       // An older broker doesn't know the ops (bad_frame, unsupported, or a blob over its 64 KB frame): said once per
       // start, and tried again at the tick (0015 §4).
       const refused = REFUSED.has(code);

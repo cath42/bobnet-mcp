@@ -28,6 +28,8 @@ export const BOARD_WAIT_MS = 60_000;
 const RESENT: readonly BrokerError["code"][] = ["disconnected", "timeout", "unavailable"];
 /** The pause before resending when the broker is up but the board isn't. */
 const RESEND_AFTER_MS = 2_000;
+/** WebSocket.OPEN, as a constant: a test's WebSocketImpl may not carry the static. */
+const OPEN = 1;
 
 export type RequestFrame = ClientFrame extends infer F ? (F extends { rid: string } ? Omit<F, "rid"> : never) : never;
 export type PushFrame = Extract<ServerFrame, { t: "deliver" | "presence" | "action" }>;
@@ -182,7 +184,17 @@ export class BrokerConnection {
         reject(new BrokerError("timeout", `No reply to ${frame.t} within ${REQUEST_TIMEOUT_MS} ms`));
       }, REQUEST_TIMEOUT_MS);
       this.pending.set(rid, { t: frame.t, resolve: resolve as (r: unknown) => void, reject, timer });
-      this.ws!.send(JSON.stringify({ ...frame, rid }));
+      // No open socket (dropped, or the next one still connecting): a drop, never a throw. A send on a
+      // connecting socket throws a DOMException whose code is a number, which callers read as a string.
+      const ws = this.ws;
+      try {
+        if (!ws || ws.readyState !== OPEN) throw new Error("no open socket");
+        ws.send(JSON.stringify({ ...frame, rid }));
+      } catch {
+        clearTimeout(timer);
+        this.pending.delete(rid);
+        reject(new BrokerError("disconnected", "Connection to the BobNet broker dropped"));
+      }
     });
   }
 
@@ -234,7 +246,7 @@ export class BrokerConnection {
     switch (frame.t) {
       case "welcome":
         if (frame.identity.kind === "laptop") this.laptop = frame.identity.laptop;
-        void this.onWelcome();
+        void this.onWelcome(ws);
         return;
       case "ok":
       case "error": {
@@ -258,18 +270,26 @@ export class BrokerConnection {
     }
   }
 
-  private async onWelcome(): Promise<void> {
+  /**
+   * The registrations restored over `ws`, all at once: one by one, a slow broker held the connection
+   * unready for 15 s each. Ready only while `ws` is still the socket: one that dropped meanwhile leaves
+   * it unready, for the next welcome (BOB-352: ready on a dead socket, the next send threw).
+   */
+  private async onWelcome(ws: WebSocket): Promise<void> {
     this.backoff = BACKOFF_MIN_MS;
     this.startPings();
-    for (const [key, identity] of this.registrations) {
-      try {
-        await this.sendRequest({ t: "register", ...identity, instance: this.instance, client: this.client });
-        this.unrestored.delete(key);
-      } catch (err) {
-        this.unrestored.add(key);
-        this.opts.log.error("re-register failed; retrying", { name: identity.name, err: (err as Error).message });
-      }
-    }
+    await Promise.all(
+      [...this.registrations].map(async ([key, identity]) => {
+        try {
+          await this.sendRequest({ t: "register", ...identity, instance: this.instance, client: this.client });
+          this.unrestored.delete(key);
+        } catch (err) {
+          this.unrestored.add(key);
+          if (ws === this.ws) this.opts.log.error("re-register failed; retrying", { name: identity.name, err: (err as Error).message });
+        }
+      }),
+    );
+    if (ws !== this.ws) return;
     if (this.unrestored.size > 0) this.scheduleRetry();
     this.ready = true;
     this.downSince = null;
@@ -320,7 +340,7 @@ export class BrokerConnection {
   private startPings(): void {
     this.clearTimers();
     this.pingTimer = setInterval(() => {
-      if (!this.ws || this.pongTimer) return;
+      if (this.ws?.readyState !== OPEN || this.pongTimer) return;
       this.ws.send(PING);
       this.pongTimer = setTimeout(() => {
         this.opts.log.warn("no pong; dropping connection");

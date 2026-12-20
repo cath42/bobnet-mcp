@@ -10,6 +10,8 @@ const quiet: Logger = { debug() {}, info() {}, warn() {}, error() {} };
 /** A minimal stand-in broker: answers register/peers, records frames, can drop sockets. */
 function fakeBroker(opts: { refuseRegisters?: number } = {}) {
   let refusals = 0;
+  /** While set, registrations get no answer: a broker too slow to restore them. */
+  const state = { holdRegisters: false };
   const wss = new WebSocketServer({ port: 0 });
   const frames: Array<Record<string, unknown>> = [];
   const headers: Array<Record<string, string | string[] | undefined>> = [];
@@ -24,6 +26,7 @@ function fakeBroker(opts: { refuseRegisters?: number } = {}) {
       if (data === PING) return ws.send(PONG);
       const f = JSON.parse(data) as Record<string, unknown>;
       frames.push(f);
+      if (f["t"] === "register" && state.holdRegisters) return;
       if (f["t"] === "register") {
         // The first registration always succeeds; refusals model a reconnect racing the old socket.
         const n = frames.filter((x) => x["t"] === "register").length;
@@ -42,6 +45,7 @@ function fakeBroker(opts: { refuseRegisters?: number } = {}) {
   return {
     url,
     frames,
+    state,
     headers,
     pushAll: (f: ServerFrame) => sockets.forEach((s) => s.send(JSON.stringify(f))),
     dropAll: () => sockets.forEach((s) => s.terminate()),
@@ -185,4 +189,26 @@ describe("BrokerConnection hosting several peers", () => {
     await until(() => b.frames.filter((f) => f["t"] === "register").length === 2, 5000);
     expect(b.frames.map((f) => f["name"]).sort()).toEqual(["Bill", "Marvin"]);
   });
+});
+
+describe("BrokerConnection dropped while restoring registrations (BOB-352)", () => {
+  it("stays unready until a socket's registrations are restored, and no request throws meanwhile", async () => {
+    const b = fakeBroker();
+    cleanup.push(b.close);
+    const c = connect(b.url);
+    await c.register({ name: "Bill", team: "land" });
+    await c.register({ name: "Marvin", team: "land" });
+    // The broker is too slow to answer the re-registers; the socket drops while they wait.
+    b.state.holdRegisters = true;
+    b.dropAll();
+    await until(() => b.frames.filter((f) => f["t"] === "register").length >= 3, 5000);
+    b.dropAll();
+    // Before the next socket (backoff at least 500 ms): rc.68 said ready here, on no socket.
+    await new Promise((r) => setTimeout(r, 150));
+    expect(c.connected).toBe(false);
+    b.state.holdRegisters = false;
+    const peers = c.request({ t: "peers" });
+    await expect(peers).resolves.toEqual({ peers: [] });
+    expect(c.connected).toBe(true);
+  }, 15_000);
 });
