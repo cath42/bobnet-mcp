@@ -35,6 +35,10 @@ trailer `Fixes: BOB-n`.
 
 ## Releases
 
+Before each release, run `pnpm release:check` (BOB-353) and put its line in the close: it says when the
+supervisor's Agent SDK pin, and with it the Claude Code every worker runs, is behind npm's latest. It
+reports, never blocks; a pin behind is a chore for the next release (read the SDK's CHANGELOG first).
+
 You cut releases: set every `package.json` version (root and `packages/*`) to `2.0.0-rc.N` in one
 commit and land it (BOB-16: agents report it on the dashboard; Toad agreed 2026-11-14), tag
 `v2.0.0-rc.N` on that commit on `origin/v2`, push the tag, `git archive` it into
