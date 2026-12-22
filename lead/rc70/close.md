@@ -39,7 +39,7 @@ CST). rc.70 is the supervisor/client half. The protocol's `GrantItems` enum now 
 
 `release:check` at this release: **"pinned at 0.3.353, behind npm's latest 0.3.356 (3 patch
 versions)"**. That doesn't block (BOB-353). Moving the pin is a chore for the next release, after its
-CHANGELOG is read, and I captured it to triage. rc.70 keeps 0.3.353 (Claude Code 2.1.353), the same as rc.69.
+CHANGELOG is read, and I captured it to triage (BOB-358). rc.70 keeps 0.3.353 (Claude Code 2.1.353), the same as rc.69.
 
 ## Install (poe's; nothing done here)
 
@@ -88,4 +88,4 @@ After each restart:
 ## Board
 
 No item of Peach's in this release: any_open_feature was an approved ask through poe. I captured the
-SDK pin move (0.3.353 -> 0.3.356) to triage as a chore.
+SDK pin move (0.3.353 -> 0.3.356) to triage as a chore, BOB-358.
