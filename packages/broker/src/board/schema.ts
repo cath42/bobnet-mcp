@@ -561,4 +561,37 @@ export const BOARD_MIGRATIONS: readonly string[] = [
   ALTER TABLE questions ADD COLUMN ask_key TEXT CHECK (length(ask_key) BETWEEN 1 AND 200);
   CREATE UNIQUE INDEX questions_ask_key ON questions (project, ask_key) WHERE ask_key IS NOT NULL;
   `,
+  // 12: grant items 'any_open_feature': every open feature, whatever the caller's declared session (a lead such as
+  // Riker sits on one feature's session and closes another's). SQLite can't change a CHECK in place, so grants is
+  // made again, and grant_fields with it: with foreign keys on, dropping grants would cascade its fields away. The
+  // AUTOINCREMENT high mark is carried over, so a revoked rule's pk is still never reused.
+  `
+  CREATE TABLE grants_new (
+    pk        INTEGER PRIMARY KEY AUTOINCREMENT,
+    project   INTEGER REFERENCES projects (pk),
+    agent     TEXT NOT NULL,
+    laptop    TEXT NOT NULL DEFAULT '*',
+    role      TEXT NOT NULL,
+    read      INTEGER NOT NULL CHECK (read IN (0, 1)),
+    items     TEXT NOT NULL CHECK (items IN ('all', 'open_feature', 'any_open_feature', 'not_open_feature', 'none')),
+    sessions  INTEGER NOT NULL DEFAULT 0 CHECK (sessions IN (0, 1)),
+    questions INTEGER NOT NULL DEFAULT 0 CHECK (questions IN (0, 1)),
+    admin     INTEGER NOT NULL DEFAULT 0 CHECK (admin IN (0, 1))
+  );
+  INSERT INTO grants_new (pk, project, agent, laptop, role, read, items, sessions, questions, admin)
+  SELECT pk, project, agent, laptop, role, read, items, sessions, questions, admin FROM grants;
+  INSERT INTO sqlite_sequence (name, seq) SELECT 'grants_new', 0 WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'grants_new');
+  UPDATE sqlite_sequence SET seq = max(seq, ifnull((SELECT seq FROM sqlite_sequence WHERE name = 'grants'), 0)) WHERE name = 'grants_new';
+  CREATE TABLE grant_fields_new (
+    grant_pk INTEGER NOT NULL REFERENCES grants_new (pk) ON DELETE CASCADE,
+    field    TEXT NOT NULL CHECK (field IN ('status', 'order', 'content', 'criteria', 'triage', 'create', 'release')),
+    PRIMARY KEY (grant_pk, field)
+  );
+  INSERT INTO grant_fields_new (grant_pk, field) SELECT grant_pk, field FROM grant_fields;
+  DROP TABLE grant_fields;
+  DROP TABLE grants;
+  ALTER TABLE grants_new RENAME TO grants;
+  ALTER TABLE grant_fields_new RENAME TO grant_fields;
+  CREATE UNIQUE INDEX grants_agent ON grants (ifnull(project, 0), lower(agent), lower(laptop));
+  `,
 ];

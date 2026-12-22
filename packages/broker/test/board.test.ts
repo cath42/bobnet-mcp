@@ -270,6 +270,52 @@ describe("who may write what (ADR 0001 §5)", () => {
     expect((await item(t1)).status).toBe("In Progress");
   });
 
+  it("lets an any_open_feature lead write every open feature, whatever its session, and nothing off one", async () => {
+    const { f1, f2, t1, t2 } = await helix();
+    await helixRules();
+    const po = { read: true, fields: ["status", "content"] as GrantField[] };
+    await ok(owner, { op: "grant", project: "helix", agent: "Riker", role: "session PO", ...po, items: "any_open_feature", sessions: true });
+    await join(f1);
+    // Riker's session is on f1 (Casper's prototype); f2 is open too, under another session.
+    await join(f2, "B");
+    const riker = inSession("Riker", f1);
+    await ok(riker, { op: "update", project: "helix", ref: t1, set: { status: "In Progress" } });
+    await ok(riker, { op: "update", project: "helix", ref: t2, set: { status: "In Progress" } });
+    // With no session declared too.
+    await ok(agent("Riker"), { op: "update", project: "helix", ref: t2, set: { status: "In Review" } });
+    // Off an open feature: a feature not open, and the backlog.
+    const f3 = (await ok(owner, { op: "create", project: "helix", kind: "feature", type: "increment", title: "Later" })).ref!;
+    const t3 = (await ok(owner, { op: "create", project: "helix", kind: "task", type: "task", title: "Not yet", parent: f3 })).ref!;
+    expect(await refused(riker, { op: "update", project: "helix", ref: t3, set: { status: "Ready" } })).toMatchObject({
+      code: "forbidden",
+      message: `Riker may not change status on ${t3} in helix; Riker on any open feature, or Picard off the open feature may`,
+    });
+    const b = (await ok(owner, { op: "create", project: "helix", kind: "backlog", type: "chore", title: "Tidy" })).ref!;
+    expect(await refused(riker, { op: "update", project: "helix", ref: b, set: { status: "Ready" } })).toMatchObject({ code: "forbidden" });
+    expect((await item(t3)).status).toBe("Draft");
+    expect((await item(t2)).status).toBe("In Review");
+    const { grants } = await ok(owner, { op: "grants", project: "helix" });
+    expect(grants.find((g) => g.agent === "Riker")).toMatchObject({ items: "any_open_feature" });
+  });
+
+  it("closes another open feature's session under any_open_feature, which open_feature refuses", async () => {
+    const { f1, f2, t2 } = await helix();
+    await helixRules();
+    await join(f1);
+    const sessionB = { feature: f2, kind: "build" as const, label: "B" };
+    await join(f2, "B");
+    const close = { op: "close_session" as const, project: "helix", session: sessionB, need: "none" as const, summary: "Built B", handoff: { path: "/h.md", text: "Done." }, moves: [{ task: t2, status: "In Review" as const }] };
+    // open_feature, as before: Riker sits on f1, so f2's moves are refused.
+    expect(await refused(inSession("Riker", f1), close)).toMatchObject({ code: "forbidden", message: expect.stringMatching(/session is on LAND-1/) });
+    expect((await item(t2)).status).toBe("Draft");
+    const po = { read: true, fields: ["status", "order", "content", "criteria", "triage", "create"] as GrantField[] };
+    await ok(owner, { op: "grant", project: "helix", agent: "Riker", role: "session PO", ...po, items: "any_open_feature", sessions: true });
+    await ok(inSession("Riker", f1), close);
+    expect((await item(t2)).status).toBe("In Review");
+    expect((await item(f2)).open_since).toBeNull();
+    expect((await item(f1)).open_since).not.toBeNull();
+  });
+
   it("checks a task moved between features against both", async () => {
     const { f1, f2, t2 } = await helix();
     await helixRules();

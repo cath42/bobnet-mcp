@@ -27,6 +27,56 @@ async function refused(caller: BoardCaller, op: BoardOpInput): Promise<{ code: s
   return reply;
 }
 
+describe("board migration 12: grant items any_open_feature (Riker's close of another open feature)", () => {
+  it("remakes grants with its rows, fields and high mark intact, and takes the new scope", async () => {
+    await ok(owner, { op: "create_project", key: "helix", name: "Helix", prefix: "LAND" });
+    await ok(owner, { op: "grant", project: "helix", agent: "Picard", role: "backlog PO", read: true, items: "not_open_feature", fields: ["status", "release"], admin: true });
+    await ok(owner, { op: "grant", project: "helix", agent: "Riker", role: "session PO", read: true, items: "open_feature", fields: ["criteria"], sessions: true });
+    await ok(owner, { op: "grant", project: "helix", agent: "Wesley", role: "capturer", read: true, items: "all", fields: ["create"] });
+    await ok(owner, { op: "revoke", project: "helix", agent: "Wesley" });
+    const got = await runInDurableObject(board(), (_, state) => {
+      const sql = state.storage.sql;
+      const rows = () => sql.exec("SELECT pk, agent, laptop, role, read, items, sessions, questions, admin FROM grants ORDER BY pk").toArray();
+      const fields = () => sql.exec("SELECT grant_pk, field FROM grant_fields ORDER BY grant_pk, field").toArray();
+      const before = { rows: rows(), fields: fields(), seq: sql.exec<{ seq: number }>("SELECT seq FROM sqlite_sequence WHERE name = 'grants'").one().seq };
+      sql.exec(BOARD_MIGRATIONS[11]!);
+      const after = { rows: rows(), fields: fields(), seq: sql.exec<{ seq: number }>("SELECT seq FROM sqlite_sequence WHERE name = 'grants'").one().seq };
+      const tables = sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'grant%' ORDER BY name").toArray().map((r) => r["name"]);
+      const fk = sql.exec("SELECT \"table\" FROM pragma_foreign_key_list('grant_fields')").toArray().map((r) => r["table"]);
+      const index = sql.exec("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'grants_agent'").toArray().length;
+      sql.exec("UPDATE grants SET items = 'any_open_feature' WHERE agent = 'Riker'");
+      let bad = "";
+      try {
+        sql.exec("UPDATE grants SET items = 'some' WHERE agent = 'Riker'");
+      } catch (e) {
+        bad = String(e);
+      }
+      return { before, after, tables, fk, index, bad };
+    });
+    expect(got.after).toEqual(got.before);
+    expect(got.before.fields.length).toBe(3);
+    expect(got.tables).toEqual(["grant_fields", "grants"]);
+    expect(got.fk).toEqual(["grants"]);
+    expect(got.index).toBe(1);
+    expect(got.bad).toMatch(/CHECK constraint failed/);
+    // A revoked rule's pk is still never reused, and a revoke still takes its fields.
+    await ok(owner, { op: "grant", project: "helix", agent: "Data", role: "builder", read: true, items: "none", fields: [] });
+    const { grants } = await ok(owner, { op: "grants", project: "helix" });
+    expect(grants.map((g) => g.agent).sort()).toEqual(["Data", "Picard", "Riker"]);
+    expect(grants.find((g) => g.agent === "Riker")).toMatchObject({ items: "any_open_feature", fields: ["criteria"] });
+    await ok(owner, { op: "revoke", project: "helix", agent: "Picard" });
+    const left = await runInDurableObject(board(), (_, state) => {
+      const sql = state.storage.sql;
+      return {
+        data: sql.exec<{ pk: number }>("SELECT pk FROM grants WHERE agent = 'Data'").one().pk,
+        fields: sql.exec("SELECT field FROM grant_fields ORDER BY field").toArray().map((r) => r["field"]),
+      };
+    });
+    expect(left.data).toBe(got.before.seq + 1);
+    expect(left.fields).toEqual(["criteria"]);
+  });
+});
+
 describe("board migration 10: criteria dropped and moved, criterion_rulings (ADR 0018; BOB-257)", () => {
   it("takes a board at 9, with criteria, to 10 with its rows intact, the new columns null and the rulings table", async () => {
     await ok(owner, { op: "create_project", key: "helix", name: "Helix", prefix: "LAND" });

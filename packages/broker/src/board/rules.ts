@@ -91,7 +91,8 @@ export class Rules {
   /**
    * A write of one field group to an item under `scope` (null: no feature, as a backlog item or a
    * release). `open_feature` covers a feature that is open and that the caller's declared session is
-   * on; `not_open_feature` covers every item whose feature isn't open.
+   * on; `any_open_feature` covers every open feature, whatever the session; `not_open_feature` covers every item
+   * whose feature isn't open.
    */
   require(caller: BoardCaller, project: { pk: number; key: string }, field: GrantField, scope: Scope | null, what: string): void {
     if (caller.kind === "owner" || this.may(caller, project, field, scope)) return;
@@ -108,6 +109,7 @@ export class Rules {
       if (items === "all") return true;
       if (items === "none") return false;
       const mine = scope !== null && scope.open && caller.ctx?.project === project.key && caller.ctx.session?.feature === scope.ref;
+      if (items === "any_open_feature") return scope !== null && scope.open;
       return items === "open_feature" ? mine : !scope?.open;
     };
     return this.rows(project.pk, caller.name, caller.laptop).some((r) => hasField(r, field) && covers(r.items));
@@ -137,7 +139,7 @@ export class Rules {
         field,
       )
       .toArray();
-    const where = { all: "", open_feature: " on the open feature", not_open_feature: " off the open feature", none: "" };
+    const where = { all: "", open_feature: " on the open feature", any_open_feature: " on any open feature", not_open_feature: " off the open feature", none: "" };
     return sayWho(rows.map((r) => `${r.agent}${where[r.items]}`));
   }
 }

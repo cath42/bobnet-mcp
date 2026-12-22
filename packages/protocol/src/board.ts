@@ -32,7 +32,7 @@ export const BugWhere = z.enum(["staging", "production"]);
 export type BugWhere = z.infer<typeof BugWhere>;
 
 /** Which items a grant covers (§5). */
-export const GrantItems = z.enum(["all", "open_feature", "not_open_feature", "none"]);
+export const GrantItems = z.enum(["all", "open_feature", "any_open_feature", "not_open_feature", "none"]);
 export type GrantItems = z.infer<typeof GrantItems>;
 
 /** Which fields a grant may write: `content` is title, description, notes, plan, type, labels, dependencies and parent. */
