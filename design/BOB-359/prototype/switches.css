@@ -8,3 +8,7 @@ body { padding-bottom: 76px; }
   #proto { width: calc(100vw - 16px); gap: 6px 8px; padding: 6px 10px; } .pt-more { display: none; } #proto.open .pt-more { display: flex; flex: 1 0 100%; } #proto .pt-open { display: block; min-height: 44px; margin-left: auto; padding: 0 6px; } #proto .pt-set button { min-height: 44px; } #proto.open .pt-open { order: 9; }
 }
 @media (max-width: 520px) { .pt-tag b { display: block; } .pt-set:not(.pt-more) span { display: none; } }
+
+/* Helix's states: six buttons, in two rows on a phone. */
+@media (max-width: 1100px) { #proto.open [data-set="helix"] { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; } #proto [data-set="helix"] span { grid-column: 1 / -1; display: block; } #proto .pt-set[data-set="helix"] button + button { border-left: 1px solid #6b639c; } }
+.pt-names { margin: -6px 0 -6px 4px; padding: 1px 7px; border: 1px dashed #a79fdc; border-radius: 6px; background: #26233a; color: #c9c2f2; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0; text-transform: none; }

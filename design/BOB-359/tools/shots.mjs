@@ -11,7 +11,7 @@ const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
 const server = createServer(async (q, r) => { const p = new URL(q.url, "http://x").pathname; try { const b = await readFile(join(pub, p === "/" ? "index.html" : p)); r.writeHead(200, { "content-type": types[extname(p) || ".html"] ?? "text/plain" }).end(b); } catch { r.writeHead(404).end(); } }).listen(0);
 const base = `http://localhost:${server.address().port}/`;
 const W = { 390: [390, 844, true], 1024: [1024, 768, true], 1440: [1440, 900, false] };
-const D = { agent: "page", problems: "on", week: "hot" };
+const D = { agent: "page", problems: "on", week: "hot", helix: "now" };
 const shots = [
   ["01-overview-problems", "#overview", {}, [390, 1024, 1440], true], ["02-overview-no-problems", "#overview", { problems: "off", week: "fine" }, [390, 1024, 1440], true],
   ["03-agent-page", "#agent/luigi", {}, [390, 1024, 1440], true], ["04-agent-in-place", "#overview/luigi", { agent: "row", problems: "off" }, [390, 1024, 1440], true],
@@ -33,7 +33,27 @@ for (const [name, hash, sw, widths, dark] of shots) for (const w of widths) for 
   await p.addStyleTag({ content: "header { position: static !important } #proto { position: relative !important; bottom: auto !important; margin-top: 8px } body { padding-bottom: 10px !important }" });
   await p.screenshot({ path: join(out, `${name}-${w}${s === "dark" ? "-dark" : ""}.png`), fullPage: true }); await p.context().close();
 }
-for (const w of [390, 1440]) { const p = await open(w, {}); await p.goto(base); await p.waitForTimeout(200); await p.screenshot({ path: join(out, `00-first-screen-${w}.png`) }); await p.context().close(); }
+// Helix's row in each state of the brief, and what the row says and draws.
+const HELIX = [["10-helix-now-build-c", "now", "Now build C, last planned. More may be added.", "done done done done done now grow"], ["11-helix-more-planned", "ahead", "Now build B, then 2 more planned. More may be added.", "done done done now plan plan grow"],
+  ["12-helix-final-plan", "final", "Now build C, the last one. The plan is final.", "done done done done done now final"], ["13-helix-no-plan", "none", "Now build C. No plan recorded.", "done done done done done now"],
+  ["14-helix-long-track", "long", "Now build C, then 3 more planned. More may be added.", "done done done done done done done now plan plan plan grow"], ["15-helix-no-feature-open", "idle", "No feature open", ""]];
+for (const [name, helix, say, want] of HELIX) for (const w of [390, 1024, 1440]) for (const s of w === 1024 ? ["light"] : ["light", "dark"]) {
+  const p = await open(w, { helix }, s); await p.goto(base + "#overview"); await p.waitForTimeout(150); const row = p.locator("#pj-helix"), t = (await row.innerText()).replace(/\s+/g, " ");
+  for (const x of ["R13", "16 of 27", "59%", say]) if (!t.includes(x)) fail(name, w, "doesn't say", x, "in", t);
+  const got = (await row.locator(".ss li").evaluateAll((l) => l.map((x) => x.dataset.st))).join(" "); if (got !== want) fail(name, w, "draws", got);
+  if ((await wide(p)) > 0) fail(name, w, "sideways scroll");
+  for (const x of await row.locator(".ss-n").evaluateAll((l) => l.filter((n) => n.scrollWidth > n.parentElement.clientWidth + 1).map((n) => n.textContent))) fail(name, w, "name wider than its cell", x);
+  if (w !== 1024) { await p.addStyleTag({ content: "#proto, header { visibility: hidden }" }); const r = await row.boundingBox(), y = await p.evaluate(() => scrollY); await p.screenshot({ path: join(out, `${name}-${w}${s === "dark" ? "-dark" : ""}.png`), fullPage: true, clip: { x: Math.max(0, r.x - 12), y: r.y + y - 38, width: Math.min(W[w][0], r.width + 24), height: r.height + 48 } }); }
+  await p.context().close();
+}
+// Casper's six sessions and the end stay on one line, down to a 360 px phone; a release of 60 features and one of 200 still fit.
+for (const vw of [360, 375, 390, 1024, 1440]) { const p = await open(vw === 1024 || vw === 1440 ? vw : 390, {}); await p.setViewportSize({ width: vw, height: 800 }); await p.goto(base + "#overview"); await p.waitForTimeout(100);
+  const rows = await p.locator("#pj-helix .ss li").evaluateAll((l) => new Set(l.map((x) => Math.round(x.getBoundingClientRect().top))).size); if (rows !== 1) fail(vw, "the six sessions take", rows, "lines");
+  if ((await wide(p)) > 0) fail(vw, "sideways scroll");
+  for (const n of [60, 200]) if (await p.evaluate((n) => { const r = document.querySelector("#pj-helix .rt"), i = r.querySelector("i"); r.classList.add("many"); while (r.querySelectorAll("i").length < n) r.prepend(i.cloneNode()); return r.scrollWidth > r.clientWidth; }, n)) fail(vw, n, "features don't fit");
+  await p.context().close(); }
+// The bare link: Helix's whole row is on the first screen, clear of the header and the prototype's bar.
+for (const w of [390, 1440]) { const p = await open(w, {}); await p.goto(base); await p.waitForTimeout(200); const v = await p.evaluate(() => { const r = document.querySelector("#pj-helix").getBoundingClientRect(); return [r.top - document.querySelector("header").getBoundingClientRect().bottom, document.querySelector("#proto").getBoundingClientRect().top - r.bottom]; }); if (v.some((x) => x < 0)) fail(w, "Helix's row isn't whole on the first screen", ...v); await p.screenshot({ path: join(out, `00-first-screen-${w}.png`) }); await p.context().close(); }
 // Every link from every screen lands on a screen that knows it; at 390 none scrolls sideways and taps are 44 px on the Overview, an agent and Efficiency.
 let links = 0;
 for (const agent of ["page", "row"]) {
@@ -49,7 +69,7 @@ for (const agent of ["page", "row"]) {
 // Criterion 6 by tapping, and Back.
 for (const w of [390, 1440]) {
   const p = await open(w, {}); const at = () => p.evaluate(() => location.hash);
-  for (const [sel, want] of [[".pj h3 a", "#project/bobnet"], [".pj-r", "#roadmap/bobnet"], [".rt-open", "#feature/BOB-188"], [".pj-n", "#feature/BOB-190"], [".nd", "#ask/P-31"], [".foot", "#needs"], [".wk", "#usage"], [".h-link", "#efficiency"], [".pb a", "#agent/luigi"], ["#row-marvin .ag", "#agent/marvin"]]) {
+  for (const [sel, want] of [[".pj h3 a", "#project/helix"], [".pj-r", "#roadmap/helix"], [".of-t", "#feature/HLX-57"], [".pj-n", "#feature/HLX-61"], [".nd", "#ask/P-31"], [".foot", "#needs"], [".wk", "#usage"], [".h-link", "#efficiency"], [".pb a", "#agent/luigi"], ["#row-marvin .ag", "#agent/marvin"]]) {
     await p.goto(base + "#overview"); await p.waitForTimeout(80); await p.locator(sel).first().scrollIntoViewIfNeeded(); // Where the page was as it was tapped (the tap itself may scroll first, to clear the header).
     await p.evaluate(() => addEventListener("click", () => { window.tapY = scrollY; }, { capture: true, once: true }));
     await p.locator(sel).first().click(); await p.waitForTimeout(60); const y = await p.evaluate(() => window.tapY); if ((await at()) !== want) fail(w, sel, "went to", await at()); if (await p.evaluate(() => scrollY)) fail(w, want, "didn't start at its top");

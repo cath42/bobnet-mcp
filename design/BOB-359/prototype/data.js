@@ -7,13 +7,26 @@ export const WEEK = {
   fine: { used: 62, gone: 73, tone: "ok", say: "On pace", more: "lands near 85% at the reset, Sat 09:00", age: "4 min" },
 };
 
-/** `done` of `features`; `open` and its phase; `next`. In release order: done, open, next, later. */
+/** An open feature's sessions, in order: [kind, label]. `at` is the one going on; before it done, after it planned.
+ *  `plan`: "grow" (recorded, more may be added), "final" (recorded, no more), null (none recorded, so nothing after `at`). */
+const D = ["design", ""], B = (l) => ["build", l], R = (l) => ["review", l];
+const SIX = [D, B("A"), R("A"), B("B"), R("B"), B("C")];
+const HISTORY = ["HLX-57", "Import a year of history in one go"], COMPARE = ["HLX-61", "Compare two periods side by side"];
+/** Helix's row in each state of the brief. `now` is Casper's own case (Q-35): his figures and sessions; the names are invented. */
+export const HELIX = {
+  now: { open: HISTORY, next: COMPARE, sessions: SIX, at: 5, plan: "grow" },
+  ahead: { open: HISTORY, next: COMPARE, sessions: SIX, at: 3, plan: "grow" },
+  final: { open: HISTORY, next: COMPARE, sessions: SIX, at: 5, plan: "final" },
+  none: { open: HISTORY, next: COMPARE, sessions: SIX, at: 5, plan: null },
+  long: { open: HISTORY, next: COMPARE, sessions: [D, B("A"), R("A"), B("B"), R("B"), B("B2"), R("B2"), B("C"), R("C"), B("D"), R("D")], at: 7, plan: "grow" },
+  idle: { open: null, next: HISTORY },
+};
+/** `done` of `total` features; the open one with its sessions; `next`. */
 export const PROJECTS = [
-  { key: "bobnet", name: "BobNet", rel: "R4", relName: "Runs without you", total: 9, done: 7, phase: "build",
+  { key: "helix", name: "Helix", rel: "R13", relName: "One model for every report", total: 27, done: 16, ...HELIX.now, who: ["marvin", "howard", "rosa"] },
+  { key: "bobnet", name: "BobNet", rel: "R4", relName: "Runs without you", total: 9, done: 7, sessions: [D, B("B1"), B("B2"), R("1")], at: 2, plan: "final",
     open: ["BOB-188", "Resume work by itself after a usage limit resets"], next: ["BOB-190", "Lands wait for a quiet laptop"], who: ["luigi", "mario"] },
-  { key: "helix", name: "Helix", rel: "8.0", relName: "One model for every report", total: 11, done: 3, phase: "review",
-    open: ["HLX-57", "Import a year of history in one go"], next: ["HLX-61", "Compare two periods side by side"], who: ["marvin", "howard", "rosa"] },
-  { key: "toolshed", name: "Toolshed", rel: "1.2", relName: "Lend to a neighbour", total: 5, done: 1, phase: "design", ask: "Q-12",
+  { key: "toolshed", name: "Toolshed", rel: "1.2", relName: "Lend to a neighbour", total: 5, done: 1, sessions: [D], at: 0, plan: null, ask: "Q-12",
     open: ["TSH-14", "Sign in without a password"], next: ["TSH-15", "Remind who has what"], who: ["tess"] },
   { key: "harbor", name: "Harbor", rel: "3.0", relName: "Berths on a map", total: 6, done: 6, ask: "A-7",
     open: null, next: ["3.1", "Winter storage, 4 features"], nextRelease: true, who: [] },

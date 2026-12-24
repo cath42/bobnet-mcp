@@ -1,20 +1,22 @@
 // BOB-359's prototype: Overview, an agent's detail (its page, or its row open in place), Efficiency. Sample data; every other screen is a stand-in.
-import { AGENTS, ASKS, NOW, PROBLEMS, PROJECTS, RUNS, WEEK } from "./data.js";
+import { AGENTS, ASKS, HELIX, NOW, PROBLEMS, PROJECTS, RUNS, WEEK } from "./data.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const P = (k) => PROJECTS.find((p) => p.key === k);
 const A = (id) => AGENTS.find((a) => a.id === id);
-const PHASES = ["design", "build", "review"], cap = (s) => s[0].toUpperCase() + s.slice(1);
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const AMBER = 150, RED = 200, FULL = 240, OVER = 2;
 
 // ---------- The prototype's own switches (kept per device) ----------
-const sw = { agent: "page", problems: "on", week: "hot" };
+const sw = { agent: "page", problems: "on", week: "hot", helix: "now" };
 try { Object.assign(sw, JSON.parse(localStorage.getItem("bob359") ?? "{}")); } catch { /* private mode: the defaults */ }
-const SWITCHES = [["agent", "An agent opens", [["page", "As a page"], ["row", "In place"]]], ["problems", "Problems", [["on", "Some"], ["off", "None"]]], ["week", "The week", [["hot", "Hot"], ["fine", "On pace"]]]];
+const SWITCHES = [["helix", "Helix", [["now", "Build C"], ["ahead", "Build B"], ["final", "Final plan"], ["none", "No plan"], ["long", "Long"], ["idle", "None open"]]], ["agent", "An agent opens", [["page", "As a page"], ["row", "In place"]]], ["problems", "Problems", [["on", "Some"], ["off", "None"]]], ["week", "The week", [["hot", "Hot"], ["fine", "On pace"]]]];
+if (!HELIX[sw.helix]) sw.helix = "now";
+const setHelix = () => Object.assign(P("helix"), HELIX[sw.helix]);
 let more = false;
 function drawSwitches() {
   $("#proto").innerHTML = `<div class="pt-tag"><b>Prototype</b> sample data</div>
-    ${SWITCHES.map(([k, label, opts], i) => `<div class="pt-set${i ? " pt-more" : ""}" role="group" aria-label="${label}"><span>${label}</span>${opts.map(([v, t]) => `<button type="button" data-k="${k}" data-v="${v}" aria-pressed="${sw[k] === v}">${t}</button>`).join("")}</div>`).join("")}
+    ${SWITCHES.map(([k, label, opts], i) => `<div class="pt-set${k === "agent" ? "" : " pt-more"}" data-set="${k}" role="group" aria-label="${label}"><span>${label}</span>${opts.map(([v, t]) => `<button type="button" data-k="${k}" data-v="${v}" aria-pressed="${sw[k] === v}">${t}</button>`).join("")}</div>`).join("")}
     <p class="pt-note pt-more">In the sample: Q-3 has waited 26 days and holds nothing, so the Overview only counts it.</p>
     <button type="button" class="pt-open" aria-expanded="${more}">${more ? "Less" : "More"}</button>`;
   $("#proto").classList.toggle("open", more);
@@ -25,7 +27,7 @@ $("#proto").addEventListener("click", (e) => {
   const { k, v } = b.dataset;
   sw[k] = v;
   try { localStorage.setItem("bob359", JSON.stringify(sw)); } catch { /* not kept */ }
-  drawSwitches(); $(`#proto [data-k="${k}"][data-v="${v}"]`).focus();
+  setHelix(); drawSwitches(); $(`#proto [data-k="${k}"][data-v="${v}"]`).focus();
   // The same agent, the other way.
   const [view, id] = route();
   if (k === "agent" && v === "row" && view === "agent") return location.replace(`#overview/${id}`);
@@ -35,20 +37,36 @@ $("#proto").addEventListener("click", (e) => {
 
 // ---------- Small drawings ----------
 const flagSvg = (on) => `<svg class="rt-flag${on ? " on" : ""}" viewBox="0 0 14 28" width="14" height="28" aria-hidden="true"><path class="pole" d="M2 3v23"/><path class="cloth" d="M2 4h10l-3 4 3 4H2z"/></svg>`;
-/** A release as a track: a block per feature, the open one as its three phases, the next one named, the flag at the end. */
-function track(p, link = true) {
-  const s = [], later = p.total - p.done - (p.open ? 1 : 0) - (p.nextRelease ? 0 : 1);
-  for (let i = 0; i < p.done; i++) s.push(`<i class="rt-f done"></i>`);
-  if (p.open) {
-    const at = PHASES.indexOf(p.phase);
-    s.push(`<${link ? `a href="#feature/${p.open[0]}" tabindex="-1" aria-hidden="true"` : "span"} class="rt-open${p.ask ? " held" : ""}">${PHASES.map((x, i) => `<span class="rt-ph" data-k="${x}" data-at="${i < at ? "past" : i === at ? "now" : "to"}">${cap(x)}</span>`).join("")}</${link ? "a" : "span"}>`);
-  }
-  if (!p.nextRelease) s.push(`<i class="rt-next">Next</i>`);
-  for (let i = 0; i < later; i++) s.push(`<i class="rt-f"></i>`);
-  s.push(flagSvg(p.done === p.total));
-  if (p.nextRelease) s.push(`<i class="rt-next rel">Next: ${p.next[0]}</i>`);
-  const said = `${p.rel}: ${p.done} of ${p.total} features done. ${p.open ? `Open: ${p.open[0]}, in ${p.phase}. ` : "None open. "}Next: ${p.next[0]}.`;
-  return `<div class="rt"><span class="vh">${said}</span>${s.join("")}</div>`;
+const nth = (n) => `${n}${n % 100 > 10 && n % 100 < 14 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
+/** 100% only when every feature is done. */
+const share = (p) => (p.done === p.total ? 100 : Math.min(99, Math.round((p.done / p.total) * 100)));
+/** The release: its figures over its picture, a block of the same width for every feature, so what's filled is the percentage. */
+function track(p) {
+  const s = [];
+  for (let i = 0; i < p.total; i++) s.push(`<i class="${i < p.done ? "done" : i === p.done && p.open ? "open" : ""}"></i>`);
+  return `<div class="rl"><p class="rl-n"><span><b>${p.done}</b> of <b>${p.total}</b> <span class="u">features done</span></span><b class="rl-p">${share(p)}%</b></p>
+    <div class="rt${p.total > 40 ? " many" : ""}" aria-hidden="true">${s.join("")}${flagSvg(p.done === p.total)}</div></div>`;
+}
+const MARK = {
+  done: `<svg viewBox="0 0 24 24"><path d="M7 12.5l3.4 3.4L17 9"/></svg>`,
+  now: `<svg viewBox="0 0 24 24"><path d="M9.5 7.2v9.6l7.6-4.8z"/></svg>`, plan: "",
+  grow: `<svg viewBox="0 0 24 24"><path d="M12 7.5v9M7.5 12h9"/></svg>`, final: "",
+};
+const named = ([k, l]) => `${cap(k)}${l ? ` ${l}` : ""}`;
+/** The open feature's sessions as a line with a stop for each. After the last planned one the line goes on, dotted, to a plus
+ *  (more may be added) or stops at a bar (final). With no plan recorded it ends at the session going on. */
+function sessions(p) {
+  const at = (i) => (i < p.at ? "done" : i === p.at ? "now" : "plan"), list = p.plan ? p.sessions : p.sessions.slice(0, p.at + 1);
+  const stops = list.map(([k, l], i) => ({ st: at(i), k, l })); if (p.plan) stops.push({ st: p.plan });
+  const say = { done: "done", now: "going on now", plan: "planned" };
+  return `<ol class="ss">${stops.map((s, i) => { const nx = stops[i + 1]?.st ?? "", l = i ? s.st : "";
+    return `<li data-st="${s.st}"${s.k ? ` data-k="${s.k}"` : ""} data-l="${l}" data-r="${nx}"><span class="ss-m" aria-hidden="true">${MARK[s.st]}</span>${s.k ? `<span class="ss-n">${cap(s.k)}${s.l ? ` <span>${s.l}</span>` : ""}</span><span class="vh">, ${say[s.st]}</span>`
+      : `<span class="ss-n" aria-hidden="true">${s.st === "grow" ? "maybe <span>more</span>" : "final"}</span><span class="vh">${s.st === "grow" ? "More may be added" : "The plan is final"}</span>`}</li>`; }).join("")}</ol>`;
+}
+function sayPlan(p) {
+  const now = `<b>Now ${named(p.sessions[p.at]).replace(/^./, (c) => c.toLowerCase())}</b>`, left = p.sessions.length - 1 - p.at;
+  if (!p.plan) return `${now}. <span class="np">No plan recorded.</span>`;
+  return `${now}, ${left ? `then ${left} more planned` : p.plan === "final" ? "the last one" : "last planned"}. ${p.plan === "final" ? "The plan is final." : "More may be added."}`;
 }
 const tone = (k) => (k >= RED ? "bad" : k >= AMBER ? "warn" : "ok");
 const pct = (k, of = FULL) => `${Math.min(100, (k / of) * 100).toFixed(1)}%`;
@@ -98,15 +116,16 @@ function agents(openId) {
   }).join("")}</ul><p class="key-l"><span class="kx" aria-hidden="true"><i></i><i></i></span>context: where it started, and now. The ticks are 150k and 200k.</p></div></section>`;
 }
 function project(p) {
-  return `<article class="pj"><div class="pj-h"><h3><a href="#project/${p.key}">${p.name}</a></h3><a class="pj-r" href="#roadmap/${p.key}"><b>${p.rel}</b> ${p.relName}</a>
-      ${p.open && p.ask ? `<a class="pj-ask" href="#ask/${p.ask}">Waits on you</a>` : ""}<span class="pj-c" aria-hidden="true"><b>${p.done}</b><span>of ${p.total}</span></span></div>
+  return `<article class="pj" id="pj-${p.key}"><div class="pj-h"><h3><a href="#project/${p.key}">${p.name}</a></h3><a class="pj-r" href="#roadmap/${p.key}"><b>${p.rel}</b> <span>${p.relName}</span></a>
+      ${p.open && p.ask ? `<a class="pj-ask" href="#ask/${p.ask}">Waits on you</a>` : ""}</div>
     ${track(p)}
-    <div class="pj-l">${p.open ? `<a href="#feature/${p.open[0]}" class="pj-o" data-k="${p.phase}"><span class="pj-k">Open</span><span class="pj-x"><b>${p.open[0]}</b> ${p.open[1]}</span></a>`
-      : p.nextRelease ? `<a href="#ask/${p.ask}" class="pj-o wait"><span class="pj-k">All done</span><span class="pj-x">Waits for your approval, ${p.ask}</span></a>` : `<span class="pj-o none"><span class="pj-k">Open</span><span class="pj-x">Nothing, not started</span></span>`}
-      <a href="${p.nextRelease ? `#roadmap/${p.key}` : `#feature/${p.next[0]}`}" class="pj-n"><span class="pj-k">Next</span><span class="pj-x"><b>${p.next[0]}</b> ${p.next[1]}</span></a></div>
+    ${p.open ? `<div class="of${p.ask ? " held" : ""}" style="--at:${((p.done + 0.5) / p.total).toFixed(4)}"><a class="of-t" href="#feature/${p.open[0]}"><span class="of-n">${nth(p.done + 1)}</span><span class="of-x"><b>${p.open[0]}</b> ${p.open[1]}</span></a>
+      ${sessions(p)}<p class="of-s">${sayPlan(p)}</p></div>`
+      : p.nextRelease ? `<a href="#ask/${p.ask}" class="pj-w"><b>All done.</b> Waits for your approval, ${p.ask}</a>` : `<p class="pj-0">No feature open</p>`}
+    <a href="${p.nextRelease ? `#roadmap/${p.key}` : `#feature/${p.next[0]}`}" class="pj-n"><span class="pj-k">Next</span><span class="pj-x"><b>${p.next[0]}</b> ${p.next[1]}</span></a>
     </article>`;
 }
-const overview = (id) => `<div class="o"><h1 class="vh">Overview</h1>${week()}${needs()}${problems()}${agents(id)}<section class="o-proj"><h2>Projects</h2><div class="pjs">${PROJECTS.map(project).join("")}</div></section></div>`;
+const overview = (id) => `<div class="o"><h1 class="vh">Overview</h1>${week()}${needs()}${problems()}${agents(id)}<section class="o-proj"><h2>Projects <span class="pt-names">sample names</span></h2><div class="pjs">${PROJECTS.map(project).join("")}</div></section></div>`;
 
 // ---------- An agent, the same content on its page and in its row ----------
 const m = (x) => `${x.toFixed(1)}M`;
@@ -189,7 +208,7 @@ function feature(ref) {
   const p = PROJECTS.find((x) => x.open?.[0] === ref || x.next[0] === ref); 
   if (!p) return ref === "BOB-204" ? stand("Share a type between two projects", `BOB-204, in BobNet. Held: it needs Helix 8.0 first.`, rowLinks([["#project/helix", "Helix", "The project it waits for"]])) : missing();
   const open = p.open?.[0] === ref;
-  return stand((open ? p.open : p.next)[1], `${ref}, in <a href="#project/${p.key}">${p.name}</a> ${p.rel}. ${open ? `In ${p.phase}.` : "Next up."}`, open ? rowLinks([...p.who.map((id) => [`#agent/${id}`, A(id).name, A(id).step]), ...(p.ask ? [[`#ask/${p.ask}`, p.ask, "Waits on you"]] : [])]) : "");
+  return stand((open ? p.open : p.next)[1], `${ref}, in <a href="#project/${p.key}">${p.name}</a> ${p.rel}. ${open ? `Now ${named(p.sessions[p.at]).toLowerCase()}.` : "Next up."}`, open ? rowLinks([...p.who.map((id) => [`#agent/${id}`, A(id).name, A(id).step]), ...(p.ask ? [[`#ask/${p.ask}`, p.ask, "Waits on you"]] : [])]) : "");
 }
 function ask(ref) { const q = ASKS.find((x) => x.ref === ref); if (!q) return missing();
   return stand(q.text, `${KIND[q.kind]} ${q.ref} from ${q.from}, <a href="#project/${q.project}">${P(q.project).name}</a>, ${q.age} ago. Holds ${q.holds}.`, `<div class="actions">${q.act.map((t, i) => `<button type="button" data-act class="${i ? "" : "primary"}">${t}</button>`).join("")}</div><p class="acted" role="status"></p>`); }
@@ -227,5 +246,7 @@ document.addEventListener("click", (e) => { if (e.target.closest("a[href^='#']")
 document.addEventListener("keydown", (e) => { if (e.key === " " && e.target.matches("a[role=button]")) { e.preventDefault(); e.target.click(); } });
 addEventListener("hashchange", () => draw(true));
 let w = innerWidth; addEventListener("resize", () => { if (innerWidth !== w) { w = innerWidth; for (const el of document.querySelectorAll(".lc")) lineChart(el); } });
-drawSwitches(); draw(true);
+setHelix(); drawSwitches(); draw(true);
+// The bare link opens on Helix's row; it only moves the page where the row isn't on the first screen (a phone).
+if (!location.hash) { const top = $("header").offsetHeight, row = $("#pj-helix").getBoundingClientRect(); if (row.bottom > innerHeight - $("#proto").offsetHeight - 10) scrollTo(0, row.top + scrollY - top - 44); }
 document.documentElement.dataset.now = NOW;
