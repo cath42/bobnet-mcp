@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex">
+  <title>BobNet Overview, prototype with sample data</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="overview.css">
+  <link rel="stylesheet" href="switches.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header>
+    <h1><a href="#overview">BobNet</a></h1>
+    <nav id="tabs" aria-label="Screens">
+      <a href="#projects">Projects</a>
+      <a href="#overview">Overview</a>
+      <a href="#needs">Needs you <span class="count" id="needs-n"></span></a>
+      <a href="#status">Status</a>
+      <a href="#roadmap">Roadmap</a>
+      <a href="#features">Features</a>
+      <a href="#triage">Triage</a>
+      <a href="#usage">Usage</a>
+    </nav>
+    <a class="conn" href="#laptops" data-state="live">live</a>
+  </header>
+  <main id="view" class="wide" tabindex="-1"></main>
+  <aside id="proto" aria-label="Prototype switches, not part of the design"></aside>
+</body>
+</html>

@@ -1,0 +1,10 @@
+/* The prototype's own switches. NOT the design: drawn unlike BobNet on purpose, and nothing here is built. */
+body { padding-bottom: 76px; }
+#proto { position: fixed; z-index: 9; left: 50%; bottom: 10px; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 16px); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 7px 12px; background: #26233a; color: #efedf8; border: 1px dashed #a79fdc; border-radius: 12px; font: 12.5px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; box-shadow: 0 6px 24px rgb(0 0 0 / .28); }
+.pt-tag { color: #c9c2f2; } .pt-tag b { color: #fff; } .pt-set { display: flex; align-items: center; } .pt-set span { margin-right: 8px; color: #c9c2f2; }
+#proto button { font: inherit; min-height: 32px; padding: 0 10px; border: 1px solid #6b639c; border-radius: 0; background: transparent; color: #efedf8; } #proto .pt-set button + button { border-left: 0; } #proto button[aria-pressed="true"] { background: #d8d2ff; color: #1d1a30; font-weight: 700; } #proto button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.pt-note { margin: 0; color: #c9c2f2; width: 0; min-width: 100%; } #proto .pt-open { display: none; border: 0; }
+@media (max-width: 1100px) {
+  #proto { width: calc(100vw - 16px); gap: 6px 8px; padding: 6px 10px; } .pt-more { display: none; } #proto.open .pt-more { display: flex; flex: 1 0 100%; } #proto .pt-open { display: block; min-height: 44px; margin-left: auto; padding: 0 6px; } #proto .pt-set button { min-height: 44px; } #proto.open .pt-open { order: 9; }
+}
+@media (max-width: 520px) { .pt-tag b { display: block; } .pt-set:not(.pt-more) span { display: none; } }
