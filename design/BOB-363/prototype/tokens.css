@@ -1,0 +1,75 @@
+/* BobNet's tokens (BOB-363). Every screen takes its type, space, colour, state and motion from here and nowhere else.
+   Light and dark follow the device. The header and the band under it are deep petrol in both: that is BobNet's face. */
+@font-face { font-family: "Instrument Sans"; src: url("fonts/instrument-sans.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
+
+:root {
+  color-scheme: light dark;
+  --font: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Type: seven steps, each with its line. Figures are proportional: the font's tabular 1 has a slab and looks like another typeface. Tabular only where digits line up in a column (.num). */
+  --t-hero: 700 34px/1.08 var(--font);   /* the one figure or verdict a screen is about */
+  --t-title: 700 26px/1.15 var(--font);  /* a screen's name */
+  --t-figure: 700 22px/1.15 var(--font); /* a figure in a card */
+  --t-head: 650 17px/1.3 var(--font);    /* a section, a card's name */
+  --t-body: 400 15px/1.45 var(--font);
+  --t-strong: 600 15px/1.4 var(--font);
+  --t-small: 400 13.5px/1.45 var(--font);
+  --t-label: 600 12px/1.35 var(--font);  /* under a picture, on a chip. Never smaller than this. */
+
+  /* Space: a 4 px step. */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s7: 32px; --s8: 40px;
+  --gutter: 16px;
+  --page: 1240px;
+  --tap: 44px;
+
+  --r-s: 6px; --r-m: 10px; --r-l: 16px; --r-full: 999px;
+
+  /* The band: the same in light and dark. */
+  --band: #0a262d; --band-2: #0f3a43; --on-band: #f2f9f8; --on-band-2: #a3c1c5; --band-line: rgb(255 255 255 / .13); --signal: #5ee6cf;
+  /* A state on the band, in light and dark: words in the light tone, on a faint wash of it. */
+  --ob-work: #a9ccff; --ob-done: #7fe0b2; --ob-you: #ffc466; --ob-bad: #ffb0a8; --ob-idle: #b9d0d3;
+
+  /* Surfaces */
+  --bg: #eaeff0; --surface: #ffffff; --sunk: #f3f6f7; --hover: #f1f6f6; --press: #e4ecec;
+  --line: #dbe4e5; --line-2: #b9c8ca; --text: #0d2026; --muted: #4f646a; --track: #dfe7e8;
+
+  /* What you can press */
+  --brand: #0a6370; --brand-2: #074e59; --brand-tint: #dff0f1; --on-brand: #ffffff;
+
+  /* States. Plain: words and icons. -fill: marks and bars. -tint: behind the words. */
+  --work: #1d60c8; --work-fill: #2b74e4; --work-tint: #e5eefc;
+  --done: #17734b; --done-fill: #1d9464; --done-tint: #dff3e9;
+  --you: #8c5200;  --you-fill: #d98309;  --you-tint: #fdefd6;
+  --bad: #b92a26;  --bad-fill: #d63f38;  --bad-tint: #fce9e7;
+  --idle: #4f646a; --idle-fill: #7e9196; --idle-tint: #e8eeef;
+  --on-fill: #ffffff;
+
+  /* Agents in one chart, by place, biggest first. Any two stay apart (OKLab 9 or more) in every type of colour vision; tools/colours.mjs checks it */
+  --c1: #0a6370; --c2: #8c3c07; --c3: #37158a; --c4: #1690ff; --c5: #551435; --c6: #93950b;
+
+  --e1: 0 1px 2px rgb(13 32 38 / .06), 0 0 0 1px rgb(13 32 38 / .05);
+  --e2: 0 1px 2px rgb(13 32 38 / .06), 0 6px 18px -6px rgb(13 32 38 / .16), 0 0 0 1px rgb(13 32 38 / .05);
+  --e3: 0 24px 60px -12px rgb(6 22 27 / .42), 0 0 0 1px rgb(13 32 38 / .08);
+
+  --ease: cubic-bezier(.2, .7, .2, 1); --fast: 120ms; --slow: 260ms;
+}
+@media (min-width: 760px) { :root { --gutter: 24px; --t-hero: 700 42px/1.05 var(--font); --t-title: 700 32px/1.12 var(--font); --t-figure: 700 25px/1.12 var(--font); } }
+@media (min-width: 1200px) { :root { --gutter: 32px; } }
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --band: #0c2329; --band-2: #113a43;
+    --bg: #0a1519; --surface: #13232a; --sunk: #0e1b20; --hover: #192c34; --press: #20373f;
+    --line: #243a42; --line-2: #3d555c; --text: #e8f1f1; --muted: #9ab0b4; --track: #22363c;
+    --brand: #6ad3d6; --brand-2: #93e4e5; --brand-tint: #11353b; --on-brand: #06272c;
+    --work: #8ab8ff; --work-fill: #3f83f0; --work-tint: #14294a;
+    --done: #6fd6a4; --done-fill: #259a69; --done-tint: #0f3425;
+    --you: #f5bd66;  --you-fill: #d98a1c;  --you-tint: #3a2809;
+    --bad: #ff9a91;  --bad-fill: #dc4a42;  --bad-tint: #421a18;
+    --idle: #9ab0b4; --idle-fill: #6d8388; --idle-tint: #1c2d32;
+    --c1: #6ad3d6; --c2: #f18919; --c3: #a68efe; --c4: #3468cb; --c5: #a55567; --c6: #d7f35c;
+    --e1: 0 0 0 1px #1d3037; --e2: 0 0 0 1px #20353c, 0 10px 24px -10px rgb(0 0 0 / .6); --e3: 0 0 0 1px #2c444c, 0 30px 70px -10px rgb(0 0 0 / .8);
+  }
+}
+@media (prefers-reduced-motion: reduce) { :root { --fast: 0ms; --slow: 0ms; } }
