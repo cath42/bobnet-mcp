@@ -1,6 +1,6 @@
 # BOB-359 design, session "prototype" (BOB-361): close, 2026-12-24
 
-**Need: casper**, through Peach: Peach asks for the verdict on the prototype (`board_ask`). Nothing for poe or Mario to ask him.
+**Need: casper**, on Q-35 (the verdict on the prototype), which Peach has asked. Nothing more for poe or Mario to ask Casper
 
 ## Built
 - Clickable prototype of the Overview, an agent's detail (own page and row in place, switchable) and Efficiency,
@@ -16,7 +16,7 @@ Daisy's land at 00:22 failed on 3 broker UI tests the commit doesn't touch, the 
 BOB-298). Mario took the same commit onto `mario/work` to land it after 01:30 with this file.
 
 ## Left
-- Casper's verdict (BOB-361 criterion 3), and Daisy's three questions, with Peach: Projects above Agents on the
+- Casper's verdict on Q-35, and Daisy's three questions, with Peach: Projects above Agents on the
   phone; 40k in 10 minutes as "growing fast"; answering in place leaving the Overview.
 - Q-34 (which release) was open when this session started.
 - Off scope: BOB-254 and BOB-298 are the same fault, and it cost a land again. For Peach to merge and order.
