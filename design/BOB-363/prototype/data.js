@@ -50,7 +50,7 @@ export const PROBLEMS = [
   { s: "failed", ic: "land", what: "Land failed", where: "BobNet", text: "Luigi’s land stopped at typecheck", age: "12 min", href: "#agent/luigi" },
   { s: "stalled", ic: "agents", what: "Agent stalled", where: "Helix", text: "Rosa hasn’t taken a turn", age: "42 min", href: "#agent/rosa" },
   { s: "failed", ic: "ci", what: "CI red", where: "Helix", text: "Tests on main, 3 failing", age: "25 min", href: "#project/helix/progress" },
-  { s: "held", ic: "lock", what: "Feature held", where: "BobNet", text: "BOB-204 needs Helix R14 first", age: "2 d", href: "#feature/bobnet/BOB-204" },
+  { s: "held", ic: "lock", what: "Feature held", where: "BobNet", text: "Nothing has started on BOB-204 since Q-10 was answered", age: "2 d", href: "#feature/bobnet/BOB-204" },
   { s: "quiet", ic: "quiet", what: "Laptop quiet", where: "Fieldnotes", text: "mini-1 stopped reporting", age: "38 min", href: "#laptops" },
 ];
 

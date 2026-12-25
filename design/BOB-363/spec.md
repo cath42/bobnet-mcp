@@ -25,6 +25,8 @@ A clickable prototype of every screen, with sample data, for Casper's verdict. N
 | waits for the run slot, not running, online | grey | clock, power, tick | as named |
 | planned, ready, draft, an open criterion | an empty ring | none | as named |
 
+Added for the build: **idle** (a lead between turns) is grey, with a pause (two bars) as its icon and the words "idle, waits for a message". The other states BOB-359's build adds, word for word, are in its spec, "States added for the build"; they take this look's colours and shapes. Two differ here: the week's empty state now says "it comes with the next run on a laptop", and the Agents list on a wide screen says "no usual yet", or "usual 1.0M, 3 sessions" with no flag, beside the tokens.
+
 What a row is (permission, question, action, bug, review) is its icon in a square; how much it matters is the square's colour: red holds work, amber is urgent, grey can wait. **Changed from BOB-359:** the session going on now was in its kind's colour (design orange, build blue). It is now always working's blue, so the state looks the same on an agent and on a project.
 
 ## Header and menu

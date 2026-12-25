@@ -32,7 +32,7 @@ export function stands(f) {
 const onIt = (k, ref) => agentsOn().filter((a) => a.project === k && a.feature === ref).map((a) => a.name);
 const names = (l) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l.at(-1)}`);
 const fLine = (k, f, { rel = false, n = null, pick = "" } = {}) => { const [st, word] = fstate(k, f), on = onIt(k, f.ref), special = ["working", "waiting", "held"].includes(st), r = f.rel && relOf(k, f.rel);
-  const say = `${special ? `<span class="st" data-t="${st === "working" ? "work" : st === "held" ? "bad" : "you"}">${word}</span>` : ""}<span>${f.ref === "BOB-204" && special ? "needs Helix R14 first" : stands(f)}</span>${on.length ? `<span>${names(on)} on it</span>` : ""}${rel ? `<span>${r ? r.ref : "not in a release"}</span>` : ""}`;
+  const say = `${special ? `<span class="st" data-t="${st === "working" ? "work" : st === "held" ? "bad" : "you"}">${word}</span>` : ""}<span>${f.ref === "BOB-204" && special ? "nothing has started since Q-10 was answered" : stands(f)}</span>${on.length ? `<span>${names(on)} on it</span>` : ""}${rel ? `<span>${r ? r.ref : "not in a release"}</span>` : ""}`;
   const in_ = `${mark(st, "s")}<span><span class="r-t"><span class="ref">${f.ref}</span> ${f.title}</span><span class="r-m">${say}</span></span>`;
   return `<li class="fl${f.s === "D" ? " is-d" : ""}" data-ref="${f.ref}">${n === null ? "" : `<span class="ord" aria-label="Order ${n}">${n}</span>`}<a class="row" href="#feature/${k}/${f.ref}">${in_}${pick ? "" : icon("right", "go")}</a>${pick}</li>`; };
 

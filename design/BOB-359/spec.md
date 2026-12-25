@@ -3,7 +3,8 @@
 A clickable prototype with sample data, for Casper's verdict. Nothing here is built. Criteria: BOB-359, 1 to 10. Revised 2026-12-24 after Casper's verdict (Q-35): the Projects part only.
 
 - `prototype/`: `index.html`, `app.js`, `data.js` (the sample), `style.css` (a copy of the dashboard's), **`overview.css`** (what the design adds; only style.css's tokens), `switches.css` (the prototype's own bar, never built).
-- `tools/shots.mjs`: takes `shots/` and runs the checks (page errors, sideways scroll, all links, Back, 44 px taps, what Helix's row says and draws in each state).
+- `shots/`: 00 to 15 are what Casper approved, kept as they were; their "BOB-204 needs Helix 8.0 first" is void (see Problems below). 16 on are the states added for the build.
+- `tools/shots.mjs`: takes 16 on and runs the checks, the new states' words included; `--all` takes the rest too (page errors, sideways scroll, all links, Back, 44 px taps, what Helix's row says and draws in each state).
 
 ## Overview
 
@@ -11,7 +12,7 @@ One column on a phone: the week, Needs you, Problems, Agents, Projects (Q-32's o
 
 | Part | What it shows | States |
 |---|---|---|
-| The week | The verdict first ("Running hot, runs out about Fri 10:00, 23 h before the reset"). A bar of what's used; the black mark is how much of the week is gone; what's used past the mark is amber. The reading's age. | hot (amber), on pace (green, where it lands). No 5-hour figure. |
+| The week | The verdict first ("Running hot, runs out about Fri 10:00, 23 h before the reset"). A bar of what's used; the black mark is how much of the week is gone; what's used past the mark is amber. The reading's age. | hot (amber), on pace (green, where it lands). Too early, no reading, used up: see "States added for the build". No 5-hour figure. |
 | Needs you | Red edge: holds work. Amber edge: marked urgent. Each with age and what it holds. The rest is one count and a link. | Nothing is there for being old: the sample's Q-3, 26 days, is only counted. |
 | Problems | What, where, how long; a tap goes to the agent, feature, project or laptop. | With none, there is no heading either. Green CI never shows. |
 | Agents | State, project, step; context as a bar (the lighter part is where it started, ticks at 150k and 200k). | Flags: over 150k amber, over 200k red, growing fast, 2 times the usual tokens or more. Flags only. |
@@ -58,6 +59,60 @@ The same content both ways, switched in the prototype's bar: its page (`#agent/<
 ## Efficiency
 
 From "Efficiency" beside Agents running. How much of the tokens went to fixes, then split by role, model, effort or all three. Each row: its runs, the share and tokens spent on fixes against the average, and blockers, majors, tasks sent back and fix sessions per 10 runs with the counts. Under 10 runs: hatched, "too few". It says that these go together, not that one causes the other. A row is the set-up of the agent whose work was reviewed, not the reviewer's.
+
+## States added for the build (BOB-374 to 376)
+
+Small additions to the approved design, from ADR 0022. Words in **bold** are exact; what changes with the data is in ‹ ›. In the prototype's bar: The week, Agents "Not known", Problems "Held". Checked at 390, 1024 and 1440, light and dark.
+
+### The week
+
+The first that is true, from the top:
+
+| State (shots) | When | Words | Drawing |
+|---|---|---|---|
+| no reading (17) | no laptop has a reading whose reset is still ahead | **This week** **No reading yet** **it comes with the next run on a laptop** | Words only: no bar, percentages or age, since the reset isn't known either |
+| used up (18) | `used` is 1 or more | **This week** **Used up** **until ‹Sat 09:00›**, **‹100›% used**, **‹73›% of the week gone**, **read ‹4 min› ago** | The verdict and the part past the mark are red. The bar stops at its end; the figure is the one read, 104% too |
+| too early (16) | `elapsed` under 12 h | **This week** **Too early to say** **a forecast comes after the week’s first 12 hours**, **‹6›% used**, **‹4›% of the week gone**, **read ‹4 min› ago** | The verdict in the text colour. The bar in one colour, also past the mark: amber would be a verdict |
+| hot, on pace | the rest | as approved | as approved |
+
+All of them go to Usage, where the same line stands on top.
+
+### An agent
+
+On its line in the Overview an unknown shows nothing: no flag and no note. Its page says it.
+
+| State (shots) | When | On the line | On its page |
+|---|---|---|---|
+| growth not known yet (21) | `grew_10m` is null | no growth flag | after the growth: **+‹47›k in ‹7 min›, too early to say if it grows fast**. If the field is absent (an older supervisor), only **+‹47›k in ‹7 min›** |
+| no usual (21) | in a session, no row in `usual` | no token flag | **‹0.3M›** **no usual to compare with yet**; under it **No ‹design› session by a ‹designer› has closed in ‹Fieldnotes› in the last 30 days.** No bar: there is nothing to draw it against |
+| under 5 sessions (22) | `usual.sessions` is 1 to 4 | no token flag, however far over | **‹2.4M›** **too few sessions to compare with**; the bar with **usual ‹1.0M›**, no "twice" tick, never amber; under it **Usual: the middle of only ‹3› ‹design› sessions by a ‹reviewer›. It takes 5 to compare.** With one: **Usual: the only ‹design› session by a ‹reviewer›. It takes 5 to compare.** |
+| outside a session (23) | the agent has no session | no token flag | the heading is **Tokens this run**, then **‹2.6M›** **no usual outside a session**. No bar, no note |
+| idle (20, 23) | `idle`, and nothing waits on Casper | **idle, waits for a message**, in grey, with a hollow grey dot | the same words beside its name |
+
+- **State, the first that is true:** waits on you, stalled, waits for the run slot, idle, working. An idle lead is counted under "Agents running", is never under Problems, and keeps its context flag.
+- An older supervisor sends no `idle` or `stalled`: the state is then **working**, never a guess from quiet time.
+
+### Efficiency (24)
+
+- **"About"** goes with every cost of fixes: **about ‹16›%** **of tokens went to fixing what a review sent back: about ‹44.1M› of ‹273M›, over ‹140› runs**, and in a row **about ‹38.7M› of ‹211M› went to fixes**. The row's percentage stands without it, beside those words. First of the notes: **“About”, because a run’s tokens are split evenly over the tasks it took on.**
+- **Findings with no builder** are the last line of the table's card, the same in every split: **‹9› more findings with no builder named:** **‹1 blocker, 6 majors and 2 tasks sent back›. Fixing them took about ‹3.2M›. They are in no row, nor in the ‹16›%.** A kind with none is left out, and so is the cost at 0. With one: **1 more finding with no builder named: 1 major. Fixing it took about ‹0.3M›. It is in no row, nor in the ‹16›%.** With none there is no line.
+- The page says "Last 30 days", as approved, so it reads `efficiency` with `days: 30` (the read's own default is 90).
+
+### Problems: a held feature (19)
+
+The label is always **Feature held**, with the project and the age. BobNet knows three ways, each after 2 hours:
+
+| From `status.stuck` | Words | Age since | A tap goes to |
+|---|---|---|---|
+| `answered_holding` | **Nothing has started on ‹BOB-204› since ‹Q-10› was answered** | the answer | the feature |
+| `answered_holding` with no feature | **‹Q-10› was answered, but what it holds isn’t done** | the answer | the ask |
+| `idle_sessions` | **Nobody is on ‹HLX-52›’s ‹build B›** | its last run's end | the feature |
+| `idle_features` | **‹TSH-9› is in progress, but nobody is on it** | its last session's end | the feature |
+
+- A feature in more than one of them has one row, the first in this order.
+- One feature waiting for another, or for another project's release, is recorded nowhere and never shown. The first row replaces the sample's "BOB-204 needs Helix … first".
+- A ref such as BOB-204 never breaks over two lines.
+- On a wide screen fewer than five problems share the whole width.
 
 ## Interaction
 

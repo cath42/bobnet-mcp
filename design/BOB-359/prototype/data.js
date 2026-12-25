@@ -5,6 +5,10 @@ export const NOW = "Thu 24 Dec, 11:04";
 export const WEEK = {
   hot: { used: 84, gone: 73, tone: "warn", say: "Running hot", more: "runs out about Fri 10:00, 23 h before the reset", age: "4 min" },
   fine: { used: 62, gone: 73, tone: "ok", say: "On pace", more: "lands near 85% at the reset, Sat 09:00", age: "4 min" },
+  // As if the week had begun today at 04:00: 7 of its 168 hours. Past the mark on purpose: nothing is judged yet.
+  early: { used: 6, gone: 4, tone: "", say: "Too early to say", more: "a forecast comes after the week’s first 12 hours", age: "4 min" },
+  used: { used: 100, gone: 73, tone: "bad", say: "Used up", more: "until Sat 09:00", age: "4 min" },
+  none: { tone: "", say: "No reading yet", more: "it comes with the next run on a laptop" },
 };
 
 /** An open feature's sessions, in order: [kind, label]. `at` is the one going on; before it done, after it planned.
@@ -50,9 +54,21 @@ export const PROBLEMS = [
   { what: "Land failed", where: "BobNet", text: "Luigi’s land stopped at typecheck", age: "12 min", href: "#agent/luigi" },
   { what: "Agent stalled", where: "Helix", text: "Rosa hasn’t taken a turn", age: "42 min", href: "#agent/rosa" },
   { what: "CI red", where: "Helix", text: "Tests on main, 3 failing", age: "25 min", href: "#project/helix" },
-  { what: "Feature held", where: "BobNet", text: "BOB-204 needs Helix 8.0 first", age: "2 d", href: "#feature/BOB-204" },
+  { what: "Feature held", where: "BobNet", text: "Nothing has started on BOB-204 since Q-10 was answered", age: "2 d", href: "#feature/BOB-204" },
   { what: "Laptop quiet", where: "Fieldnotes", text: "mini-1 stopped reporting", age: "38 min", href: "#laptops" },
 ];
+
+/** The three ways a feature is held, side by side (the switch "Held"). */
+export const HELD = [
+  PROBLEMS[3],
+  { what: "Feature held", where: "Helix", text: "Nobody is on HLX-52’s build B", age: "5 h", href: "#feature/HLX-52" },
+  { what: "Feature held", where: "Toolshed", text: "TSH-9 is in progress, but nobody is on it", age: "1 d", href: "#feature/TSH-9" },
+];
+export const HELD_FEATURES = {
+  "BOB-204": ["Share a type between two projects", "Nothing has started since Q-10 was answered, 2 d ago."],
+  "HLX-52": ["Round a total the way its rows are", "Its build B is open. Nobody has been on it for 5 h."],
+  "TSH-9": ["A photo for each thing", "In progress. Nobody has been on it for 1 d."],
+};
 
 /** `ctx`: [minutes ago, context in k], oldest first; the first is its starting context. `usual`: the middle of `n` runs of that role and kind. */
 export const AGENTS = [
@@ -75,6 +91,23 @@ export const AGENTS = [
     ctx: [[37, 26], [28, 33], [19, 39], [9, 43], [0, 46]], tokens: 0.7, usual: 1.8, n: 17,
     task: "Draw signing in without a password", cp: "Two directions sketched; goes on with the one both share", cpAge: "11 min" },
 ];
+
+/** What isn't known about an agent. `young`: under 10 minutes, so no growth. `n`: the sessions its usual rests on, under 5 so no flag; 0 is no usual.
+ *  Nils is a lead between turns, and in no session. */
+export const UNKNOWNS = [
+  { id: "nils", name: "Nils", project: "harbor", role: "lead", kind: null, step: "lead", state: "idle", laptop: "mbp-1", model: "Opus 5.5", effort: "medium",
+    ctx: [[212, 30], [160, 48], [101, 66], [38, 79], [21, 84], [0, 84]], tokens: 2.6, usual: null, n: 0,
+    task: "Take Harbor 3.0 to its approval", cp: "All 6 features done, approval asked as A-7", cpAge: "21 min" },
+  { id: "ada", name: "Ada", project: "fieldnotes", role: "designer", kind: "design", step: "design", feature: "FN-21", state: "working", laptop: "mbp-1", model: "Opus 5.5", effort: "high", young: true,
+    ctx: [[7, 24], [5, 41], [3, 58], [1, 66], [0, 71]], tokens: 0.3, usual: null, n: 0,
+    task: "Draw what is kept on the phone, and what isn’t", cp: "Read the criteria", cpAge: "3 min" },
+  { id: "piet", name: "Piet", project: "helix", role: "reviewer", kind: "design", step: "design", feature: "HLX-61", state: "working", laptop: "ubu1", model: "Opus 5.5", effort: "high",
+    ctx: [[64, 27], [49, 45], [33, 62], [18, 80], [0, 93]], tokens: 2.4, usual: 1.0, n: 3,
+    task: "Read the design against its criteria", cp: "4 of 7 criteria read", cpAge: "8 min" },
+];
+
+/** Findings no builder could be named for: in no row, and not in the share. */
+export const UNNAMED = { blockers: 1, majors: 6, back: 2, fixTokens: 3.2 };
 
 /** The last 30 days, by the set-up of the agent whose work was reviewed. tokens and fixTokens in millions. */
 export const RUNS = [

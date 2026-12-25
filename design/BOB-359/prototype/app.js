@@ -1,16 +1,16 @@
 // BOB-359's prototype: Overview, an agent's detail (its page, or its row open in place), Efficiency. Sample data; every other screen is a stand-in.
-import { AGENTS, ASKS, HELIX, NOW, PROBLEMS, PROJECTS, RUNS, WEEK } from "./data.js";
+import { AGENTS, ASKS, HELD, HELD_FEATURES, HELIX, NOW, PROBLEMS, PROJECTS, RUNS, UNKNOWNS, UNNAMED, WEEK } from "./data.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const P = (k) => PROJECTS.find((p) => p.key === k);
-const A = (id) => AGENTS.find((a) => a.id === id);
+const A = (id) => [...AGENTS, ...UNKNOWNS].find((a) => a.id === id);
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
-const AMBER = 150, RED = 200, FULL = 240, OVER = 2;
+const AMBER = 150, RED = 200, FULL = 240, OVER = 2, ENOUGH = 5;
 
 // ---------- The prototype's own switches (kept per device) ----------
-const sw = { agent: "page", problems: "on", week: "hot", helix: "now" };
+const sw = { agent: "page", problems: "on", week: "hot", helix: "now", agents: "known" };
 try { Object.assign(sw, JSON.parse(localStorage.getItem("bob359") ?? "{}")); } catch { /* private mode: the defaults */ }
-const SWITCHES = [["helix", "Helix", [["now", "Build C"], ["ahead", "Build B"], ["final", "Final plan"], ["none", "No plan"], ["long", "Long"], ["idle", "None open"]]], ["agent", "An agent opens", [["page", "As a page"], ["row", "In place"]]], ["problems", "Problems", [["on", "Some"], ["off", "None"]]], ["week", "The week", [["hot", "Hot"], ["fine", "On pace"]]]];
+const SWITCHES = [["helix", "Helix", [["now", "Build C"], ["ahead", "Build B"], ["final", "Final plan"], ["none", "No plan"], ["long", "Long"], ["idle", "None open"]]], ["agent", "An agent opens", [["page", "As a page"], ["row", "In place"]]], ["problems", "Problems", [["on", "Some"], ["held", "Held"], ["off", "None"]]], ["agents", "Agents", [["known", "Known"], ["unknown", "Not known"]]], ["week", "The week", [["hot", "Hot"], ["fine", "On pace"], ["early", "First 12 h"], ["used", "Used up"], ["none", "No reading"]]]];
 if (!HELIX[sw.helix]) sw.helix = "now";
 const setHelix = () => Object.assign(P("helix"), HELIX[sw.helix]);
 let more = false;
@@ -75,24 +75,27 @@ function ctxMeter(a) {
   const now = a.ctx.at(-1)[1], start = a.ctx[0][1];
   return `<span class="cm" data-tone="${tone(now)}"><span class="cm-n"><b>${now}k</b></span><span class="cm-b" aria-hidden="true"><i class="now" style="width:${pct(now)}"></i><i class="start" style="width:${pct(start)}"></i><u style="left:${pct(AMBER)}"></u><u class="r" style="left:${pct(RED)}"></u></span></span>`;
 }
-const over = (a) => a.tokens / a.usual;
+const over = (a) => (a.usual ? a.tokens / a.usual : 0);
+/** Flagged only against a usual that rests on enough sessions. */
+const heavy = (a) => a.n >= ENOUGH && over(a) >= OVER;
 function flags(a) {
   const k = a.ctx.at(-1)[1], f = [];
   if (k >= AMBER) f.push([tone(k), "◆", `context over ${k >= RED ? RED : AMBER}k`]);
   if (a.fast) f.push(["warn", "↗", `growing fast, ${a.fast}`]);
-  if (over(a) >= OVER) f.push(["warn", "×", `${over(a).toFixed(1)} times the usual tokens`]);
+  if (heavy(a)) f.push(["warn", "×", `${over(a).toFixed(1)} times the usual tokens`]);
   return f.map(([t, i, s]) => `<span class="fl" data-tone="${t}"><i aria-hidden="true">${i}</i>${s}</span>`).join("");
 }
 const stalled = (a) => a.id === "rosa" && sw.problems === "on";
-const STATE = { working: ["ok", "working"], waiting: ["warn", "waits on you"], run: ["run", "waits for the run slot"] };
+const STATE = { working: ["ok", "working"], waiting: ["warn", "waits on you"], run: ["run", "waits for the run slot"], idle: ["idle", "idle, waits for a message"] };
 const stateOf = (a) => (stalled(a) ? ["bad", "stalled, no turn for 42 min"] : STATE[a.state]);
 
 // ---------- Overview ----------
 function week() {
-  const w = WEEK[sw.week], base = Math.min(w.used, w.gone);
+  const w = WEEK[sw.week], judged = !!w.tone, base = judged ? Math.min(w.used, w.gone) : w.used;
+  if (w.used === undefined) return `<a class="wk none" href="#usage"><span class="wk-say"><span class="wk-t">This week</span><b>${w.say}</b><span class="wk-more">${w.more}</span></span></a>`;
   return `<a class="wk" href="#usage" data-tone="${w.tone}">
     <span class="wk-say"><span class="wk-t">This week</span><b>${w.say}</b><span class="wk-more">${w.more}</span></span>
-    <span class="wk-d"><span class="wk-bar" aria-hidden="true"><i style="width:${base}%"></i>${w.used > w.gone ? `<i class="ahead" style="left:${w.gone}%;width:${w.used - w.gone}%"></i>` : ""}<u style="left:${w.gone}%"></u></span>
+    <span class="wk-d"><span class="wk-bar" aria-hidden="true"><i style="width:${base}%"></i>${judged && w.used > w.gone ? `<i class="ahead" style="left:${w.gone}%;width:${w.used - w.gone}%"></i>` : ""}<u style="left:${w.gone}%"></u></span>
       <span class="wk-l"><span><b>${w.used}%</b> used</span><span class="wk-g"><i aria-hidden="true"></i><b>${w.gone}%</b> of the week gone</span></span></span>
     <span class="wk-age">read ${w.age} ago</span></a>`;
 }
@@ -104,10 +107,11 @@ function needs() {
   return `<section class="o-needs"><h2>Needs you</h2><div class="box"><ul class="o-rows">${top.map(askRow).join("")}</ul>
     <a class="foot" href="#needs"><span><b>${rest}</b> more can wait</span><span aria-hidden="true">→</span></a></div></section>`;
 }
-const problems = () => (sw.problems === "off" ? "" : `<section class="o-prob"><h2>Problems</h2><ul class="pb">${PROBLEMS.map((p) => `<li><a href="${p.what.startsWith("Agent") || p.what.startsWith("Land") ? agentHref(p.href.split("/")[1]) : p.href}"><b>${p.what}</b><span class="pb-a">${p.age}</span><span class="pb-t">${p.text}</span><span class="pb-w">${p.where}</span></a></li>`).join("")}</ul></section>`);
+const problems = () => (sw.problems === "off" ? "" : `<section class="o-prob"><h2>Problems</h2><ul class="pb">${(sw.problems === "held" ? HELD : PROBLEMS).map((p) => `<li><a href="${p.what.startsWith("Agent") || p.what.startsWith("Land") ? agentHref(p.href.split("/")[1]) : p.href}"><b>${p.what}</b><span class="pb-a">${p.age}</span><span class="pb-t">${p.text}</span><span class="pb-w">${p.where}</span></a></li>`).join("")}</ul></section>`);
 const agentHref = (id) => (sw.agent === "page" ? `#agent/${id}` : `#overview/${id}`);
+const running = () => (sw.agents === "unknown" ? UNKNOWNS : AGENTS);
 function agents(openId) {
-  return `<section class="o-agents"><h2>Agents running <span class="count">${AGENTS.length}</span><a class="h-link" href="#efficiency">Efficiency →</a></h2><div class="box"><ul class="o-rows">${AGENTS.map((a) => {
+  return `<section class="o-agents"><h2>Agents running <span class="count">${running().length}</span><a class="h-link" href="#efficiency">Efficiency →</a></h2><div class="box"><ul class="o-rows">${running().map((a) => {
     const [t, say] = stateOf(a), open = sw.agent === "row" && openId === a.id, f = flags(a);
     return `<li class="${open ? "is-open" : ""}" id="row-${a.id}"><a class="ag" data-fk="ag-${a.id}" href="${open ? "#overview" : agentHref(a.id)}"${sw.agent === "row" ? ` role="button" aria-expanded="${open}"` : ""}>
       <i class="sd" data-tone="${t}" aria-hidden="true"></i><span class="ag-n"><b>${a.name}</b> <span>${P(a.project).name} · ${a.step}</span></span>${ctxMeter(a)}
@@ -130,17 +134,24 @@ const overview = (id) => `<div class="o"><h1 class="vh">Overview</h1>${week()}${
 // ---------- An agent, the same content on its page and in its row ----------
 const m = (x) => `${x.toFixed(1)}M`;
 const ago = (min) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`);
+/** Tokens against the usual. With no usual there is nothing to draw against; under 5 sessions it is shown with its count, and nothing is judged. */
+function spent(a) {
+  const r = over(a), hot = heavy(a), few = a.n > 0 && a.n < ENOUGH, scale = Math.max(a.tokens, (a.usual ?? 0) * 2) * 1.12;
+  const say = !a.kind ? "no usual outside a session" : !a.n ? "no usual to compare with yet" : few ? "too few sessions to compare with" : hot ? `${r.toFixed(1)} times the usual` : r > 1.15 ? "a little over the usual" : r < 0.85 ? "under the usual so far" : "about the usual";
+  const note = !a.kind ? "" : !a.n ? `No ${a.kind} session by a ${a.role} has closed in ${P(a.project).name} in the last 30 days.` : few ? `Usual: ${a.n === 1 ? `the only ${a.kind} session` : `the middle of only ${a.n} ${a.kind} sessions`} by a ${a.role}. It takes ${ENOUGH} to compare.` : `Usual: the middle of the last ${a.n} ${a.kind} sessions by a ${a.role}.`;
+  return `<section class="dt-t"><h3>${a.kind ? "Tokens this session" : "Tokens this run"}</h3><div class="dt-f"><span data-tone="${hot ? "warn" : ""}"><b>${m(a.tokens)}</b> ${say}</span></div>
+      ${a.n ? `<div class="tk" aria-hidden="true"><i data-hot="${hot}" style="width:${pct(a.tokens, scale)}"></i><u style="left:${pct(a.usual, scale)}"><span>usual ${m(a.usual)}</span></u>${few ? "" : `<u class="two" style="left:${pct(a.usual * 2, scale)}"><span>twice</span></u>`}</div>` : ""}
+      ${note ? `<p class="dt-n">${note}</p>` : ""}</section>`;
+}
 function detail(a) {
-  const now = a.ctx.at(-1)[1], start = a.ctx[0][1], q = a.ask && ASKS.find((x) => x.ref === a.ask), r = over(a), scale = Math.max(a.tokens, a.usual * 2) * 1.12, hot = r >= OVER;
+  const now = a.ctx.at(-1)[1], start = a.ctx[0][1], q = a.ask && ASKS.find((x) => x.ref === a.ask);
   return `<div class="dt">
     ${q ? `<a class="dt-ask" href="#ask/${q.ref}"><span><b>Waits on you</b> for ${q.age}</span><span>${q.text}</span><span class="go">Answer →</span></a>` : ""}
-    <section class="dt-c"><h3>Context</h3><div class="dt-f"><span><b>${start}k</b>at the start</span><span class="arr" aria-hidden="true">→</span><span data-tone="${tone(now)}"><b>${now}k</b>now</span><span class="dt-g">+${now - start}k in ${ago(a.ctx[0][0])}${a.fast ? `, <em>${a.fast.replace("+", "").replace(" in ", " of it in the last ")}</em>` : ""}</span></div>
+    <section class="dt-c"><h3>Context</h3><div class="dt-f"><span><b>${start}k</b>at the start</span><span class="arr" aria-hidden="true">→</span><span data-tone="${tone(now)}"><b>${now}k</b>now</span><span class="dt-g">+${now - start}k in ${ago(a.ctx[0][0])}${a.fast ? `, <em>${a.fast.replace("+", "").replace(" in ", " of it in the last ")}</em>` : a.young ? ", too early to say if it grows fast" : ""}</span></div>
       <div class="lc" data-agent="${a.id}"></div></section>
-    <section class="dt-t"><h3>Tokens this session</h3><div class="dt-f"><span data-tone="${hot ? "warn" : ""}"><b>${m(a.tokens)}</b>${hot ? `${r.toFixed(1)} times the usual` : r > 1.15 ? "a little over the usual" : r < 0.85 ? "under the usual so far" : "about the usual"}</span></div>
-      <div class="tk" aria-hidden="true"><i data-hot="${hot}" style="width:${pct(a.tokens, scale)}"></i><u style="left:${pct(a.usual, scale)}"><span>usual ${m(a.usual)}</span></u><u class="two" style="left:${pct(a.usual * 2, scale)}"><span>twice</span></u></div>
-      <p class="dt-n">Usual: the middle of the last ${a.n} ${a.kind} sessions by a ${a.role}.</p></section>
+    ${spent(a)}
     <section class="dt-i"><h3>What it’s doing</h3><dl>
-      <div><dt>Task</dt><dd><a href="#feature/${a.feature}">${a.feature}</a> ${a.step}: ${a.task}</dd></div>
+      <div><dt>Task</dt><dd>${a.feature ? `<a href="#feature/${a.feature}">${a.feature}</a> ${a.step}: ` : ""}${a.task}</dd></div>
       <div><dt>Last checkpoint</dt><dd>${a.cp} <span class="muted">${a.cpAge} ago</span></dd></div>
       <div><dt>Model, effort</dt><dd>${a.model}, ${a.effort}</dd></div>
       <div><dt>Waiting request</dt><dd>${q ? `<a href="#ask/${q.ref}">${q.ref}</a>, ${q.age}` : "None"}</dd></div></dl>
@@ -180,6 +191,12 @@ function lineChart(el) {
 // ---------- Efficiency ----------
 const SPLITS = { role: ["Role", (r) => r.role], model: ["Model", (r) => r.model], effort: ["Effort", (r) => cap(r.effort)], all: ["All three", (r) => `${r.role}, ${r.model}, ${r.effort}`] };
 const FEW = 10;
+/** Findings in no row: each kind that has any, and what fixing them took. Nothing at all when there are none. */
+function unnamed(avg) {
+  const u = UNNAMED, n = u.blockers + u.majors + u.back, c = (x, s, p) => (x ? [`${x} ${x === 1 ? s : p}`] : []);
+  const l = [...c(u.blockers, "blocker", "blockers"), ...c(u.majors, "major", "majors"), ...c(u.back, "task sent back", "tasks sent back")];
+  return n ? `<p class="ef-un"><b>${n} more ${n === 1 ? "finding" : "findings"} with no builder named:</b> ${l.length > 1 ? `${l.slice(0, -1).join(", ")} and ${l.at(-1)}` : l[0]}. ${u.fixTokens ? `Fixing ${n === 1 ? "it" : "them"} took about ${m(u.fixTokens)}. ` : ""}${n === 1 ? "It is" : "They are"} in no row, nor in the ${Math.round(avg)}%.</p>` : "";
+}
 function efficiency(by = "role") {
   if (!SPLITS[by]) by = "role";
   const sum = (rows) => rows.reduce((t, r) => { for (const k of ["runs", "blockers", "majors", "back", "fixes", "fixTokens", "tokens"]) t[k] = (t[k] ?? 0) + r[k]; return t; }, {});
@@ -187,13 +204,14 @@ function efficiency(by = "role") {
   const all = sum(RUNS), share = (g) => (g.fixTokens / g.tokens) * 100, max = 32, avg = share(all), rate = (n, g) => ((n / g.runs) * 10).toFixed(1);
   const cell = (label, n, g) => `<td class="ef-c" data-label="${label}"><b>${rate(n, g)}</b><span>${n} in all</span></td>`;
   return `<div class="pg"><a class="back" href="#overview">‹ Overview</a><div class="pg-h"><h2 class="big">Efficiency</h2><p>How much work came back, by how the agent was set up. Last 30 days, every project.</p></div>
-    <section class="ef-top"><div class="ef-big"><b>${Math.round(avg)}%</b><span>of tokens went to fixing what a review sent back: ${m(all.fixTokens)} of ${all.tokens}M, over ${all.runs} runs</span></div><div class="ef-bar" aria-hidden="true"><i style="width:${avg}%"></i></div></section>
+    <section class="ef-top"><div class="ef-big"><b><small>about</small> ${Math.round(avg)}%</b><span>of tokens went to fixing what a review sent back: about ${m(all.fixTokens)} of ${all.tokens}M, over ${all.runs} runs</span></div><div class="ef-bar" aria-hidden="true"><i style="width:${avg}%"></i></div></section>
     <div class="ef-s"><span>Split by</span><div class="seg" role="group" aria-label="Split by">${Object.entries(SPLITS).map(([k, [t]]) => `<a class="sg-a" href="#efficiency/${k}"${k === by ? ' aria-current="true"' : ""}>${t}</a>`).join("")}</div></div>
     <div class="box ef-w"><table class="ef"><thead><tr><th>${SPLITS[by][0] === "All three" ? "Role, model, effort" : SPLITS[by][0]}</th><th>Tokens spent on fixes, of all it used</th><th>Blockers</th><th>Majors</th><th>Tasks sent back</th><th>Fix sessions</th></tr></thead><tbody>
     ${groups.map((g) => `<tr class="${g.runs < FEW ? "few" : ""}${share(g) > avg ? " above" : ""}"><th scope="row"><b>${g.name}</b><span>${g.runs} runs${g.runs < FEW ? ", too few" : ""}</span></th>
-      <td class="ef-b"><span class="ef-n"><b>${Math.round(share(g))}%</b> <span>${m(g.fixTokens)} of ${g.tokens}M went to fixes</span></span><span class="ef-m" aria-hidden="true"><i style="width:${(share(g) / max) * 100}%"></i><u style="left:${(avg / max) * 100}%"></u></span></td>
-      ${cell("Blockers", g.blockers, g)}${cell("Majors", g.majors, g)}${cell("Sent back", g.back, g)}${cell("Fix sessions", g.fixes, g)}</tr>`).join("")}</tbody></table></div>
-    <div class="ef-notes"><p>Blockers, majors, tasks sent back and fix sessions are per 10 runs, with the count under each. The tick is the average of all runs; amber is above it.</p>
+      <td class="ef-b"><span class="ef-n"><b>${Math.round(share(g))}%</b> <span>about ${m(g.fixTokens)} of ${g.tokens}M went to fixes</span></span><span class="ef-m" aria-hidden="true"><i style="width:${(share(g) / max) * 100}%"></i><u style="left:${(avg / max) * 100}%"></u></span></td>
+      ${cell("Blockers", g.blockers, g)}${cell("Majors", g.majors, g)}${cell("Sent back", g.back, g)}${cell("Fix sessions", g.fixes, g)}</tr>`).join("")}</tbody></table>
+    ${unnamed(avg)}</div>
+    <div class="ef-notes"><p>“About”, because a run’s tokens are split evenly over the tasks it took on.</p><p>Blockers, majors, tasks sent back and fix sessions are per 10 runs, with the count under each. The tick is the average of all runs; amber is above it.</p>
       <p><b>These go together; it isn’t shown that one causes the other.</b> Harder features may be given to one set-up more than another.</p></div></div>`;
 }
 
@@ -206,7 +224,7 @@ function projectPage(k) { const p = P(k); if (!p) return missing();
 const roadmap = (k) => { const ps = k ? PROJECTS.filter((p) => p.key === k) : PROJECTS; return ps.length ? stand("Roadmap", k ? ps[0].name : "Every project", ps.map((p) => `<div class="pj solo"><h3><a href="#project/${p.key}">${p.name}</a> <span class="muted">${p.rel} ${p.relName}</span></h3>${track(p)}</div>`).join("")) : missing(); };
 function feature(ref) {
   const p = PROJECTS.find((x) => x.open?.[0] === ref || x.next[0] === ref); 
-  if (!p) return ref === "BOB-204" ? stand("Share a type between two projects", `BOB-204, in BobNet. Held: it needs Helix 8.0 first.`, rowLinks([["#project/helix", "Helix", "The project it waits for"]])) : missing();
+  if (!p) return HELD_FEATURES[ref] ? stand(HELD_FEATURES[ref][0], `${ref}. ${HELD_FEATURES[ref][1]}`, "") : missing();
   const open = p.open?.[0] === ref;
   return stand((open ? p.open : p.next)[1], `${ref}, in <a href="#project/${p.key}">${p.name}</a> ${p.rel}. ${open ? `Now ${named(p.sessions[p.at]).toLowerCase()}.` : "Next up."}`, open ? rowLinks([...p.who.map((id) => [`#agent/${id}`, A(id).name, A(id).step]), ...(p.ask ? [[`#ask/${p.ask}`, p.ask, "Waits on you"]] : [])]) : "");
 }

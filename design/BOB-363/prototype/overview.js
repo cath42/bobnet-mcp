@@ -18,7 +18,7 @@ export const problemsOn = () => (S.view === "empty" || S.problems === "off" ? []
 export function week(href = "#usage") {
   if (S.view === "loading") return `<div class="wk"><p class="wk-say"><span class="wk-t">This week</span><b class="wk-v dim">Reading…</b></p><span class="wk-bar"></span></div>`;
   if (S.view === "error") return `<div class="wk"><p class="wk-say"><span class="wk-t">This week</span><b class="wk-v dim">Not known</b><span class="wk-more">The usage reading couldn’t be read</span></p></div>`;
-  if (S.view === "empty") return `<div class="wk"><p class="wk-say"><span class="wk-t">This week</span><b class="wk-v dim">No reading yet</b><span class="wk-more">It comes with the first run on a laptop</span></p></div>`;
+  if (S.view === "empty") return `<div class="wk"><p class="wk-say"><span class="wk-t">This week</span><b class="wk-v dim">No reading yet</b><span class="wk-more">It comes with the next run on a laptop</span></p></div>`;
   const w = WEEK[S.week], hot = w.tone === "warn", in_ = `<span class="wk-say"><span class="wk-t">This week <span class="wk-age">read ${w.age} ago</span></span><b class="wk-v" data-hot="${hot}">${w.say}</b><span class="wk-more">${w.more}</span></span>
     <span class="wk-d"><span class="wk-bar" aria-hidden="true"><i style="width:${Math.min(w.used, w.gone)}%"></i>${w.used > w.gone ? `<i class="ahead" style="left:${w.gone}%;width:${w.used - w.gone}%"></i>` : ""}<u style="left:${w.gone}%"></u></span>
       <span class="wk-l"><span><b>${w.used}%</b> used</span><span class="wk-g"><i aria-hidden="true"></i><b>${w.gone}%</b> of the week gone</span></span></span>`;
