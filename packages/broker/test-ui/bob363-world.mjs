@@ -129,8 +129,9 @@ function point(m) {
   const share = (k) => ({ session: ss("HLX-57", SPANS[k][0], SPANS[k][1]), feature_title: LONG, raw: (m * M) / (3 + k), weighted: (m * 2 * M) / (3 + k) });
   return { raw: tok(m * M), weighted: m * 2 * M, unknown: 0, calls: m ? 300 : 0, by_model: m ? [{ model: "claude-opus-5-5", raw: m * M, weighted: m * 2 * M }] : [], by_role: m ? [{ role: "builder", calls: 200, raw: m * M, weighted: m * 2 * M }] : [], top: m ? [...many(3, share), { session: null, feature_title: null, raw: m * 1e5, weighted: m * 2e5 }] : [] };
 }
+// The second project spends as the real board's largest does: its scale goes to "800.0M", the widest there is.
 const usage = (op, bare) => ({ weights: { read_at: "2026-12-01", rows: [{ model: "claude-opus-5-5", alias: "opus", input: 2, output: 2, cache_read: 2, cache_write: 2 }] }, tz: op.tz, days: many(op.days, (i) => day(op.days - 1 - i)),
-  projects: PROJECTS.filter((p) => !op.project || p.key === op.project).map((p, n) => ({ project: p.key, name: p.name, lost: n || bare ? 0 : 2, points: many(op.days, (i) => point(bare ? 0 : SPENT[(i + n * 5) % 14])) })) });
+  projects: PROJECTS.filter((p) => !op.project || p.key === op.project).map((p, n) => ({ project: p.key, name: p.name, lost: n || bare ? 0 : 2, points: many(op.days, (i) => point(bare ? 0 : SPENT[(i + n * 5) % 14] * (n === 1 ? 7 : 1))) })) });
 const usageDay = (op) => ({ project: op.project, day: op.day, days: [], lost: 0, runs: many(6, (i) => ({ id: `u_${i}`, agent: AGENTS[i % 5], role: i % 2 ? "builder" : "architect", session: ss("HLX-57", "build", "C"), model: "claude-opus-5-5", started_at: iso(900 - i * 60), ended_at: iso(800 - i * 60), resumed: false, first: 1, ctx: { calls: 60, pts: many(60, (k) => 30_000 + k * 1500) } })),
   baseline: { total: { days: 14, calls: 300, p50: { calls: 300, pts: many(300, (i) => 60_000 + i * 300) } }, roles: [] } });
 const count = (runs, used, fixes, found = [0, 0, 0, 0]) => ({ runs, built: (used - fixes) * M, fixes: fixes * M, blockers: found[0], majors: found[1], sent_back: found[2], fix_sessions: found[3] });

@@ -2,7 +2,7 @@
 // step's screenshots, and the checks every step is done by (design/BOB-363/spec.md, 2.8, "Each step is done when" 2). They go
 // over every address: those below and each one a link on them leads to. No sideways scroll at 360, 390 and 768 px, no page or
 // console error, nothing the Worker's own content policy refuses, 44 px taps at 390 and 768, no list whose words lie
-// under its arrow, contrast by WCAG AA in light and dark, an icon on its disc 3 to 1.
+// under its arrow, no word on a drawing cut by its edge, contrast by WCAG AA in light and dark, an icon on its disc 3 to 1.
 //   node test-ui/shots-bob363.mjs              writes the shots, then checks. The repo keeps each at 390, light and dark, and at
 //                                              1440 light (test-ui/shots/BOB-363/); its other widths go to bob363-shots in the
 //                                              system's temporary folder, to be looked at and not committed
@@ -169,6 +169,13 @@ const tight = () => {
     return wide <= room + 1 || (right >= ARROW && cs.textOverflow === "ellipsis" && room >= LEFT) ? [] : [[window.__name(el), `"${words.slice(0, 30)}" ${Math.round(wide)} px in ${Math.round(room)}`]];
   });
 };
+/** A drawing's words that its own edge cuts: "800.0M" on a scale read "300.0M". */
+const cutOff = () => [...document.querySelectorAll("#view svg text, dialog[open] svg text")].flatMap((el) => {
+  const svg = el.ownerSVGElement;
+  if (!el.getClientRects().length || !el.textContent.trim() || getComputedStyle(svg).overflow === "visible") return [];
+  const t = el.getBoundingClientRect(), r = svg.getBoundingClientRect(), by = Math.max(r.left - t.left, t.right - r.right);
+  return by > 0.5 ? [[`svg text.${el.getAttribute("class") ?? ""} in ${window.__name(svg)}`, `"${el.textContent.trim().slice(0, 30)}" by ${by.toFixed(1)} px`]] : [];
+});
 /** Words under WCAG AA on what is behind them: 4.5, or 3 when large; an icon on its disc or tile: 3. */
 const faint = () => {
   const g = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true }), said = new Map();
@@ -216,6 +223,7 @@ async function look(page, where, width, scheme) {
   }
   if (scheme === "light" && (width === 390 || width === 768)) for (const [name, what] of await page.evaluate(small)) note("tap", name, what, where);
   if (scheme === "light") for (const [name, what] of await page.evaluate(tight)) note("list", name, what, where);
+  if (scheme === "light") for (const [name, what] of await page.evaluate(cutOff)) note("cut", name, what, where);
   if (width === 390 || width === 1440) for (const [name, what] of await page.evaluate(faint)) note(`contrast, ${scheme}`, name, what, where);
 }
 

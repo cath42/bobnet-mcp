@@ -2683,11 +2683,13 @@ function dayParts(pt) {
   const rest = Math.max(0, usageFigure(pt) - named.reduce((n, e) => n + e.v, 0));
   return [...named.map((e, rank) => ({ ...e, rank, id: e.session ? partId(e.session) : "none" })), ...(rest > 0 ? [{ session: null, rest: true, v: rest, rank: 3, id: "rest" }] : [])];
 }
+/** The room at a chart's left for its scale: "800.0M" in the page's font, whole. 46 cut its first digit (BOB-403). */
+const SCALE_W = 54;
 /** One project's days as bars, on its own scale, each in its sessions' parts: a spike in warn with its value, today's lighter, the picked one outlined. */
 function usageBars(key, series, days, W) {
   const { vals, spikes } = usageFigures(series, days);
   const max = Math.max(1, ...vals) * 1.12, step = niceStep(max, 4), top = Math.ceil(max / step) * step;
-  const H = 160, L = 46, R = 8, B = 22, T = 18, bw = (W - L - R) / days.length;
+  const H = 160, L = SCALE_W, R = 8, B = 22, T = 18, bw = (W - L - R) / days.length;
   const x = (i) => L + i * bw, y = (v) => T + (1 - v / top) * (H - T - B);
   const any = vals.some((v) => v > 0), picked = state.usageDay.get(key), today = localDay(brokerNow());
   if (!any) return h("p", { class: "u-none" }, `No tokens in these ${days.length} days.`);
@@ -2875,7 +2877,7 @@ const thin = (ps) => (ps.length <= 800 ? ps : Array.from({ length: 800 }, (_, i)
 const callsSaid = (n) => `${fmtInt.format(n)} ${n === 1 ? "call" : "calls"}`;
 /** A day's lines drawn by call: the day's (broken where a new run starts), the baseline's dashed, the band. `x` is a call, 1-based. */
 function callGraph({ fk, said, calls, line, resets = [], base, band, W, H, unit, summed }) {
-  const L = 46, R = 10, T = 10, B = 22, xMax = Math.max(2, calls, base.calls, band?.[2].calls ?? 0);
+  const L = SCALE_W, R = 10, T = 10, B = 22, xMax = Math.max(2, calls, base.calls, band?.[2].calls ?? 0);
   const pts = (l) => l.pts.map((v, i) => [callAt(l, i), v]);
   const basePts = pts(base), lo = band ? pts(band[0]) : [], hi = band ? pts(band[2]) : [];
   const yMax0 = Math.max(1, ...line.map((p) => p.v), ...basePts.map((p) => p[1]), ...hi.map((p) => p[1]));
@@ -3139,7 +3141,7 @@ function spendChart(key, sp, pick, set) {
  * median of its role's earlier runs on the feature while three reach the call.
  */
 function sessionCtx(key, ref, rec, fd, sp, pick, set, W, H) {
-  const L = 46, R = 10, T = 10, B = 22, color = new Map(sp.agents.map((a) => [a.name, a.color]));
+  const L = SCALE_W, R = 10, T = 10, B = 22, color = new Map(sp.agents.map((a) => [a.name, a.color]));
   const earlierOf = (x) => x.started_at < rec.started_at && !(x.kind === ref.kind && x.label === ref.label);
   const sessions = (fd?.sessions ?? []).filter(earlierOf);
   const runs = sp.runs.filter((r) => r.outcome !== "lost" && (!pick || r.name === pick.name));
