@@ -1,8 +1,10 @@
 # Review of build B (BOB-377)
 
-Daisy, 2026-12-25. Part 1 on f032603; Part 2, Efficiency (BOB-376), on bb25971.
+Daisy, 2026-12-25. Part 1 on f032603; Part 2, Efficiency (BOB-376), on bb25971; the fixes on 25ae54d.
 
-**Verdict: right in content and structure, and it can stay live. No blockers; 4 majors to fix before BOB-359 closes (M4 is Efficiency's, in Part 2), 9 minors.**
+**Closed on 25ae54d: M1 to M4 are fixed, no blocker or major is left ("M1 to M4 looked at again").**
+
+**Verdict at the time: right in content and structure, and it can stay live. No blockers; 4 majors to fix before BOB-359 closes (M4 is Efficiency's, in Part 2), 9 minors.**
 
 Seen: the committed shots of BOB-372 to 375 (nearly every state of 373, 374 and 375 at 390, six at 1440, one of them dark; the others I only checked are there), and the live screens on a private copy of the real board at 390, 768, 1024 and 1440. There I also held back, failed and cut each read, and followed 19 links and 14 old addresses. Every link led to the right place, and Back returned to the same spot each time. No page scrolled sideways.
 
@@ -200,14 +202,44 @@ Change wanted: `spec.md`, "Long lists: what gets a row" and the two points on th
 
 ### M1 to M4 looked at again
 
-*To be filled in once BOB-390 to 393 and M4 are built: the screens on real data, at 390 and 1440.*
+On 25ae54d, 2026-12-25, on a private copy of the real board at 390 and 1440. Cut off in two ways: the socket closed (just now), and the socket open but silent for 20 minutes (390 only). No page error, no sideways scroll.
 
 | | Fixed in | Seen |
 |---|---|---|
-| M1 page offline | | |
-| M2 what's next | | |
-| M3 Projects on a phone | | |
-| M4 Efficiency's long lists | | |
+| M1 page offline | 8cec038 | **Fixed.** Agent's page: the banner, "not known", "212k at 07:06", the chart ends there, no growth flag, no Stop or Reset, no laptop blamed. Project: the banner under the tabs (Progress and Roadmap looked at). Overview: "This is from" under Projects too. "Needs you" without its number |
+| M2 what's next | d9673ba | **Fixed.** Five projects: two name a Ready feature of their own release (checked against the data), three say "Nothing Ready in ‹R13›" and go to the Roadmap. The later release's ref and "Nothing Ready yet" seen in `BOB-373/rows` |
+| M3 Projects on a phone | 4e4b47e | **Fixed.** Titles cut at two lines, three panels, then "2 more open" with their refs; the number at the first line. Projects 3,133 to 2,534 px, the page 5,513 to 4,895 |
+| M4 Efficiency's long lists | 25ae54d | **Fixed.** By role 13 rows, then lines of 4 and 14: 5,773 to 2,987 px. All three 18 rows, then 3 and 73: 17,334 to 4,053. No rate under 10 runs; the findings with no builder and the caveat stand above the table. Both lines open at 390, 1024 and 1440 |
+
+The minors: seen fixed are m1 (the box, on the Overview), m2, m3, m4, m5 (there and back), m7, m8 and m9. m6 I take from its test: no such title is on the real board now. The whole-Overview shots are retaken.
+
+#### Luigi's decisions (w_f3e12b58)
+
+| Decision | |
+|---|---|
+| One `cutOff()`; `pageLate()` is that, or the board's read behind | Yes |
+| While cut off, a laptop is judged as when the page last heard | Yes |
+| The banner on Usage, the library, a feature's page and Laptops too; the Overview, Agents and Needs you say it in their parts | Yes; in the spec now |
+| "not known" on an agent's line too; a time from another day has its day | Yes |
+| "no answer" in the header | Yes to the words; its dot is n1 |
+| The week's "Not known, BobNet can't be reached" | Yes |
+| "Holds Tess and Bea, on TSH-14 design 1; TSH-20" | Yes |
+| Show fewer keeps its button under the finger; "1 more open" | Yes |
+| A brief reconnect shows the banner for a second or two | Yes. It is true while it shows |
+| Open question: "nobody on it now" and "Now build A" under the banner | Leave them. The banner says from when; the spec says so now |
+| Open question: the last of many problems across the whole width | n2 |
+
+#### Minors left, none holds BOB-359
+
+| | Screen, width | What is wrong | Change wanted | Goes to |
+|---|---|---|---|---|
+| n1 | Header, all | "no answer" with a green dot | **The red dot**, as "reconnecting" has: the page is cut off either way. The words stay grey. Not amber, which means a laptop is quiet | BOB-363 |
+| n2 | Overview, Problems, 960 and up, Show all | What is left in the last row stretches: one of 22 over the whole width at 1024, four at 1440 | After the first row, each keeps its column's width | BOB-363 |
+| n3 | Laptops, all, cut off | Under the banner: a green dot, "1 online of 1", "reported 27s ago" | No green dot and no count online; "reported at ‹07:09›" | BOB-363 |
+| n4 | Overview, 390 | "Next" stands halfway down a title of two lines | At its first line | BOB-363 |
+| n5 | All | A socket that died unnoticed isn't opened again until the browser closes it, so "no answer" may stay until a reload (Luigi's find) | Reconnect once nothing has come for 3 minutes | Backlog, first |
+
+**Criterion 12, the whole against the spec: it holds.** What still differs is n1 to n4, all minor.
 
 ## Outside both specs, for the backlog
 

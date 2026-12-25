@@ -167,14 +167,15 @@ The label is always **Feature held**, with the project and the age. BobNet knows
 - A feature in more than one of them has one row, the first in this order.
 - One feature waiting for another, or for another project's release, is recorded nowhere and never shown. The first row replaces the sample's "BOB-204 needs Helix … first".
 - A ref such as BOB-204 never breaks over two lines.
-- On a wide screen fewer than five problems share the whole width.
+- On a wide screen fewer than five problems share the whole width. After Show all, what is left in the last row keeps its column's width.
 
 ### When the page itself is offline
 
-A phone just taken out shows what it last read, and says from when. It never blames a laptop, and says nothing is "now".
+A phone just taken out shows what it last read, and says from when. It never blames a laptop, and nothing says "now" without a banner or line that says from when.
 
 - The Overview: **This is from ‹04:22›.** under each part, Projects too. The menu's "Needs you" has no number.
-- An agent's page, a project's and Efficiency: one banner, **BobNet can't be reached.** **This is from ‹04:22›.** The agent's state is **not known**, its figure **at ‹04:22›**, with no growth flag, Stop or Reset.
+- An agent's page, a project's, a feature's, Efficiency, Usage, the library and Laptops: one banner, **BobNet can't be reached.** **This is from ‹04:22›.** The agent's state is **not known**, its figure **at ‹04:22›**, with no growth flag, Stop or Reset.
+- The header: **reconnecting** with the socket gone, **no answer** when it stands but nothing came for 3 minutes. Both have the red dot. Amber is only for a quiet laptop.
 
 ## Interaction
 
