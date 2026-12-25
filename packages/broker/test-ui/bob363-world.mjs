@@ -184,6 +184,7 @@ const PROBLEMS = { "": { runs: 18, checks: true }, two: { runs: 0, checks: false
 
 /**
  * A broker in `state`: "" as on a busy day; "two", "four" and "five" with that many problems; "nothing" on a new account;
+ * "calm", as on a busy day with no laptop quiet, so no banner stands under the band;
  * "reading", which never answers but for the projects; "failed", which refuses every other read, as any does after
  * `fail()`. `ask(frame)` is the frame that answers one of the page's, or null.
  */
@@ -214,7 +215,7 @@ export function world(state = "") {
       default: return { ref: null, seq: 1 };
     }
   }
-  const dashboard = { now: iso(0), peers: bare ? [] : PEERS, laptops: bare ? [] : LAPTOPS, boards: [], updates: [], traffic: bare ? [] : TRAFFIC };
+  const dashboard = { now: iso(0), peers: bare ? [] : PEERS, laptops: bare ? [] : state === "calm" ? LAPTOPS.filter((l) => l.laptop !== "mini-1") : LAPTOPS, boards: [], updates: [], traffic: bare ? [] : TRAFFIC };
   return {
     fail: () => { failing = true; },
     ask(f) {

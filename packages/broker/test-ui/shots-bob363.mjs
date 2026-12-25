@@ -1,7 +1,8 @@
 // BOB-363's restyle, step by step, in a real browser on a made-up board at the real one's lengths (bob363-world.mjs): each
 // step's screenshots, and the checks every step is done by (design/BOB-363/spec.md, 2.8, "Each step is done when" 2). They go
 // over every address: those below and each one a link on them leads to. No sideways scroll at 360, 390 and 768 px, no page or
-// console error, nothing the Worker's own content policy refuses, 44 px taps at 390 and 768, contrast by WCAG AA in light and dark.
+// console error, nothing the Worker's own content policy refuses, 44 px taps at 390 and 768, no list whose words lie
+// under its arrow, contrast by WCAG AA in light and dark, an icon on its disc 3 to 1.
 //   node test-ui/shots-bob363.mjs              writes the shots, then checks. The repo keeps each at 390, light and dark, and at
 //                                              1440 light (test-ui/shots/BOB-363/); its other widths go to bob363-shots in the
 //                                              system's temporary folder, to be looked at and not committed
@@ -78,23 +79,28 @@ const ADDRESSES = [
   ...["progress", "roadmap", "roadmap/edit", "features", "triage", "triage/edit"].map((t) => `#project/${KEY}/${t}`), "#project/fieldnotes/progress", "#project/fieldnotes/roadmap", FEATURE, "#feature/helix/HLX-38", "#feature/helix/HLX-61",
   "#library/toolshed", ...["overview", "architecture", "data", "decisions", "usecases", "ux", "glossary"].map((s) => `#library/toolshed/${s}`), "#library/helix",
 ];
-const STATES = ["nothing", "reading", "failed", "again", "cut", "mute"];
+const STATES = ["calm", "nothing", "reading", "failed", "again", "cut", "mute"];
 /** The screens whose states are gone through; the rest have no read of their own. */
 const STATED = ["#overview", "#agents", "#agent/Marvin@ubu1", "#efficiency", "#needs", `#usage/${KEY}`, "#laptops", ...["progress", "roadmap", "features", "triage"].map((t) => `#project/${KEY}/${t}`), FEATURE, "#library/toolshed"];
 const tap = (sel) => async (page) => { await page.locator(sel).first().click(); await page.waitForTimeout(350); };
 /** Everything of the first ask open: its text, its edits, its context with the block, its form with the options. */
 const openAsk = async (page) => { await tap('[data-ref="Q-12"] .l-t')(page); await tap('[data-ref="Q-12"] .edits summary')(page); await tap('[data-ref="Q-12"] .ctx-row button')(page); await tap('[data-ref="Q-12"] .answer-btn')(page); await page.waitForTimeout(300); };
 const capture = async (page) => { await tap("#capture-open")(page); await page.locator("#cap-text").fill("The legend covers the chart on a phone"); await tap("#capture button[type=submit], #capture button.primary")(page); await page.waitForTimeout(300); };
-/** Step 1's shots: name, address, state, what is done first, and the part of it that is kept when not the page. Four widths, light and dark. */
+const chooseDone = async (page) => { await page.locator(".seg.filters button", { hasText: "Done" }).click(); await page.evaluate(() => window.__ws.frame({ t: "board_changed", project: "helix", seq: 2, refs: [] })); await page.waitForTimeout(1600); };
+/** The steps' shots: name, address, state, what is done first, and the part of it that is kept when not the page. Four widths, light and dark. */
 const SHOTS = [
-  ["1-overview", "#overview"], ["1-needs", "#needs"], ["1-needs-open", "#needs", "", openAsk, '[data-ref="Q-12"]'], ["1-needs-permission", "#needs", "", tap('[data-ref="r_1"] .answer-btn'), '[data-ref="r_1"]'],
-  ["1-progress", `#project/${KEY}/progress`], ["1-agent", "#agent/Marvin@ubu1"], ["1-triage", `#project/${KEY}/triage`], ["1-feature-top", FEATURE, "", null, "screen"], ["1-laptops", "#laptops"], ["1-library", "#library/toolshed", "", null, "screen"],
-  ["1-laptops-cut", "#laptops", "cut"], ["1-laptops-no-answer", "#laptops", "mute", null, "screen"],
-  // n2: the grid by how many there are, and after Show all; n4: Next over two lines.
-  ...["two", "four", "five"].map((n) => [`1-problems-${n}`, "#overview", n, null, ".ov-prob"]), ["1-problems-all", "#overview", "", tap(".ov-prob .ov-all"), ".ov-prob"], ["1-next", "#overview", "", null, ".pj .pj-n"],
-  ["1-capture-refused", "#overview", "", capture, "screen"],
-  ...[["overview", "#overview"], ["needs", "#needs"], ["progress", `#project/${KEY}/progress`], ["triage", `#project/${KEY}/triage`]].flatMap(([name, hash]) => ["nothing", "reading", "failed", "again", "cut"].map((s) => [`1-${name}-${s}`, hash, s, null, "screen"])),
+  // Step 3: every screen in the new look, its states, what opens over it.
+  ...["overview", "agents", "efficiency", "needs", "usage", "laptops"].map((x) => [`3-${x}`, `#${x}`]), ["3-overview-calm", "#overview", "calm"], ["3-agent", "#agent/Marvin@ubu1"], ["3-agent-waits-on-you", "#agent/Rosa@ubu1"],
+  ...["progress", "roadmap", "features", "triage"].map((x) => [`3-${x}`, `#project/${KEY}/${x}`]), ["3-roadmap-gates", `#project/${KEY}/roadmap/edit`], ["3-triage-gates", `#project/${KEY}/triage/edit`],
+  // Where each opens, the chosen one in view; the board drawn anew after the tap.
+  ["3-features-done", `#project/${KEY}/features`, "", chooseDone, "screen"], ["3-laptops-top", "#laptops", "", null, "screen"],
+  ["3-feature-top", FEATURE, "", null, "screen"], ["3-feature-criteria", FEATURE, "", null, ".crit-list"], ["3-feature-done", "#feature/helix/HLX-38"], ["3-library", "#library/toolshed", "calm"], ...["overview", "architecture", "data", "decisions", "usecases", "ux", "glossary"].map((x) => [`3-library-${x}`, `#library/toolshed/${x}`]),
+  ["3-capture", "#overview", "", tap("#capture-open"), "screen"], ["3-toast", "#overview", "", capture, "screen"], ["3-needs-permission", "#needs", "", tap('[data-ref="r_1"] .answer-btn'), '[data-ref="r_1"]'], ["3-needs-answering", "#needs", "", tap('[data-ref="Q-4"] .answer-btn'), '[data-ref="Q-4"]'],
+  ...[["overview", "#overview"], ["agents", "#agents"], ["needs", "#needs"], ["progress", `#project/${KEY}/progress`], ["roadmap", `#project/${KEY}/roadmap`], ["feature", FEATURE], ["laptops", "#laptops"], ["usage", "#usage"]].flatMap(([name, hash]) => ["nothing", "reading", "failed"].map((x) => [`3-${name}-${x}`, hash, x])),
+  ...[["needs", "#needs"], ["progress", `#project/${KEY}/progress`], ["laptops", "#laptops"]].map(([name, hash]) => [`3-${name}-cut`, hash, "cut", null, "screen"]),
 ];
+/** What opens on a tap, and states no other look has: gone through as the shots' are, and kept as no picture. */
+const LOOKED = [["needs-open", "#needs", "", openAsk], ["problems-all", "#overview", "", tap(".ov-prob .ov-all")], ...["two", "four", "five"].map((n) => [`problems-${n}`, "#overview", n])];
 const SIZE = { 360: 800, 390: 844, 768: 1024, 1024: 768, 1440: 900 };
 
 // ---------- opening one ----------
@@ -144,28 +150,53 @@ const NAMING = () => {
   const own = (e) => `${e.tagName.toLowerCase()}${typeof e.className === "string" && e.className.trim() ? `.${e.className.trim().split(/\s+/).join(".")}` : ""}`;
   window.__name = (e) => { const up = e.parentElement?.closest("[class]"); return `${up ? `${own(up)} ` : ""}${own(e)}`; };
 };
-/** What can be tapped and isn't 44 px to a finger: it, or what it grows by, must be hit 21 px above and below its middle. In running text a link keeps the text's line. */
-const small = () => [...document.querySelectorAll("header a, header button, #view :is(a, button, summary, select, input, textarea, [role=button]), dialog[open] :is(a, button, select, input)")].flatMap((el) => {
+/** What can be tapped (under an open dialog nothing can) and isn't 44 px to a finger: it, or what it grows by, must be hit 21 px above and below its middle. In running text a link keeps the text's line. */
+const small = () => [...document.querySelectorAll(document.querySelector("dialog[open]") ? "dialog[open] :is(a, button, select, input)" : "header a, header button, #view :is(a, button, summary, select, input, textarea, [role=button]), dialog[open] :is(a, button, select, input)")].flatMap((el) => {
   if (!el.getClientRects().length || el.disabled || el.closest("p, .doc, .sum") || /^(radio|checkbox)$/.test(el.type)) return [];
   el.scrollIntoView({ block: "center", behavior: "instant" });
   const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
   const hit = (dy) => { const t = document.elementFromPoint(x, y + dy); return !!t && (el.contains(t) || (t.contains(el) && !!t.closest("a, button, label"))); };
   return r.height >= 43.5 || (hit(-21) && hit(21)) ? [] : [[window.__name(el), `"${el.textContent.trim().slice(0, 30)}" ${Math.round(r.width)}×${Math.round(r.height)}`]];
 });
-/** Words under WCAG AA on what is behind them: 4.5, or 3 when large. */
+/** A list to choose from whose words are wider than its room: they lie under its arrow, or are cut with no "…", or under 80 px of them is left: a release's id and the start of its name. */
+const tight = () => {
+  const g = document.createElement("canvas").getContext("2d"), LEFT = 80, ARROW = 24;
+  return [...document.querySelectorAll("#view select, dialog[open] select")].flatMap((el) => {
+    if (!el.getClientRects().length) return [];
+    const cs = getComputedStyle(el), right = parseFloat(cs.paddingRight), room = el.clientWidth - parseFloat(cs.paddingLeft) - Math.max(right, ARROW), words = el.selectedOptions[0]?.textContent.trim() ?? "";
+    g.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    const wide = g.measureText(words).width;
+    return wide <= room + 1 || (right >= ARROW && cs.textOverflow === "ellipsis" && room >= LEFT) ? [] : [[window.__name(el), `"${words.slice(0, 30)}" ${Math.round(wide)} px in ${Math.round(room)}`]];
+  });
+};
+/** Words under WCAG AA on what is behind them: 4.5, or 3 when large; an icon on its disc or tile: 3. */
 const faint = () => {
   const g = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true }), said = new Map();
   const rgba = (c) => { g.clearRect(0, 0, 1, 1); g.fillStyle = c; g.fillRect(0, 0, 1, 1); const d = g.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
   const over = (a, b) => [0, 1, 2].map((i) => a[i] * a[3] + b[i] * (1 - a[3]));
   const lum = (c) => { const [r, gr, b] = c.map((v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * gr + 0.0722 * b; };
-  const behind = (el) => { const stack = []; for (let n = el; n; n = n.parentElement) { const c = rgba(getComputedStyle(n).backgroundColor); if (c[3]) stack.push(c); if (c[3] === 1) break; } return stack.reduceRight((under, c) => over(c, under), [255, 255, 255]); };
+  // The band and its tabs lie behind the first part, which is no child of theirs: what stands on no ground of its own is read on it, and on the page where it reaches past its foot.
+  const bands = [...document.querySelectorAll("main > .band, main > .p-tabs")].map((e) => [e.getBoundingClientRect(), rgba(getComputedStyle(e).backgroundColor)]);
+  const behind = (el) => {
+    const stack = []; let n = el;
+    for (; n; n = n.parentElement) { const c = rgba(getComputedStyle(n).backgroundColor); if (c[3]) stack.push(c); if (c[3] === 1) break; }
+    const at = el.getBoundingClientRect(), on = bands.filter(([b]) => at.top < b.bottom - 2 && at.bottom > b.top + 2), flat = (last) => last.reduceRight((under, c) => over(c, under), [255, 255, 255]);
+    if (n && n !== document.body && n !== document.documentElement) return [flat(stack)];
+    const seen = on.map(([, c]) => flat([...stack.slice(0, -1), c]));
+    return !on.length || on.every(([b]) => at.bottom > b.bottom + 2) ? [...seen, flat(stack)] : seen;
+  };
   for (const el of document.querySelectorAll("header *, #view *, dialog[open] *")) {
     if (!el.getClientRects().length || ![...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim()) || el.closest(".vh, [disabled], [aria-disabled=true], [hidden]")) continue;
-    const cs = getComputedStyle(el), svg = el instanceof SVGElement, bg = behind(el);
+    const cs = getComputedStyle(el), svg = el instanceof SVGElement;
     let see = 1; for (let n = el; n; n = n.parentElement) see *= Number(getComputedStyle(n).opacity);
     if (!see || cs.visibility === "hidden") continue;
-    const c = rgba(svg ? cs.fill : cs.color), [hi, lo] = [lum(over([c[0], c[1], c[2], c[3] * see], bg)), lum(bg)].sort((a, b) => b - a), k = (hi + 0.05) / (lo + 0.05), px = parseFloat(cs.fontSize);
+    const c = rgba(svg ? cs.fill : cs.color), k = Math.min(...behind(el).map((bg) => { const [hi, lo] = [lum(over([c[0], c[1], c[2], c[3] * see], bg)), lum(bg)].sort((a, b) => b - a); return (hi + 0.05) / (lo + 0.05); })), px = parseFloat(cs.fontSize);
     if (k < (px >= 24 || (px >= 18.66 && cs.fontWeight >= 700) ? 3 : 4.5) - 0.005) { const name = svg ? `svg text.${el.getAttribute("class") ?? ""}` : window.__name(el), had = said.get(name); if (!had || k < had[0]) said.set(name, [k, el.textContent.trim().slice(0, 30)]); }
+  }
+  for (const el of document.querySelectorAll("#view :is(.mk, .tile, .dot) > svg, dialog[open] :is(.mk, .tile, .dot) > svg")) {
+    if (!el.getClientRects().length) continue;
+    const c = rgba(getComputedStyle(el).color), k = Math.min(...behind(el.parentElement).map((bg) => { const [hi, lo] = [lum(over(c, bg)), lum(bg)].sort((a, b) => b - a); return (hi + 0.05) / (lo + 0.05); }));
+    if (k < 2.995) { const name = `icon on ${window.__name(el.parentElement)}`, had = said.get(name); if (!had || k < had[0]) said.set(name, [k, el.parentElement.getAttribute("aria-label") ?? ""]); }
   }
   return [...said].map(([name, [k, words]]) => [name, `${k.toFixed(2)} "${words}"`]);
 };
@@ -184,6 +215,7 @@ async function look(page, where, width, scheme) {
     if (wide > 0) fail("sideways scroll", where, `${wide} px`, await page.evaluate((w) => [...document.querySelectorAll("header *, #view *")].filter((e) => e.getBoundingClientRect().right > w + 1).slice(0, 4).map((e) => window.__name(e)).join(" | "), width));
   }
   if (scheme === "light" && (width === 390 || width === 768)) for (const [name, what] of await page.evaluate(small)) note("tap", name, what, where);
+  if (scheme === "light") for (const [name, what] of await page.evaluate(tight)) note("list", name, what, where);
   if (width === 390 || width === 1440) for (const [name, what] of await page.evaluate(faint)) note(`contrast, ${scheme}`, name, what, where);
 }
 
@@ -241,7 +273,7 @@ if (!only && !same) {
     await page.close();
   });
   // What opens on a tap.
-  await each(SHOTS.filter((x) => x[3]).flatMap((shot) => [...at, [390, "dark"]].map((x) => [shot, ...x])), async ([name, hash, state = "", first], width, scheme) => {
+  await each([...SHOTS, ...LOOKED].filter((x) => x[3]).flatMap((shot) => [...at, [390, "dark"]].map((x) => [shot, ...x])), async ([name, hash, state = "", first], width, scheme) => {
     const page = await open(hash, state, width, scheme);
     await first(page);
     await look(page, `${name} ${width}`, width, scheme);
@@ -251,7 +283,7 @@ if (!only && !same) {
   if (list) await writeFile(olderFile, `${JSON.stringify(all, null, 1)}\n`);
   const count = (kind) => all.filter((x) => x.what.startsWith(kind)).length, gone = [...older].filter((x) => !found.has(x));
   console.log(`${addresses} addresses, ${STATED.length} screens in ${STATES.length} states; lengths ${JSON.stringify(LENGTHS)}`);
-  console.log(`taps under 44 px: ${count("tap")}, contrasts under AA: ${count("contrast")}${commit || list ? "" : `; ${all.filter((x) => older.has(x.what)).length} of them older than step 1`}`);
+  console.log(`taps under 44 px: ${count("tap")}, lists too narrow for their words: ${count("list")}, contrasts under AA: ${count("contrast")}${commit || list ? "" : `; ${all.filter((x) => older.has(x.what)).length} of them older than step 1`}`);
   if (commit) for (const x of all) console.log(x.what);
   if (gone.length) console.log(`in bob363-older.json and no longer found: ${gone.join("; ")}`);
 }
@@ -316,7 +348,7 @@ if (same) {
     await done(pages);
   });
   // What opens on a tap, and the states only a shot has.
-  await each(SHOTS.filter(([name, , state, first]) => (first || (state && !STATES.includes(state))) && wanted(name)).flatMap((shot) => looks.map((x) => [shot, ...x])), async ([name, hash, state = "", first], width, scheme) => {
+  await each([...SHOTS, ...LOOKED].filter(([name, , state, first]) => (first || (state && !STATES.includes(state))) && wanted(name)).flatMap((shot) => looks.map((x) => [shot, ...x])), async ([name, hash, state = "", first], width, scheme) => {
     const opened = async () => { const pages = await pair(hash, state, width, scheme); if (first) await Promise.all(pages.map(first)); await Promise.all(pages.map((page) => page.mouse.move(0, 0))); return pages; };
     const pages = await opened();
     await both(pages, `${name} ${width} ${scheme}`, opened);

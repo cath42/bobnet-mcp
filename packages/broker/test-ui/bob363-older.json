@@ -1,442 +1,87 @@
 [
  {
-  "what": "contrast, dark: div.top span.badge",
-  "example": "3.82 \"no recent report\"",
-  "screens": [
-   "#laptops"
-  ]
- },
- {
-  "what": "contrast, light: div.fh-top span.badge",
-  "example": "4.43 \"open\"",
-  "screens": [
-   "#feature/helix"
-  ]
- },
- {
-  "what": "contrast, light: div.rel-h span.badge",
-  "example": "4.11 \"open\"",
-  "screens": [
-   "#project/helix"
-  ]
- },
- {
-  "what": "contrast, light: div.term.on span.muted.also",
-  "example": "4.46 \"also return\"",
-  "screens": [
-   "#library/toolshed"
-  ]
- },
- {
-  "what": "contrast, light: div.top span.badge",
-  "example": "3.51 \"no recent report\"",
-  "screens": [
-   "#laptops"
-  ]
- },
- {
-  "what": "contrast, light: span.fs span.badge",
-  "example": "4.43 \"open\"",
-  "screens": [
-   "#project/helix"
-  ]
- },
- {
-  "what": "contrast, light: tr.is-open span.badge",
-  "example": "4.43 \"open\"",
-  "screens": [
-   "#project/helix"
-  ]
- },
- {
-  "what": "tap: a",
-  "example": "\"BobNet\" 66×21",
-  "screens": [
-   "#agent/Ada@mbp-1",
-   "#agent/Finn@mini-1",
-   "#agent/Howard@ubu1",
-   "#agent/Marvin@ubu1",
-   "#agent/Nils@ubu1",
-   "#agent/Rosa@ubu1",
-   "#agents",
-   "#efficiency",
-   "#feature/harbor",
-   "#feature/helix",
-   "#feature/toolshed",
-   "#laptops",
-   "#library/fieldnotes",
-   "#library/harbor",
-   "#library/helix",
-   "#library/orchard",
-   "#library/toolshed",
-   "#needs",
-   "#needs/A-2",
-   "#needs/A-9",
-   "#needs/Q-12",
-   "#needs/Q-4",
-   "#needs/Q-8?project=helix",
-   "#needs/r_1",
-   "#overview",
-   "#project/fieldnotes",
-   "#project/harbor",
-   "#project/helix",
-   "#project/orchard",
-   "#project/toolshed",
-   "#usage",
-   "#usage/fieldnotes",
-   "#usage/harbor",
-   "#usage/helix",
-   "#usage/orchard",
-   "#usage/toolshed",
-   "1-capture-refused",
-   "1-needs-open",
-   "1-needs-permission",
-   "1-problems-all"
-  ]
- },
- {
-  "what": "tap: a.conn",
-  "example": "\"1 quiet\" 54×18",
-  "screens": [
-   "#agent/Ada@mbp-1",
-   "#agent/Finn@mini-1",
-   "#agent/Howard@ubu1",
-   "#agent/Marvin@ubu1",
-   "#agent/Nils@ubu1",
-   "#agent/Rosa@ubu1",
-   "#agents",
-   "#efficiency",
-   "#feature/harbor",
-   "#feature/helix",
-   "#feature/toolshed",
-   "#laptops",
-   "#library/fieldnotes",
-   "#library/harbor",
-   "#library/helix",
-   "#library/orchard",
-   "#library/toolshed",
-   "#needs",
-   "#needs/A-2",
-   "#needs/A-9",
-   "#needs/Q-12",
-   "#needs/Q-4",
-   "#needs/Q-8?project=helix",
-   "#needs/r_1",
-   "#overview",
-   "#project/fieldnotes",
-   "#project/harbor",
-   "#project/helix",
-   "#project/orchard",
-   "#project/toolshed",
-   "#usage",
-   "#usage/fieldnotes",
-   "#usage/harbor",
-   "#usage/helix",
-   "#usage/orchard",
-   "#usage/toolshed",
-   "1-capture-refused",
-   "1-needs-open",
-   "1-needs-permission",
-   "1-problems-all"
-  ]
- },
- {
-  "what": "tap: button.primary.capture-btn",
-  "example": "\"+ Capture\" 90×32",
-  "screens": [
-   "#agent/Ada@mbp-1",
-   "#agent/Finn@mini-1",
-   "#agent/Howard@ubu1",
-   "#agent/Marvin@ubu1",
-   "#agent/Nils@ubu1",
-   "#agent/Rosa@ubu1",
-   "#agents",
-   "#efficiency",
-   "#feature/harbor",
-   "#feature/helix",
-   "#feature/toolshed",
-   "#laptops",
-   "#library/fieldnotes",
-   "#library/harbor",
-   "#library/helix",
-   "#library/orchard",
-   "#library/toolshed",
-   "#needs",
-   "#needs/A-2",
-   "#needs/A-9",
-   "#needs/Q-12",
-   "#needs/Q-4",
-   "#needs/Q-8?project=helix",
-   "#needs/r_1",
-   "#overview",
-   "#project/fieldnotes",
-   "#project/harbor",
-   "#project/helix",
-   "#project/orchard",
-   "#project/toolshed",
-   "#usage",
-   "#usage/fieldnotes",
-   "#usage/harbor",
-   "#usage/helix",
-   "#usage/orchard",
-   "#usage/toolshed",
-   "1-capture-refused",
-   "1-needs-open",
-   "1-needs-permission",
-   "1-problems-all"
-  ]
- },
- {
-  "what": "tap: details.card summary",
-  "example": "\"All 72, as the board has them \" 706×20",
-  "screens": [
-   "#feature/helix"
-  ]
- },
- {
-  "what": "tap: details.card.msgs summary",
-  "example": "\"Messages in the last 24 hours \" 706×20",
-  "screens": [
-   "#laptops"
-  ]
- },
- {
-  "what": "tap: details.factored summary",
-  "example": "\"What's factored\" 118×20",
-  "screens": [
-   "#usage",
-   "#usage/fieldnotes",
-   "#usage/harbor",
-   "#usage/helix",
-   "#usage/orchard",
-   "#usage/toolshed"
-  ]
- },
- {
-  "what": "tap: details.others summary",
-  "example": "\"6 runs outside any session · 2\" 222×19",
-  "screens": [
-   "#project/helix"
-  ]
- },
- {
-  "what": "tap: div.banner a",
-  "example": "\"Laptops →\" 73×21",
-  "screens": [
-   "#library/fieldnotes",
-   "#library/harbor",
-   "#library/helix",
-   "#library/orchard",
-   "#library/toolshed",
-   "#needs",
-   "#needs/A-2",
-   "#needs/A-9",
-   "#needs/Q-12",
-   "#needs/Q-4",
-   "#needs/Q-8?project=helix",
-   "#needs/r_1",
-   "#project/fieldnotes",
-   "#project/harbor",
-   "#project/helix",
-   "#project/orchard",
-   "#project/toolshed",
-   "1-needs-open",
-   "1-needs-permission"
-  ]
- },
- {
-  "what": "tap: div.banner.down button",
-  "example": "\"Retry\" 64×36",
-  "screens": [
-   "#feature/helix",
-   "#library/toolshed",
-   "#project/helix",
-   "#usage/helix"
-  ]
- },
- {
-  "what": "tap: div.bar-row button.gates-btn",
-  "example": "\"Edit your gates\" 127×36",
-  "screens": [
-   "#project/helix"
-  ]
- },
- {
-  "what": "tap: div.bar-row button.gates-btn.primary",
-  "example": "\"Done\" 64×36",
-  "screens": [
-   "#project/helix"
-  ]
- },
- {
-  "what": "tap: div.bar-row input.find",
-  "example": "\"\" 448×40",
-  "screens": [
-   "#project/fieldnotes",
-   "#project/harbor",
-   "#project/helix",
-   "#project/orchard",
-   "#project/toolshed"
-  ]
- },
- {
-  "what": "tap: div.card-h a.card-l",
-  "example": "\"Roadmap\" 59×19",
-  "screens": [
-   "#project/fieldnotes",
-   "#project/harbor",
-   "#project/helix",
-   "#project/orchard",
-   "#project/toolshed"
-  ]
- },
- {
   "what": "tap: div.counts-line a",
-  "example": "\"0 backlog items\" 96×18",
+  "example": "\"0 backlog items\" 100×20",
   "screens": [
    "#project/helix"
-  ]
- },
- {
-  "what": "tap: div.ctx-row button.more-t",
-  "example": "\"Show context\" 88×32",
-  "screens": [
-   "#needs",
-   "#needs/A-2",
-   "#needs/A-9",
-   "#needs/Q-12",
-   "#needs/Q-4",
-   "#needs/Q-8?project=helix",
-   "#needs/r_1",
-   "1-needs-open",
-   "1-needs-permission"
   ]
  },
  {
   "what": "tap: div.doc-meta a",
-  "example": "\"library/overview.md ↗\" 131×19",
+  "example": "\"library/overview.md ↗\" 135×20",
   "screens": [
    "#library/toolshed"
-  ]
- },
- {
-  "what": "tap: div.fh-top a",
-  "example": "\"Helix\" 30×18",
-  "screens": [
-   "#feature/helix"
   ]
  },
  {
   "what": "tap: div.foot a",
-  "example": "\"library/ on GitHub ↗\" 200×18",
+  "example": "\"library/ on GitHub ↗\" 200×20",
   "screens": [
    "#library/toolshed"
   ]
  },
  {
-  "what": "tap: div.foot button",
-  "example": "\"Cancel\" 74×36",
-  "screens": [
-   "1-needs-open",
-   "1-needs-permission"
-  ]
- },
- {
-  "what": "tap: div.foot button.danger",
-  "example": "\"Deny\" 63×36",
-  "screens": [
-   "1-needs-permission"
-  ]
- },
- {
-  "what": "tap: div.foot button.primary",
-  "example": "\"Allow\" 65×36",
-  "screens": [
-   "1-needs-permission"
-  ]
- },
- {
   "what": "tap: div.links a",
-  "example": "\"Close fb18a12 ↗\" 98×18",
-  "screens": [
-   "#feature/helix"
-  ]
- },
- {
-  "what": "tap: div.links button.ctx-btn",
-  "example": "\"Handoff\" 49×18",
+  "example": "\"Close fb18a12 ↗\" 97×20",
   "screens": [
    "#feature/helix"
   ]
  },
  {
   "what": "tap: div.lt-h a.id",
-  "example": "\"HLX-57\" 52×20",
+  "example": "\"HLX-57\" 52×22",
   "screens": [
    "#project/helix"
   ]
  },
  {
   "what": "tap: div.of.held a.of-t",
-  "example": "\"21stHLX-58 Say what a file hel\" 700×31",
+  "example": "\"21stHLX-58 Say what a file hel\" 686×31",
   "screens": [
    "#overview",
    "#project/helix",
    "1-capture-refused",
-   "1-problems-all"
-  ]
- },
- {
-  "what": "tap: div.p-title a.back",
-  "example": "\"‹ Overview\" 66×18",
-  "screens": [
-   "#library/fieldnotes",
-   "#library/harbor",
-   "#library/helix",
-   "#library/orchard",
-   "#library/toolshed",
-   "#project/fieldnotes",
-   "#project/harbor",
-   "#project/helix",
-   "#project/orchard",
-   "#project/toolshed"
+   "1-problems-all",
+   "3-toast"
   ]
  },
  {
   "what": "tap: div.pj-h a.pj-ask",
-  "example": "\"Waits on you\" 81×18",
+  "example": "\"Waits on you\" 83×20",
   "screens": [
    "#overview",
    "1-capture-refused",
-   "1-problems-all"
+   "1-problems-all",
+   "3-toast"
   ]
  },
  {
   "what": "tap: div.pj-h a.pj-r",
-  "example": "\"R13 One model for every report\" 207×24",
+  "example": "\"R13 One model for every report\" 205×25",
   "screens": [
    "#overview",
    "1-capture-refused",
-   "1-problems-all"
+   "1-problems-all",
+   "3-toast"
   ]
  },
  {
   "what": "tap: div.secs-nav a",
-  "example": "\"Home\" 220×32",
+  "example": "\"Home\" 220×34",
   "screens": [
    "#library/toolshed"
   ]
  },
  {
   "what": "tap: div.sub.muted a",
-  "example": "\"HLX-57\" 46×16",
+  "example": "\"HLX-57\" 47×16",
   "screens": [
    "#project/helix"
   ]
  },
  {
   "what": "tap: div.u-h a.u-name",
-  "example": "\"Helix\" 40×24",
+  "example": "\"Helix\" 40×25",
   "screens": [
    "#usage",
    "#usage/fieldnotes",
@@ -447,279 +92,92 @@
   ]
  },
  {
-  "what": "tap: div.vf-act select.vf-pick",
-  "example": "\"7 viewsContextContainersAPI: c\" 366×40",
-  "screens": [
-   "#library/toolshed"
-  ]
- },
- {
   "what": "tap: div.vf-crumb a",
-  "example": "\"Context\" 52×28",
+  "example": "\"Context\" 56×30",
   "screens": [
    "#library/toolshed"
   ]
  },
  {
   "what": "tap: div.vf-title a",
-  "example": "\"The flow of use case 0002: Bor\" 337×16",
+  "example": "\"The flow of use case 0001: Res\" 272×16",
   "screens": [
    "#library/toolshed"
   ]
  },
  {
   "what": "tap: dl.uc-f.wide.head-box a",
-  "example": "\"Open it ↗\" 59×16",
+  "example": "\"Open it ↗\" 60×16",
   "screens": [
    "#library/toolshed"
   ]
  },
  {
   "what": "tap: dl.uc-f.wide.head-box a.cref",
-  "example": "\"0002 Reminders go by email\" 179×16",
+  "example": "\"0002 Reminders go by email\" 181×16",
   "screens": [
    "#library/toolshed"
   ]
  },
  {
-  "what": "tap: form.rule-form button.primary",
-  "example": "\"Make global admin\" 151×36",
-  "screens": [
-   "#laptops"
-  ]
- },
- {
-  "what": "tap: form.rule-form input",
-  "example": "\"\" 533×40",
-  "screens": [
-   "#laptops"
-  ]
- },
- {
-  "what": "tap: li.a-line div.a-btn",
-  "example": "\"Marvin marvin · waits on Piet \" 704×39",
-  "screens": [
-   "#feature/helix"
-  ]
- },
- {
   "what": "tap: li.ci-row a.ci-wf",
-  "example": "\"◔Deploy to staging on helix/im\" 675×19",
+  "example": "\"Deploy to staging on helix/imp\" 657×22",
   "screens": [
    "#project/helix"
   ]
  },
  {
   "what": "tap: li.done a.ft",
-  "example": "\"Read a year of statements\" 598×20",
+  "example": "\"Read a year of statements\" 577×22",
   "screens": [
    "#project/helix"
   ]
  },
  {
   "what": "tap: li.done a.id",
-  "example": "\"HLX-100\" 92×20",
+  "example": "\"HLX-100\" 99×22",
   "screens": [
    "#project/helix"
   ]
  },
  {
   "what": "tap: li.is-open a.ft",
-  "example": "\"Say what a file held before it\" 602×20",
+  "example": "\"Say what a file held before it\" 588×22",
   "screens": [
    "#project/helix"
   ]
  },
  {
   "what": "tap: li.is-open a.id",
-  "example": "\"HLX-57\" 78×20",
+  "example": "\"HLX-57\" 84×22",
   "screens": [
    "#project/helix"
   ]
  },
  {
   "what": "tap: li.on.t-row button.tt",
-  "example": "\"Read a year of statements\" 506×36",
+  "example": "\"Read a year of statements\" 486×20",
   "screens": [
    "#feature/helix"
   ]
  },
  {
   "what": "tap: li.t-row button.tt",
-  "example": "\"Read a year of statements\" 526×36",
+  "example": "\"Read a year of statements\" 506×20",
   "screens": [
    "#feature/helix"
-  ]
- },
- {
-  "what": "tap: main.wide a.back",
-  "example": "\"‹ Helix's features\" 736×21",
-  "screens": [
-   "#feature/helix"
-  ]
- },
- {
-  "what": "tap: nav.menu a",
-  "example": "\"Overview\" 82×30",
-  "screens": [
-   "#agent/Ada@mbp-1",
-   "#agent/Finn@mini-1",
-   "#agent/Howard@ubu1",
-   "#agent/Marvin@ubu1",
-   "#agent/Nils@ubu1",
-   "#agent/Rosa@ubu1",
-   "#agents",
-   "#efficiency",
-   "#feature/harbor",
-   "#feature/helix",
-   "#feature/toolshed",
-   "#laptops",
-   "#library/fieldnotes",
-   "#library/harbor",
-   "#library/helix",
-   "#library/orchard",
-   "#library/toolshed",
-   "#needs",
-   "#needs/A-2",
-   "#needs/A-9",
-   "#needs/Q-12",
-   "#needs/Q-4",
-   "#needs/Q-8?project=helix",
-   "#needs/r_1",
-   "#overview",
-   "#project/fieldnotes",
-   "#project/harbor",
-   "#project/helix",
-   "#project/orchard",
-   "#project/toolshed",
-   "#usage",
-   "#usage/fieldnotes",
-   "#usage/harbor",
-   "#usage/helix",
-   "#usage/orchard",
-   "#usage/toolshed",
-   "1-capture-refused",
-   "1-needs-open",
-   "1-needs-permission",
-   "1-problems-all"
-  ]
- },
- {
-  "what": "tap: section.card.pci button.more-t.all",
-  "example": "\"Show all 8 checks\" 114×32",
-  "screens": [
-   "#project/helix"
-  ]
- },
- {
-  "what": "tap: section.card.pfeats button.more-t.all.pdone",
-  "example": "\"19 done: show them\" 128×32",
-  "screens": [
-   "#project/helix"
-  ]
- },
- {
-  "what": "tap: section.card.plands button.more-t.all",
-  "example": "\"Show all 9 lands\" 104×32",
-  "screens": [
-   "#project/helix"
-  ]
- },
- {
-  "what": "tap: section.card.plate button.more-t.all",
-  "example": "\"Show all 20 sessions\" 132×32",
-  "screens": [
-   "#project/helix"
-  ]
- },
- {
-  "what": "tap: section.card.psettled button.more-t.all",
-  "example": "\"Show all 9 settled\" 113×32",
-  "screens": [
-   "#project/helix"
-  ]
- },
- {
-  "what": "tap: section.card.puse a.more-t",
-  "example": "\"Each day, session and agent →\" 186×18",
-  "screens": [
-   "#project/fieldnotes",
-   "#project/harbor",
-   "#project/helix",
-   "#project/orchard",
-   "#project/toolshed"
-  ]
- },
- {
-  "what": "tap: section.card.puse button.u-retry",
-  "example": "\"Retry\" 64×36",
-  "screens": [
-   "#project/helix"
-  ]
- },
- {
-  "what": "tap: section.card.pwaits a.more-t",
-  "example": "\"Answer them on Needs you →\" 181×18",
-  "screens": [
-   "#project/fieldnotes",
-   "#project/harbor",
-   "#project/helix",
-   "#project/toolshed"
-  ]
- },
- {
-  "what": "tap: section.hist button.hist-btn",
-  "example": "\"History · 15 changes since 25 \" 249×36",
-  "screens": [
-   "#feature/helix"
-  ]
- },
- {
-  "what": "tap: span.acts button.answer-btn",
-  "example": "\"Answer\" 71×32",
-  "screens": [
-   "#needs",
-   "#needs/A-2",
-   "#needs/A-9",
-   "#needs/Q-12",
-   "#needs/Q-4",
-   "#needs/Q-8?project=helix",
-   "#needs/r_1",
-   "1-needs-open",
-   "1-needs-permission"
   ]
  },
  {
   "what": "tap: span.e-m.muted a.id",
-  "example": "\"HLX-57\" 49×16",
-  "screens": [
-   "#project/helix"
-  ]
- },
- {
-  "what": "tap: span.fresh a",
-  "example": "\"4c1e9a2\" 51×16",
-  "screens": [
-   "#library/toolshed"
-  ]
- },
- {
-  "what": "tap: span.gate button",
-  "example": "\"↓ Later\" 70×32",
-  "screens": [
-   "#project/helix"
-  ]
- },
- {
-  "what": "tap: span.gate button.danger",
-  "example": "\"Close release\" 109×32",
+  "example": "\"HLX-57\" 47×16",
   "screens": [
    "#project/helix"
   ]
  },
  {
   "what": "tap: span.l-h span.l-t",
-  "example": "\"One map for both harbours, or \" 276×20",
+  "example": "\"One map for both harbours, or \" 291×22",
   "screens": [
    "#needs",
    "#needs/A-2",
@@ -733,12 +191,14 @@
    "#project/helix",
    "#project/toolshed",
    "1-needs-open",
-   "1-needs-permission"
+   "1-needs-permission",
+   "3-needs-answering",
+   "3-needs-permission"
   ]
  },
  {
   "what": "tap: span.l-m a.id",
-  "example": "\"HLX-57\" 47×15",
+  "example": "\"HLX-57\" 47×16",
   "screens": [
    "#needs",
    "#needs/A-2",
@@ -749,12 +209,14 @@
    "#needs/r_1",
    "#project/helix",
    "1-needs-open",
-   "1-needs-permission"
+   "1-needs-permission",
+   "3-needs-answering",
+   "3-needs-permission"
   ]
  },
  {
   "what": "tap: span.needed a",
-  "example": "\"R14\" 22×15",
+  "example": "\"R14\" 22×16",
   "screens": [
    "#needs",
    "#needs/A-2",
@@ -765,141 +227,49 @@
    "#needs/r_1",
    "#project/helix",
    "1-needs-open",
-   "1-needs-permission"
-  ]
- },
- {
-  "what": "tap: span.p-who.muted a",
-  "example": "\"ubu1\" 29×16",
-  "screens": [
-   "#project/fieldnotes",
-   "#project/harbor",
-   "#project/helix",
-   "#project/orchard",
-   "#project/toolshed"
-  ]
- },
- {
-  "what": "tap: span.seg button",
-  "example": "\"14 days\" 73×32",
-  "screens": [
-   "#usage",
-   "#usage/fieldnotes",
-   "#usage/harbor",
-   "#usage/helix",
-   "#usage/orchard",
-   "#usage/toolshed"
-  ]
- },
- {
-  "what": "tap: span.seg.filters button",
-  "example": "\"All projects 18\" 115×32",
-  "screens": [
-   "#library/toolshed",
-   "#needs",
-   "#needs/A-2",
-   "#needs/A-9",
-   "#needs/Q-12",
-   "#needs/Q-4",
-   "#needs/Q-8?project=helix",
-   "#needs/r_1",
-   "#project/fieldnotes",
-   "#project/harbor",
-   "#project/helix",
-   "#project/orchard",
-   "#project/toolshed",
-   "1-needs-open",
-   "1-needs-permission"
-  ]
- },
- {
-  "what": "tap: span.seg.projects button",
-  "example": "\"Helix\" 56×32",
-  "screens": [
-   "#library/fieldnotes",
-   "#library/harbor",
-   "#library/helix",
-   "#library/orchard",
-   "#library/toolshed"
-  ]
- },
- {
-  "what": "tap: span.seg.weigh button",
-  "example": "\"Raw tokens\" 98×32",
-  "screens": [
-   "#project/fieldnotes",
-   "#project/harbor",
-   "#project/helix",
-   "#project/orchard",
-   "#project/toolshed",
-   "#usage",
-   "#usage/fieldnotes",
-   "#usage/harbor",
-   "#usage/helix",
-   "#usage/orchard",
-   "#usage/toolshed"
-  ]
- },
- {
-  "what": "tap: td.full button",
-  "example": "\"Take admin away\" 139×36",
-  "screens": [
-   "#laptops",
-   "#project/helix"
+   "1-needs-permission",
+   "3-needs-answering",
+   "3-needs-permission"
   ]
  },
  {
   "what": "tap: td.wide.keep a.id",
-  "example": "\"HLX-57\" 52×17",
-  "screens": [
-   "#project/helix"
-  ]
- },
- {
-  "what": "tap: tr select.move",
-  "example": "\"R13 One model for every report\" 224×26",
-  "screens": [
-   "#project/helix"
-  ]
- },
- {
-  "what": "tap: tr.is-open select.move",
-  "example": "\"R13 One model for every report\" 224×26",
+  "example": "\"HLX-57\" 52×19",
   "screens": [
    "#project/helix"
   ]
  },
  {
   "what": "tap: ul.deps a",
-  "example": "\"HLX-61 Compare two periods sid\" 298×18",
+  "example": "\"HLX-61 Compare two periods sid\" 295×19",
   "screens": [
    "#feature/helix"
   ]
  },
  {
   "what": "tap: ul.flist a.ft",
-  "example": "\"Compare two periods side by si\" 612×20",
+  "example": "\"Compare two periods side by si\" 588×22",
   "screens": [
    "#project/helix"
   ]
  },
  {
   "what": "tap: ul.flist a.id",
-  "example": "\"HLX-61\" 78×20",
+  "example": "\"HLX-61\" 84×22",
   "screens": [
    "#project/helix"
   ]
  },
  {
   "what": "tap: ul.flist.big.card a.ft",
-  "example": "\"Compare two periods side by si\" 598×20",
+  "example": "\"Compare two periods side by si\" 577×22",
   "screens": [
    "#project/helix"
   ]
  },
  {
   "what": "tap: ul.flist.big.card a.id",
-  "example": "\"HLX-61\" 92×20",
+  "example": "\"HLX-61\" 99×22",
   "screens": [
    "#project/helix"
   ]
