@@ -48,7 +48,7 @@ Read top to bottom: "Helix R13, 16 of 27, 59%; the 17th; design to review B done
 | no feature open (15) | no block marked; "No feature open", and what's next |
 | release done (Harbor in 01) | flag filled, "All done. Waits for your approval" |
 
-A name is on two lines on a phone (kind, then label), on one from 520 px of panel. Real labels can be longer than the sample's: cut them with an ellipsis at the stop's width, whole in the feature's steps. Not drawn: between two sessions nothing is marked now, and the sentence names the next one ("Next build C"), or says "Nothing running" with no plan.
+A name is on two lines on a phone (kind, then label), on one from 520 px of panel. Real labels can be longer than the sample's: cut them with an ellipsis at the stop's width, whole in the feature's steps. From 520 px a stop is 76 px wide, up to 132 when there is room. Not drawn: between two sessions nothing is marked now, and the sentence names the next one ("Next build C"), or says "Nothing running" with no plan.
 
 ### Cases live data has (settled with Luigi for BOB-373)
 
@@ -61,10 +61,13 @@ The same drawing, no new parts. Not in the prototype.
 | several sessions at once | Each is a "now" stop. Stops are in start order, so a done one may stand after one going on |
 | between two sessions | No stop is now. The feature keeps its panel and its block, though the board then has no feature open |
 | no session declared yet | The panel with ref and name, no line |
-| an earlier release all done, not closed | Above the current one's figures, one amber box per release: **‹R4› all done.** **Waits for your approval**. It goes to that release's approval ask if there is one, else to the Roadmap. The current release all done: as Harbor in 01 |
+| an earlier release all done, not closed | Above the current one's figures, one amber box per release: **‹R4› all done.** **Waits for your approval**. It always goes to the Roadmap: the board doesn't record which ask approves which release, and the row doesn't guess. The current release all done: as Harbor in 01 |
 | no feature Ready | **Next** **Nothing Ready yet**, in grey, to the Roadmap |
 | no open release | **No open release** in the dashed box, no figures |
-| "Waits on you", top right | Goes to the oldest ask that holds work. The amber edge is on the panel of the feature that ask names; if it names none, no panel has it. With no ask holding work there is no link. It may show with no feature open |
+| "Waits on you", top right | Goes to the oldest ask that holds work. With none, but a permission request waiting on him, it goes to Needs you; with neither there is no link. It may show with no feature open |
+| the amber edge | On the panel of every open feature that an ask holding work names, not only the oldest ask's |
+| a release with no features | **No features in it yet** in the dashed box, no figures |
+| an older broker, which sends no sessions | The panel with ref and name, no line, and **Its sessions aren't known: this BobNet doesn't send them yet.** If it doesn't say what is open either: **What is open isn't known** in the dashed box |
 
 The sentence in each:
 
