@@ -364,7 +364,7 @@ a.wk:hover { border-color: var(--accent); } a.wk:focus-visible { outline: 2px so
 .pb a:hover { background: color-mix(in srgb, var(--bad) 10%, var(--surface)); }
 .pb b { color: var(--bad); font-weight: 600; } .pb-a { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .pb-t { overflow-wrap: anywhere; } .pb-w { color: var(--muted); font-size: 12.5px; text-align: right; } .nb { white-space: nowrap; }
-@media (min-width: 960px) { .pb { display: flex; flex-wrap: wrap; } .pb li { flex: 1 1 180px; } .pb-t, .pb-w { grid-column: 1 / -1; text-align: left; } }
+@media (min-width: 960px) { .pb { display: flex; flex-wrap: wrap; } .pb li { flex: 1 1 180px; } .pb:has(> :nth-child(5)) > li { flex-basis: 30%; } .pb-t, .pb-w { grid-column: 1 / -1; text-align: left; } }
 /* ---------- Agents (BOB-375; design/BOB-359/spec.md, "Agents" and "An agent"; agents.js): a line each, the whole of it a link to the agent's page ---------- */
 :is(.sd, .ag-s, .fl, .cm, .o-st, .dt-f span, .lc .e)[data-tone="ok"] { --c: var(--ok); } :is(.sd, .ag-s, .fl, .cm, .o-st, .dt-f span, .lc .e)[data-tone="warn"] { --c: var(--warn); }
 :is(.sd, .ag-s, .fl, .cm, .o-st, .dt-f span, .lc .e)[data-tone="bad"] { --c: var(--bad); } :is(.sd, .ag-s, .o-st)[data-tone="run"] { --c: var(--accent); }
@@ -408,6 +408,7 @@ a.wk:hover { border-color: var(--accent); } a.wk:focus-visible { outline: 2px so
 .lap-l:hover { border-color: var(--accent); } .lap-l b { display: block; font-weight: 600; } .lap-l span span { font-size: 13px; color: var(--muted); } .lap-l > :last-child { color: var(--muted); font-size: 17px; }
 :is(.lap-l, .dt-ask, .rc, .pg a):focus-visible, .lc svg:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
 
+@media (min-width: 1280px) { .pb:has(> :nth-child(5)) > li { flex-basis: 15%; } }
 /* An agent's page: what waits, its context over time, its tokens against the usual, what it is doing */
 .pg { display: grid; gap: 16px; min-width: 0; grid-template-columns: minmax(0, 1fr); } .pg .back { justify-self: start; color: var(--accent); text-decoration: none; font-size: 14px; } .pg .back:hover { text-decoration: underline; }
 .pg-h { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; min-width: 0; } .pg-h > p { flex: 1 0 100%; margin: 0; color: var(--muted); font-size: 14px; } .pg-h p a, .pg .banner a, .pg .empty-card a { color: var(--accent); } .pg-h > .ag-f { margin-top: 4px; }
@@ -436,7 +437,7 @@ a.wk:hover { border-color: var(--accent); } a.wk:focus-visible { outline: 2px so
   .dt-c { grid-column: 1; grid-row: span 2; align-self: stretch; display: flex; flex-direction: column; } .dt-c .lc { flex: 1; min-height: 300px; height: auto; } .dt-c .lc svg { position: absolute; inset: 0; } .dt > :is(.dt-t, .dt-i) { grid-column: 2; }
 }
 @media (max-width: 959px) {
-  .dt button, .p-top + .seg.projects button { min-height: 44px; } :is(.pg-h p a, .dt dd a, .pg .banner a, .pg .empty-card a) { position: relative; } :is(.pg-h p a, .dt dd a, .pg .banner a, .pg .empty-card a)::after { content: ""; position: absolute; inset: -14px 0; }
+  .dt button, .p-top + .seg.projects button { min-height: 44px; } .pg .empty-card a { display: inline-block; } :is(.pg-h p a, .dt dd a, .pg .banner a, .pg .empty-card a) { position: relative; } :is(.pg-h p a, .dt dd a, .pg .banner a, .pg .empty-card a)::after { content: ""; position: absolute; inset: -14px 0; }
 }
 /* Efficiency: beside the agents' headings, and its page: what went to fixes, then a row per set-up. Hatched: too few runs. */
 .h-row { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; } .h-link { color: var(--accent); text-decoration: none; font-size: 13px; font-weight: 500; white-space: nowrap; } .h-link:hover { text-decoration: underline; }
@@ -453,7 +454,7 @@ a.wk:hover { border-color: var(--accent); } a.wk:focus-visible { outline: 2px so
 .ef-un { margin: 0; padding: 12px 16px; font-size: 13.5px; color: var(--muted); } .ef + .ef-un { border-top: 1px solid var(--line); } .ef-un b { color: var(--text); font-weight: 600; }
 .ef-notes { display: grid; gap: 4px; font-size: 13.5px; color: var(--muted); max-width: 76ch; } .ef-notes p { margin: 0; } .ef-notes b { color: var(--text); font-weight: 600; }
 @media (min-width: 761px) and (max-width: 959px) { .ef :is(th, td) { padding: 12px 10px; } .ef :is(th, td):first-child { padding-left: 16px; } }
-@media (max-width: 959px) { .ef-pg button { min-height: 44px; } .ef-pg > .back { min-height: 44px; display: inline-flex; align-items: center; margin-block: -10px; } }
+@media (max-width: 959px) { .ef-pg button { min-height: 44px; } .pg > .back { min-height: 44px; display: inline-flex; align-items: center; margin-block: -10px; } }
 /* On a phone a row is a card: its name and runs, its share, then the four counts side by side. */
 @media (max-width: 760px) {
   .ef, .ef tbody, .ef tbody :is(th, td) { display: block; } .ef thead { display: none; } .ef tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 8px; padding: 14px 16px; } .ef tr + tr { border-top: 1px solid var(--line); }

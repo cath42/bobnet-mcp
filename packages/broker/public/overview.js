@@ -4,6 +4,7 @@
 // depends on now or on live workers comes from the laptops' reports (ADR 0022 §2, §4, §6).
 
 import { projectHref, tabHref } from "./addresses.js";
+import { titleOf } from "./track.js";
 
 const HOUR = 3_600_000, DAY = 24 * HOUR, WEEK = 7 * DAY;
 /** No forecast before this much of the week: a percent of usage would move it by 14 points or more (ADR 0022 §2). */
@@ -32,7 +33,7 @@ export function weekOf(readings, now) {
 export function overviewPage(app) {
   const {
     h, button, state, svc, ov, boardOp, boardDown, boardError, loadOverview, scheduleRender, render, brokerNow, cutOff, heardWhen, pageLate, lateSince, freshLine, projectName, knownProjects, plural, clock, stClock, WD,
-    running, agentsPart, agentHref, projectRow, quietLaptops, livePending, laptopsOf, needsItems, tierOf, needsHref, permText, permId, waitId, waitKindName, sessionOf, declaredStep, heldParts,
+    running, agentsPart, agentHref, projectRow, quietLaptops, livePending, laptopsOf, needsItems, tierOf, needsHref, permText, permId, waitId, waitKindName, sessionOf, declaredStep, heldBy, inSession, andList,
     stAge, stAgo, sessName, stepId, stuckRun, stuckCi, featureHref, humanPerms, saveWhole, goPlace, scrollTo, couldntWaits, viewName,
   } = app;
   const live = () => document.getElementById("conn").dataset.state === "live";
@@ -74,11 +75,21 @@ export function overviewPage(app) {
   const muted = (...text) => h("p", { class: "ov-say muted" }, ...text);
   const retry = () => button("Retry", "", () => { load(); render(); });
   const asOf = (part) => muted(day.error ? `${part} couldn’t be read again. This is from ${stClock(new Date(day.at).toISOString())}. ` : `This is from ${stClock(new Date(day.at).toISOString())}. `, day.error ? retry() : null);
-  /** The first of a list, and Show all while there are more. */
+  /** The first of a list, and Show all while there are more; then Show fewer in its place. */
   function firstOf(id, list) {
-    const all = state.open.has(id);
-    return [all ? list : list.slice(0, FIRST), !all && list.length > FIRST ? button(`Show all ${list.length}`, "more-t ov-all", () => { state.open.add(id); render(); }) : null];
+    if (list.length <= FIRST) return [list, null];
+    const all = state.open.has(id), more = button(all ? "Show fewer" : `Show all ${list.length}`, "more-t ov-all", (b) => {
+      const top = b.getBoundingClientRect().top;
+      all ? state.open.delete(id) : state.open.add(id);
+      render();
+      // The list above it is short again: the button stays under his finger, and the page doesn't jump to what is far below.
+      if (all) window.scrollBy(0, document.querySelector(`[data-fk="all/${id}"]`).getBoundingClientRect().top - top);
+    });
+    more.setAttribute("data-fk", `all/${id}`);
+    return [all ? list : list.slice(0, FIRST), more];
   }
+  /** Text whose refs ("HLX-57") never break over two lines. */
+  const whole = (text) => (typeof text === "string" ? text.split(/([A-Z][A-Z0-9]*-\d+)/).map((x, i) => (i % 2 ? h("span", { class: "nb" }, x) : x)) : text);
 
   // ---------- the week ----------
 
@@ -110,18 +121,29 @@ export function overviewPage(app) {
 
   // ---------- needs you ----------
 
+  /**
+   * What an ask holds, each thing one way (BOB-393 m2): a session with its feature, after whoever is in it, then items, then
+   * releases; two, then "+N more".
+   */
+  function heldSay(w) {
+    const { sessions, items } = heldBy(w);
+    const parts = [...sessions.map((ss) => { const who = inSession(w.project, ss); return `${who.length ? `${andList(who.map((y) => y.name))}, on ` : ""}${sessName(ss)}`; }), ...items, ...(w.holds.releases ?? []).map((ref) => `release ${ref}`)];
+    if (!parts.length) parts.push(w.feature ?? projectName(w.project));
+    const shown = parts.slice(0, 2);
+    return `Holds ${shown.join(shown.some((x) => x.includes(", on ")) ? "; " : ", ")}${parts.length > 2 ? ` +${parts.length - 2} more` : ""}`;
+  }
   /** What an ask holds up, in a few words; an orphaned permission's worker is stopped, and starts again with his answer. */
   function holds({ p, w, blocking }) {
     if (p?.orphan) return "Stopped by a restart";
     if (p) { const y = running().find((x) => x.id === p.worker_id), ss = y && sessionOf(y); return `Holds ${p.name}${ss ? `, on ${ss.feature} ${declaredStep(y)}` : ""}`; }
-    return !blocking ? null : w.kind === "bug" ? "Blocks use" : ["Holds ", heldParts(w)];
+    return !blocking ? null : w.kind === "bug" ? "Blocks use" : heldSay(w);
   }
   /** One ask, whole row a link to it on Needs you, where it opens whole and is answered. */
   function askRow(x) {
     const { p, w } = x, id = p ? permId(p) : waitId(w), held = holds(x);
     return h("li", { dataset: { ref: p ? p.id : w.ref, id, tier: tierOf(x) } }, h("a", { class: "nd", href: p ? `#needs/${p.id}` : needsHref(w.project, w.ref), "data-fk": `ask/${id}`, onclick: () => { state.whole.add(id); saveWhole(); } },
       h("span", { class: "nd-t" }, p ? permText(p) : w.text), h("span", { class: "nd-age" }, stAge(x.since)),
-      h("span", { class: "nd-m" }, held ? h("span", { class: "nd-h" }, held) : null, x.urgent ? h("span", { class: "nd-u" }, "Urgent") : null, held ? null : h("span", null, "holds nothing yet"),
+      h("span", { class: "nd-m" }, held ? h("span", { class: "nd-h" }, whole(held)) : null, x.urgent ? h("span", { class: "nd-u" }, "Urgent") : null, held ? null : h("span", null, "holds nothing yet"),
         h("span", null, [p ? "Permission" : waitKindName(w), x.project ? projectName(x.project) : p?.laptop].join(" · ")))));
   }
   function needs() {
@@ -183,7 +205,7 @@ export function overviewPage(app) {
     const [shown, rest] = firstOf("problems", all);
     return h("section", { class: "ov-prob", dataset: { any: String(all.length > 0) } }, h("h2", null, "Problems"),
       all.length ? h("ul", { class: "pb", id: "problems" }, shown.map((x) => h("li", { dataset: { kind: x.kind } }, h("a", { href: x.href, title: x.title ?? null, onclick: x.go ?? null },
-        h("b", null, x.what), h("span", { class: "pb-a" }, stAge(x.at)), h("span", { class: "pb-t" }, x.text), h("span", { class: "pb-w" }, x.where ?? projectName(x.key)))))) : null,
+        h("b", null, x.what), h("span", { class: "pb-a" }, stAge(x.at)), h("span", { class: "pb-t" }, whole(x.text)), h("span", { class: "pb-w" }, x.where ?? projectName(x.key)))))) : null,
       rest, more ? muted(`and ${more} more, older.`) : null, say);
   }
 
@@ -193,7 +215,7 @@ export function overviewPage(app) {
     const rows = day.reply?.projects ?? [];
     const all = rows.flatMap((row) => [
       ...row.done.features.filter((f) => f.type === "increment" && inDay(f.at)).map((f) => ({ key: row.project, ref: f.ref, title: f.title, at: f.at, what: "", href: featureHref(row.project, f.ref) })),
-      ...row.done.releases.filter((r) => inDay(r.closed_at)).map((r) => ({ key: row.project, ref: r.ref, title: r.title.replace(new RegExp(`^${r.ref}\\s+`), ""), at: r.closed_at, what: " release", href: tabHref(row.project, "roadmap") })),
+      ...row.done.releases.filter((r) => inDay(r.closed_at)).map((r) => ({ key: row.project, ref: r.ref, title: titleOf(r), at: r.closed_at, what: " release", href: tabHref(row.project, "roadmap") })),
     ]).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
     const more = rows.reduce((n, r) => n + (r.more?.["done.features"] ?? 0) + (r.more?.["done.releases"] ?? 0), 0), [shown, rest] = firstOf("done", all);
     return h("section", { class: "ov-done" }, h("h2", null, "Done in the last 24 hours"), h("div", { class: "box" },

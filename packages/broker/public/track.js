@@ -9,6 +9,11 @@ const MARKS = { done: "M7 12.5l3.4 3.4L17 9", now: "M9.5 7.2v9.6l7.6-4.8z", grow
 const STATE = { done: "done", current: "now", planned: "plan" };
 const SAID = { done: "done", now: "going on now", plan: "planned" };
 
+/** A release's title without its own ref at its start, nor the dash or colon after that: its ref is said beside it. */
+export function titleOf({ ref, title }) {
+  const rest = title.startsWith(ref) ? title.slice(ref.length) : "";
+  return title === ref ? "" : /^[\s:–—-]/.test(rest) ? rest.replace(/^\s*[:–—-]?\s*/, "") : title;
+}
 /** 100% only when every feature is done. */
 export const share = ({ done, total }) => (!total ? 0 : done >= total ? 100 : Math.min(99, Math.round((done / total) * 100)));
 const nth = (n) => `${n}${n % 100 > 10 && n % 100 < 14 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
@@ -121,14 +126,14 @@ export function trackDrawing({ h, s, state, featureHref, needsHref }) {
     // The name's link covers the row (style.css); a tap between its other links opens the project too.
     return h("div", { class: "card pj", dataset: { project: p.key }, onclick: (e) => { if (!e.target.closest("a, button")) location.hash = projectHref(p.key); } },
       h("div", { class: "pj-h" }, h("h3", null, h("a", { href: projectHref(p.key) }, p.name)),
-        r ? h("a", { class: "pj-r", href: road }, h("b", null, r.ref), " ", r.title.replace(new RegExp(`^${r.ref}\\s+`), "")) : null,
+        r ? h("a", { class: "pj-r", href: road }, h("b", null, r.ref), " ", titleOf(r)) : null,
         waits ? h("a", { class: "pj-ask", href: waits, onclick: () => (state.waitsProject = p.key) }, "Waits on you") : null),
       (o.done_unclosed ?? []).map((x) => doneBox(p.key, x.ref, null)),
       progress(p.key, { release: r, tracks: o.tracks, open: o.open, releaseOf: (ref) => releaseIn(o, ref), asks, brief: true }),
       nextUp(o));
   }
 
-  return { row, progress };
+  return { row, progress, doneBox };
 }
 
 /** An open feature's release on an Overview row. One that isn't in `open` is there because its last session closed in the current release (ADR 0022 §1). */

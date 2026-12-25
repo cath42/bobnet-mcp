@@ -57,7 +57,7 @@ function fakeBroker(state) {
   const reading = (used, elapsed) => ({ used, read_at: iso(4), resets_at: new Date(now - 4 * 60_000 + (168 - elapsed) * 3_600_000).toISOString() });
   // The week's reset at a whole hour: Saturday 09:00.
   const sat = (now - 4 * 60_000 - (new Date(2026, 11, 26, 9).getTime() - 7 * D * 60_000)) / 3_600_000;
-  const weekly = { pace: reading(0.62, sat), used: reading(1, sat), early: reading(0.06, 7), none: null }[state] ?? (bare ? null : reading(0.84, sat));
+  const weeks = { pace: reading(0.62, sat), used: reading(1, sat), early: reading(0.06, 7), none: null }, weekly = state in weeks ? weeks[state] : bare ? null : reading(0.84, sat);
   // ubu1 on the new supervisor; mbp-1 on the older one, without the week, stalled or idle.
   const laptops = [
     { laptop: "ubu1", at: iso(0), snapshot: snap(bare ? [] : [worker("w_h", "Howard", "helix", "HLX-57 build C", { state: "waiting-approval", stalled: false, idle: false }), worker("w_r", "Rosa", "helix", "HLX-57 build C", { stalled: state !== "pace", last_event_at: iso(42) })],
@@ -158,6 +158,9 @@ for (const [w, height] of Object.entries(WIDTHS)) {
     if (shot && ["hot", "pace"].includes(state)) await save(page, `overview-${state === "hot" ? "problems" : "no-problems"}-${w}`, { fullPage: true });
     if (shot && ["used", "early", "none", "pace"].includes(state)) await save(page.locator(".wk"), `week-${state}-${w}`);
     if (shot && ["held", "many"].includes(state)) await save(page.locator(".ov-prob"), `problems-${state}-${w}`);
+    // Six problems: three by two from 960 px, six in a row from 1280 (BOB-393 m7).
+    if (state === "many" && Number(w) >= 960) { const tops = await page.evaluate(() => [...document.querySelectorAll("#problems > li")].map((li) => Math.round(li.getBoundingClientRect().top))), rows = new Set(tops).size; if (tops.length !== 6 || rows !== (Number(w) < 1280 ? 2 : 1)) fail("six problems", w, tops.join()); }
+    if (!only && w === "1024" && state === "many") await save(page.locator(".ov-prob"), "problems-many-1024");
     if (shot && ["quiet", "failed", "reading"].includes(state)) await save(page, `overview-${state}-${w}`);
     if (w === "390") for (const x of await page.evaluate(small)) fail("tap", state, x);
     await page.close();

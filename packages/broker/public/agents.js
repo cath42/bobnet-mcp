@@ -28,7 +28,7 @@ export const contextOf = (w) => (w.calls || w.ctx?.length ? w.context ?? w.ctx?.
 export function agentPages(app) {
   const {
     h, s, button, state, ov, boardOp, scheduleRender, render, act, brokerNow, staleReport, cutOff, heardAt, heardWhen, cutBanner, running, workers, workerTokens, pendingAll, knownProjects, projectName, projectHref,
-    whoName, waitsOnName, sessionOf, declaredStep, sessionLink, refsOf, spawnedLine, queuedLine, askOf, permId, permText, quietLaptops, usageTz, liveLine, callAt, modelLabel,
+    whoOnly, waitsOnName, sessionOf, declaredStep, sessionLink, refsOf, spawnedLine, queuedLine, askOf, permId, permText, quietLaptops, usageTz, liveLine, callAt, modelLabel,
     fmtTokens, plural, clock, stClock, stAge, stAgo,
   } = app;
   const muted = (...text) => h("p", { class: "ov-say muted" }, ...text);
@@ -60,7 +60,8 @@ export function agentPages(app) {
    */
   function stateOf(w, run = null) {
     if (cutOff()) return { tone: "idle", text: "not known", title: "BobNet can’t be reached" };
-    if (isQuiet(w)) return { tone: "idle", text: "not known", title: `${w.laptop} stopped reporting` };
+    // `more`: on its line, which has no banner to say it.
+    if (isQuiet(w)) return { tone: "idle", text: "not known", more: `, no report for ${stAge(state.laptops.get(w.laptop).at)}`, title: `${w.laptop} stopped reporting` };
     const asks = asksFor(w);
     if (asks[0]?.tier === "human") return { tone: "warn", text: "waits on you" };
     if (asks.length) return { tone: "idle", text: `waits on ${waitsOnName(w)}` };
@@ -119,8 +120,8 @@ export function agentPages(app) {
     const st = stateOf(w), flags = flagsOf(w);
     return h("li", { dataset: { worker: w.id, state: st.tone } }, h("a", { class: "ag", href: agentHref(w), "data-fk": `agent/${w.id}` },
       h("i", { class: "sd", dataset: { tone: st.tone }, "aria-hidden": "true" }),
-      h("span", { class: "ag-n" }, whoName(w), " ", h("span", { class: "ag-on" }, `${project ? `${projectName(w.project)} · ` : ""}${stepOf(w)}`)), " ",
-      h("span", { class: "ag-s", dataset: { tone: st.tone }, title: st.title ?? null }, st.text), " ", flags, " ", wide ? [tokensCell(w), " "] : null, meter(w), h("span", { class: "ag-c", "aria-hidden": "true" }, "›")));
+      h("span", { class: "ag-n" }, whoOnly(w), " ", h("span", { class: "ag-on" }, `${project ? `${projectName(w.project)} · ` : ""}${stepOf(w)}`)), " ",
+      h("span", { class: "ag-s", dataset: { tone: st.tone }, title: st.title ?? null }, st.text, st.more), " ", flags, " ", wide ? [tokensCell(w), " "] : null, meter(w), h("span", { class: "ag-c", "aria-hidden": "true" }, "›")));
   }
   const key = () => h("p", { class: "key-l" }, h("span", { class: "kx", "aria-hidden": "true" }, h("i"), h("i")), "Context: where it started, and now. The ticks are 150k and 200k.");
   /** `project` false: on its project's own page. */
@@ -203,7 +204,7 @@ export function agentPages(app) {
       h("div", { class: "p-top" }, h("h2", { class: "p-h" }, "Agents"), efficiencyLink()),
       keys.length > 1 ? h("div", { class: "seg projects", role: "group", "aria-label": "Project" }, seg("all", "All"), keys.map((p) => seg(p.key, p.name))) : null,
       h("section", { class: "ag-on-now" }, h("h2", null, "Running ", h("span", { class: "count" }, count(on))), box(on, true, pick === "all" ? "" : ` on ${projectName(pick)}`), queuedLine(pick === "all" ? null : pick)),
-      state.refreshed === null ? null : h("section", { class: "ag-off" }, h("h2", null, "Not running ", h("span", { class: "count" }, off.length || "")), h("div", { class: "box" }, off.length
+      state.refreshed === null ? null : h("section", { class: "ag-off" }, h("h2", null, "Everyone else ", h("span", { class: "count" }, off.length || "")), h("div", { class: "box" }, off.length
         ? h("ul", { class: "ag-others", id: "others" }, off.map((a) => h("li", { dataset: { on: String(a.self) } }, h("i", { class: "sd", dataset: { tone: a.self ? "ok" : "idle" }, "aria-hidden": "true" }),
           h("span", null, h("b", null, a.name), " ", h("span", { class: "ag-on" }, [a.project ? projectName(a.project) : a.team, a.run?.role.toLowerCase() === a.name.toLowerCase() ? null : a.run?.role].filter(Boolean).join(" · "))), h("span", { class: "ag-l" }, a.laptop),
           h("span", { class: "ag-w" }, h("span", null, a.say), " ", h("span", null, a.self ? "not run by a supervisor" : a.run ? stepName(a.run) ?? "outside a session" : "")))))

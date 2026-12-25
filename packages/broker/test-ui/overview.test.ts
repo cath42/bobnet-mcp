@@ -146,9 +146,23 @@ describe("Needs you (BOB-374 c2; AC 2)", () => {
     ];
     await open("#overview");
     expect(asks()).toEqual([["Q-8", "hold"], ["A-7", "hold"], ["Q-4", "hold"], ["r_1", "hold"], ["A-2", "urgent"]]);
-    expect(texts("#needs .nd-m").map((x) => x)).toEqual(["Holds HLX-9UrgentQuestion · Helix", "Holds release R14Action · Helix", "Holds Tess (design 1)Question · Toolshed", "Holds Howard, on HLX-57 build CPermission · Helix", "Urgentholds nothing yetAction · Helix"]);
+    expect(texts("#needs .nd-m").map((x) => x)).toEqual(["Holds HLX-9UrgentQuestion · Helix", "Holds release R14Action · Helix", "Holds Tess, on TSH-14 design 1Question · Toolshed", "Holds Howard, on HLX-57 build CPermission · Helix", "Urgentholds nothing yetAction · Helix"]);
     expect(texts("#needs .nd-age")).toEqual(["10 min", "5 h", "3 h", "6 min", "1 d"]);
     expect(text(".ov-foot b")).toBe("1");
+  });
+
+  it("what an ask holds is named one way, a session always with its feature, with no dot (BOB-393 m2)", async () => {
+    const holding = async (holds: Record<string, unknown>, over: Record<string, unknown> = {}) => { waits = [wait("Q-4", { project: "shed", blocking: true, holds: { sessions: [], items: [], releases: [], ...holds }, ...over })]; await open("#overview"); return text("#needs .nd-h"); };
+    const design = ss("TSH-14", "design", "1"), build = ss("TSH-14", "build", "A");
+    expect(await holding({ sessions: [design] }, { feature: "TSH-14" })).toBe("Holds TSH-14 design 1");
+    expect(await holding({ sessions: [design, build], items: ["TSH-20"] })).toBe("Holds TSH-14 design 1, TSH-14 build A +1 more");
+    expect(await holding({}, { feature: "TSH-14" })).toBe("Holds TSH-14");
+    world.laptops = [laptop("mbp-1", {}, [worker({ id: "w_t", name: "Tess", project: "shed", session: "TSH-14 design 1" }), worker({ id: "w_b", name: "Bea", project: "shed", session: "TSH-14 design 1" })])];
+    expect(await holding({ sessions: [design], items: ["TSH-20"] })).toBe("Holds Tess and Bea, on TSH-14 design 1; TSH-20");
+    expect(view().querySelector("#needs :is(.dot, .sd, .who-live)")).toBeNull();
+    // The Needs you screen keeps its own words, with who is live.
+    await go("#needs");
+    expect(view().querySelectorAll(".holds .who-live")).toHaveLength(2);
   });
 
   it("each opens on Needs you, whole; two projects with the same ref each open their own", async () => {
@@ -226,6 +240,9 @@ describe("Problems (BOB-374 c3; AC 3, 6, 17)", () => {
     await open("#overview");
     expect(texts(".ov-prob .ov-all")).toEqual(["Show all 10"]);
     await click(view().querySelector(".ov-prob .ov-all"));
+    expect(texts(".ov-prob .ov-all")).toEqual(["Show fewer"]);
+    // A ref never breaks over two lines (BOB-393 m4).
+    expect(texts(".pb-t .nb")).toEqual(expect.arrayContaining(["HLX-57", "HLX-50", "BOB-204"]));
     expect(problems()).toEqual([
       ["Land failed", "A land on ubu1 failed", "12 min", "BobNet", "#project/bobnet/progress"],
       ["Agent stalled", "Rosa hasn’t taken a turn, on HLX-57 build C", "42 min", "Helix", "#agent/Rosa@ubu1"],
@@ -327,7 +344,17 @@ describe("Done in the last 24 hours (BOB-374 c4; AC 12, 17)", () => {
     await open("#overview");
     expect([done().length, text(".ov-done .ov-all"), text(".ov-done .ov-say")]).toEqual([6, "Show all 9", "and 12 more, older, on each project’s Roadmap."]);
     await click(view().querySelector(".ov-done .ov-all"));
-    expect(done()).toHaveLength(9);
+    expect([done().length, texts(".ov-done .ov-all")]).toEqual([9, ["Show fewer"]]);
+    // And back (BOB-393 m5).
+    await click(view().querySelector(".ov-done .ov-all"));
+    expect([done().length, texts(".ov-done .ov-all")]).toEqual([6, ["Show all 9"]]);
+  });
+
+  it.each([["R4 — Voice", "R4 Voice"], ["R4: Voice", "R4 Voice"], ["R4 - Voice", "R4 Voice"], ["R4 Voice", "R4 Voice"], ["Voice", "R4 Voice"], ["R40 Voice", "R4 R40 Voice"], ["R4", "R4"]])("a release titled %s reads %s, in Done and on the project's row (BOB-393 m6)", async (title, reads) => {
+    rows = [row(BOBNET, { release: { ref: "R4", title, features: { done: 0, total: 2 } } })];
+    stuck = [status("bobnet", {}, { releases: [{ ref: "R4", title, closed_at: iso(60) }] })];
+    await open("#overview");
+    expect([done()[0]![0], text(".pj-r")]).toEqual([reads, reads]);
   });
 
   it("is read again on a change, at most once in 5 s, and not from another page", async () => {

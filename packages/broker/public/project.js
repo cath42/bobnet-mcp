@@ -125,8 +125,9 @@ export function projectPages(app) {
     const releaseOf = (ref) => { const f = features?.find((x) => x.ref === ref); return f ? f.release : row ? releaseIn(row, ref) : undefined; };
     return card("prel", "Current release", null, [tabHref(key, "roadmap"), "Roadmap"],
       !page ? reading("Its release") : [rel ? h("div", { class: "rel-line" }, h("b", null, releaseName(rel))) : null,
-        drawing.progress(key, { release: rel, tracks: page.tracks, open: row?.open ?? null, releaseOf, asks: holdingAsks(key) })],
-      (page?.done_unclosed ?? []).map((x) => h("p", { class: "warn-t" }, `${releaseName(x)}: all done, waiting for your close. `, h("a", { href: tabHref(key, "roadmap") }, "Close it on the Roadmap →"))));
+        // An earlier one all done, as on the Overview's row.
+        (page.done_unclosed ?? []).map((x) => drawing.doneBox(key, x.ref, null)),
+        drawing.progress(key, { release: rel, tracks: page.tracks, open: row?.open ?? null, releaseOf, asks: holdingAsks(key) })]);
   }
   /** Its next feature can't start: the PO's to act on, so it is said here and not only on Triage. */
   function nothingReady(p, page) {

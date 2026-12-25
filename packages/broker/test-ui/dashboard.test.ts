@@ -1750,7 +1750,7 @@ describe("the overview: needs you, working now, projects (BOB-3 #7)", () => {
         await go("#overview");
         await answerWith([bob27, bob28, land9, q14, a30, gate6, q15]);
         expect([...$("needs").querySelectorAll("li")].map((l) => l.getAttribute("data-id"))).toEqual(["bobnet/Q-14", "bobnet/BOB-6"]);
-        expect($("needs").querySelector("li .nd-m")!.textContent).toBe("Holds Luigi (build A)Question · BobNet");
+        expect($("needs").querySelector("li .nd-m")!.textContent).toBe("Holds Luigi, on BOB-6 build AQuestion · BobNet");
         expect(view().querySelector(".ov-foot")!.textContent).toBe("5 more can wait→");
         await go("#needs");
         expect(item("Q-14").querySelector(".m-row")!.textContent).toBe("BobNet › BOB-6 · holds up Luigi (build A) · from MarioUnchanged for 2 days, Mario asked to check it 40m agoAnswer");
@@ -2386,7 +2386,8 @@ describe("the laptop mark (BOB-44; design/BOB-44/laptop-mark.md)", () => {
     const lap = line("w_l").querySelector(".lap")!;
     expect(lap.classList.contains("stale")).toBe(true);
     expect(lap.getAttribute("title")).toBe("Runs on ubu1; no report for 5 min");
-    expect(line("w_l").querySelector(".who-at")!.textContent).toBe("Luigi@ubu1 · no report 5 min");
+    // How long is its state's to say here (BOB-393 m8).
+    expect([line("w_l").querySelector(".who-at")!.textContent, line("w_l").querySelector(".ag-s")!.textContent!.replace(/\s/g, " ")]).toEqual(["Luigi@ubu1", "not known, no report for 5 min"]);
     expect(line("w_m").querySelector(".lap")!.classList.contains("stale")).toBe(false);
   });
 });

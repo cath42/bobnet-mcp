@@ -139,7 +139,9 @@ describe("a line per running agent on the Overview (BOB-375 c1; AC 4, 17)", () =
 
   it("nor with a laptop quiet, or cut off: the quiet one's agents stay, their state not known", async () => {
     await shows("#overview", laptop("mini-1", [agent({ grew_10m: 60_000 })], {}, 38), laptop("mbp-1"));
-    expect([text(".ov-agents h2"), state("Luigi"), text(".lap", li("Luigi")), flags()]).toEqual(["Agents running", ["not known", "idle"], "@mini-1", []]);
+    expect([text(".ov-agents h2"), state("Luigi"), text(".lap", li("Luigi")), flags()]).toEqual(["Agents running", ["not known, no report for 38 min", "idle"], "@mini-1", []]);
+    // How long is said once, and beside its name is only its laptop (BOB-393 m8).
+    expect(text(".ag-n", li("Luigi"))).toBe("Luigi@mini-1 BobNet · build B");
     await shows("#overview", laptop("mini-1", [], {}, 38), laptop("mbp-1"));
     expect(text("#running")).toBe("No agent is running on the laptops that report.");
     FakeSocket.last.dispatchEvent(new Event("close"));
@@ -165,7 +167,7 @@ describe("the Agents screen (BOB-375 c2; AC 16, 17)", () => {
     await shows("#agents", laptop("mbp-1", [agent({ tokens: tok(3.1 * M) }), agent({ id: "w_t", name: "Nils", role: "toad", tokens: tok(9 * M) }), agent({ id: "w_d", name: "Data", role: "data" }), agent({ id: "w_m", name: "Mario", role: "lead", session: null, tokens: tok(9.4 * M) }),
       worker({ id: "w_q", name: "Yoshi", state: "queued", started_at: null })]));
     await settle();
-    expect(texts("h2").slice(0, 3)).toEqual(["Agents", "Running 4", "Not running 7"]);
+    expect(texts("h2").slice(0, 3)).toEqual(["Agents", "Running 4", "Everyone else 7"]);
     expect([...view().querySelectorAll("#running li")].map((x) => [text(".ag-n b", x), text(".ag-t", x)])).toEqual([["Luigi", "3.1M usual 2.4M"], ["Nils", "9.0M usual 1.0M, 3 sessions"], ["Data", "1.0M no usual yet"], ["Mario", "9.4M this run"]]);
     expect(flags()).toEqual([]);
     expect(text(".more.queued")).toBe("1 queued: Yoshi");

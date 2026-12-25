@@ -158,7 +158,7 @@ for (const [w, height] of Object.entries(WIDTHS)) {
     // Every read is in: nothing draws the page again by itself.
     if (w === "390" && state !== "failed" && state !== "reading" && await page.evaluate(() => { const was = document.getElementById("view").firstElementChild; return new Promise((r) => setTimeout(() => r(!was.isConnected), 1500)); })) fail("drawn again", name);
     if (shot) await (name.startsWith("overview") ? save(page.locator(".ov-agents"), `${name}-${w}`) : save(page, `${name}-${w}`, { fullPage: true }));
-    if (w === "390") for (const x of await page.evaluate(small, part)) fail("tap", name, x);
+    if (Number(w) < 960) for (const x of await page.evaluate(small, part)) fail("tap", name, w, x);
     await page.close();
   }
   if (!only && (w === "390" || w === "1440")) for (const [name, , hash] of SCREENS.filter(([n]) => n === "agents" || n === "agent")) {

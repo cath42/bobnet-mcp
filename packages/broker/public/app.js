@@ -1380,6 +1380,8 @@ function lapMark(w, key = w.project) {
 const ranName = (r, key) => (r.ended_at ? h("span", { class: "who-at" }, h("b", null, r.agent), r.laptop && laptopsOf(key).length > 1 ? h("span", { class: "lap", title: `Ran on ${r.laptop}` }, `@${r.laptop}`) : null) : whoName({ name: r.agent, laptop: r.laptop }, true, key));
 /** A worker's name and its mark, kept on one line. */
 const whoName = (w, bold = true, key = w.project) => h("span", { class: "who-at" }, bold ? h("b", null, w.name) : w.name, lapMark(w, key));
+/** The same with its laptop's name alone, where the line itself says how long that has been quiet (BOB-393 m8). */
+const whoOnly = (w) => { const mark = lapMark(w); return h("span", { class: "who-at" }, h("b", null, w.name), Array.isArray(mark) ? mark[0] : mark); };
 /** Workers' names with their marks: "Luigi@ubu1, Toad@mbp-1". */
 const whoNames = (ws, bold = false) => ws.map((w, i) => [i ? ", " : null, whoName(w, bold)]);
 /** The text form, for a tooltip or a chart's key: "Luigi@ubu1" when the mark would show. */
@@ -1408,11 +1410,15 @@ const heldAgent = (w) => h("span", { class: "who-live" }, dotOf(agentViews.state
 /** Agents in a session, each with its dot, then the step: "● Howard, ● Marvin (Fixes)". */
 const heldIn = (ws, step) => [ws.map((w, i) => [i ? ", " : null, heldAgent(w)]), step ? ` (${step})` : null];
 
-/** What a wait holds up (spec, BOB-3 gap 5; BOB-121 spec 2.2): a session by who is in it, its own feature's first, then items, then releases; a feature and its own session count once; two, then "+N more". */
-function heldParts(w) {
+/** What a wait holds up: its sessions, its own feature's first, then items; a feature and its own session count once. */
+function heldBy(w) {
   const sessions = [...new Map([...w.holds.sessions, ...w.waiting_sessions].map((ss) => [`${ss.feature} ${ss.kind} ${ss.label}`, ss])).values()]
     .sort((a, b) => (b.feature === w.feature) - (a.feature === w.feature));
-  const items = w.holds.items.filter((ref) => !sessions.some((ss) => ss.feature === ref));
+  return { sessions, items: w.holds.items.filter((ref) => !sessions.some((ss) => ss.feature === ref)) };
+}
+/** The same in words, on Needs you (spec, BOB-3 gap 5; BOB-121 spec 2.2): a session by who is in it, then items, then releases; two, then "+N more". */
+function heldParts(w) {
+  const { sessions, items } = heldBy(w);
   const parts = [
     ...sessions.map((ss) => {
       const step = ss.feature === w.feature ? stepName(ss) : `${ss.feature} ${stepName(ss)}`;
@@ -3593,7 +3599,7 @@ function rulesSections() {
 
 const agentViews = agentPages({
   h, s, button, state, ov, boardOp, scheduleRender, render, act, brokerNow, staleReport, cutOff, heardAt, heardWhen, cutBanner, running, workers, workerTokens, pendingAll, knownProjects, projectName, projectHref,
-  whoName, waitsOnName, sessionOf, declaredStep, sessionLink, refsOf, spawnedLine, queuedLine, askOf, permId, permText, quietLaptops, usageTz, liveLine, callAt, modelLabel, fmtTokens, plural, clock, stClock, stAge, stAgo,
+  whoOnly, waitsOnName, sessionOf, declaredStep, sessionLink, refsOf, spawnedLine, queuedLine, askOf, permId, permText, quietLaptops, usageTz, liveLine, callAt, modelLabel, fmtTokens, plural, clock, stClock, stAge, stAgo,
 });
 
 const efficiency = efficiencyPage({ h, button, svc, keptRead, unread, cutBanner, render, setPath, hashPath, viewName: () => viewName(), projectName, modelLabel, fmtTokens, plural, clock });
@@ -3611,7 +3617,7 @@ function placeScroll() {
 }
 const overview = overviewPage({
   h, button, state, svc, ov, boardOp, boardDown, boardError, loadOverview, scheduleRender, render, brokerNow, cutOff, heardWhen, pageLate, lateSince, freshLine, projectName, knownProjects, plural, clock, stClock, WD,
-  running, agentsPart: agentViews.part, agentHref: agentViews.agentHref, projectRow, quietLaptops, livePending, laptopsOf, needsItems, tierOf, needsHref, permText, permId, waitId, waitKindName: (w) => WAIT_NAME[w.kind], sessionOf, declaredStep, heldParts, stAge, stAgo, sessName, stepId,
+  running, agentsPart: agentViews.part, agentHref: agentViews.agentHref, projectRow, quietLaptops, livePending, laptopsOf, needsItems, tierOf, needsHref, permText, permId, waitId, waitKindName: (w) => WAIT_NAME[w.kind], sessionOf, declaredStep, heldBy, inSession, andList, stAge, stAgo, sessName, stepId,
   stuckRun, stuckCi, featureHref, humanPerms, saveWhole, goPlace, scrollTo: (id) => (scrollAfter = id), couldntWaits: COULDNT_WAITS, viewName: () => viewName(),
 });
 

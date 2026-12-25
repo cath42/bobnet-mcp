@@ -142,8 +142,10 @@ describe("a project's page (BOB-182)", () => {
 
   it("the release block: each earlier one all done waits for his close, the features say where they stand, the open one has the edge (c3)", async () => {
     await open("#project/bobnet");
-    expect(text(".prel .warn-t")).toBe("R1 Central backlog view: all done, waiting for your close. Close it on the Roadmap →");
-    expect(card("prel").querySelector(".warn-t a")!.getAttribute("href")).toBe("#project/bobnet/roadmap");
+    // The Overview's box, above this release's figures (BOB-393 m1).
+    const box = card("prel").querySelector(".pj-w")!;
+    expect([box.textContent, box.getAttribute("href"), box.nextElementSibling!.className]).toEqual(["R1 all done. Waits for your approval", "#project/bobnet/roadmap", "rl"]);
+    expect(card("prel").querySelector(".warn-t")).toBeNull();
     expect([text(".rel-line"), text(".prel .rl-n")]).toEqual(["R2 Start a session from the UI", "0 of 1 features done0%"]);
     expect(texts(".flist li")).toEqual(["BOB-6Start a session from the UIdraft · no criteria yet"]);
     expect(text(".prog-unready")).toBe("Nothing in R2 is ReadyNo session can start on its next feature until PoBOB makes it Ready.");
