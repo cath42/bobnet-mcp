@@ -152,6 +152,8 @@ The decision below, and the other options it was weighed against:
 - `stale?: { changed_at, owner: string | null, flagged_at: string | null } | null`. Null while it is
   fresh.
 - `kept?: { by, at, reason } | null`. This is the latest `keep` since the record's last other change.
+- *Amended 2026-12-24 (ADR 0022 §4, for BOB-362):* `urgent?: boolean`, the asker's mark, and
+  `holds.releases?: string[]`. A held release makes a row `blocking`, as a held item or session does.
 
 Daisy decides how these read (`design/BOB-49/`). The overview's `waits_on_you` uses `blocking`
 (`store.ts:611`), so it follows without changes.

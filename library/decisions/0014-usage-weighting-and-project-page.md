@@ -198,6 +198,10 @@ interface ProjectPage {
 }
 ```
 
+*Amended 2026-12-24 (ADR 0022 §7, for BOB-362 and BOB-370):* `ProjectPage` gains `tracks` (each open feature's
+sessions, done, current and planned) and `lands` (the last 24 hours). `OverviewRow` gains `tracks`, `usual` and
+`spent`. A read of its own, `efficiency`, joins the board reads.
+
 - **What the dashboard takes from where:**
   - **Who is running:** from the laptop reports, as on the Overview.
   - **CI:** from the laptop board report's `ci` (`ciLines`, `app.js:1365`), as on the Overview.

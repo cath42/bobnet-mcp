@@ -346,6 +346,8 @@ close recorded. No migration.
 
 - **Asking:** an agent holding `questions` (`board_ask`) creates a question or action with its
   options, what it holds up and what it is needed before.
+  *Amended 2026-12-24 (ADR 0022 §4, for BOB-362):* an ask can also hold releases (`holds_releases`) and be
+  marked `urgent`. A feature's planned sessions are a record of their own, `session_plans` (ADR 0022 §1).
   *Amended 2026-11-23 (BOB-187, built in BOB-176).* Options are a question's only. An `ask` of kind
   `action` with options is refused (`invalid`), as is an edit that gives an action options, and the
   message says to ask a question instead. The broker refuses, so every client gets it, and the wire

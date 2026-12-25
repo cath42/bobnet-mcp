@@ -156,6 +156,8 @@ what settles it (requirement 5: when the source says it is settled, it leaves):
   - *ci*: a `ci_runs` row (slot runs included) that `failed` in the span, with no later `passed`
     row of the same `source`, `name` and `branch`. Settled by that pass. This is also the top
     screen's "red CI".
+    *Amended 2026-12-24 (ADR 0022 §6, for BOB-370):* for source `slot`, `land` and `land@<laptop>` are one
+    name, so a land that passes on any laptop settles a failed one.
   - *idle sessions*: open (`ended_at` null), no run of the session with `ended_at` null, and the
     last of `started_at` and its runs' `ended_at` more than 2 h ago. Settled by a run or the close.
   - *idle features*: status In Progress, `open_since` null, and its last session ended (or, with

@@ -318,6 +318,27 @@ Table session_tasks {
   Note: 'A session close\'s blockers, majors and tasks sent back.'
 }
 
+Table session_plans {
+  feature integer [pk, ref: - items.pk]
+  project integer [not null, ref: > projects.pk]
+  final integer [not null, note: '1: no session will be added; 0: more may be']
+  by text [not null]
+  at text [not null]
+  Note: 'A feature\'s session plan, as its lead last recorded it (ADR 0022 §1; migration 13, BOB-362). No row: no plan recorded.'
+}
+
+Table planned_sessions {
+  feature integer [not null, ref: > session_plans.feature]
+  ord integer [not null]
+  kind session_kind [not null]
+  label text [not null]
+  indexes {
+    (feature, ord) [pk]
+    (feature, kind, label) [unique]
+  }
+  Note: 'A plan\'s sessions in order. One that has been declared is the sessions row of the same feature, kind and label; the rest are still planned.'
+}
+
 Table questions {
   pk integer [pk]
   project integer [not null, ref: > projects.pk]
@@ -337,6 +358,7 @@ Table questions {
   answered_at text
   answered_via text [note: 'dashboard or conversation']
   created_at text [not null]
+  urgent integer [not null, default: 0, note: 'The asker\'s mark (ADR 0022 §4; migration 13, BOB-362)']
   ask_key text [note: 'A supervisor\'s ask\'s key (ADR 0019): one row per (project, ask_key), ever. An agent\'s ask has none']
   indexes {
     (project, ref) [unique]
@@ -366,7 +388,17 @@ Table question_holds {
   indexes {
     (question, item, session) [unique]
   }
-  Note: 'What a question holds up: an item or a session.'
+  Note: 'What a question holds up: an item or a session. A release it holds is in question_releases.'
+}
+
+Table question_releases {
+  project integer [not null, ref: > projects.pk]
+  question integer [not null, ref: > questions.pk]
+  release integer [not null, ref: > releases.pk]
+  indexes {
+    (question, release) [pk]
+  }
+  Note: 'A release a question holds up (ADR 0022 §4; migration 13, BOB-362).'
 }
 
 Table session_waits_on {
@@ -674,9 +706,12 @@ DiagramView sessions_and_questions {
     items
     sessions
     session_tasks
+    session_plans
+    planned_sessions
     questions
     question_options
     question_holds
+    question_releases
     session_waits_on
     wait_flags
   }
