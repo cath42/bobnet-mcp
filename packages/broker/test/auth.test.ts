@@ -30,6 +30,11 @@ describe("Worker auth", () => {
     expect(md.headers.get("cache-control")).toBe("private, max-age=31536000, immutable");
     expect(md.headers.get("content-type")).toMatch(/javascript/);
     expect((await get("/vendor/mermaid-11.17.2.min.js")).headers.get("cache-control")).toBe("private, max-age=31536000, immutable");
+    const font = await get("/vendor/instrument-sans-1.000.woff2");
+    expect([font.status, font.headers.get("cache-control"), (await font.arrayBuffer()).byteLength]).toEqual([200, "private, max-age=31536000, immutable", 30_092]);
+    const licences = await (await get("/vendor/LICENSES.txt")).text();
+    expect(licences).toContain("Copyright 2022 The Instrument Sans Project Authors");
+    expect(licences).toContain("SIL OPEN FONT LICENSE Version 1.1");
     expect((await get("/app.js")).headers.get("cache-control")).toBe("no-store");
     expect((await get("/vendor/none-1.0.0.min.js")).headers.get("cache-control")).toBe("no-store");
     const laptop = await exports.default.fetch(`${ORIGIN}/vendor/markdown-it-15.0.3.min.js`, { headers: { "cf-access-jwt-assertion": await laptopToken(1) } });
@@ -41,9 +46,8 @@ describe("Worker auth", () => {
     const viewers = (await import("../public/vendor/viewers.json")).default;
     const get = async (path: string) => exports.default.fetch(`${ORIGIN}${path}`, { headers: { "cf-access-jwt-assertion": await ownerToken() } });
     const page = (await get("/")).headers.get("content-security-policy")!;
-    expect(page).toContain("frame-src 'self';");
-    expect(page).toContain("script-src 'self';");
-    expect(page).not.toContain("eval");
+    // Whole, so that nothing in it changes unseen: fonts are the page's own only (BOB-402; design/BOB-363/spec.md, 2.1).
+    expect(page).toBe(`default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' wss://${new URL(ORIGIN).host}; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`);
 
     const at = (file: string) => `/vendor/${file.replace(/\.html$/, "")}`;
     const likec4 = await get(at(viewers.likec4.file));

@@ -2,7 +2,7 @@ import viewers from "../public/vendor/viewers.json" with { type: "json" };
 
 /** connect-src names the socket explicitly: Safari doesn't count wss:// as 'self'. frame-src is for the viewers. */
 export const pageCsp = (host: string) =>
-  `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' wss://${host}; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
+  `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' wss://${host}; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 
 /** Where the page frames each viewer: the assets serve an .html file at its name without it, and redirect to there. */
 export const viewerPath = (kind: "likec4" | "erd") => `/vendor/${viewers[kind].file.replace(/\.html$/, "")}`;

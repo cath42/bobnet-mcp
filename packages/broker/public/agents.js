@@ -29,11 +29,10 @@ export const contextOf = (w) => (w.calls || w.ctx?.length ? w.context ?? w.ctx?.
 /** On the dashboard's own helpers and state. */
 export function agentPages(app) {
   const {
-    h, s, button, state, ov, boardOp, scheduleRender, render, act, brokerNow, staleReport, cutOff, heardAt, heardWhen, cutBanner, running, workers, workerTokens, pendingAll, knownProjects, projectName, projectHref,
+    h, s, ui, button, state, ov, boardOp, scheduleRender, render, act, brokerNow, staleReport, cutOff, heardAt, heardWhen, cutBanner, running, workers, workerTokens, pendingAll, knownProjects, projectName, projectHref,
     whoOnly, waitsOnName, sessionOf, declaredStep, sessionLink, refsOf, spawnedLine, queuedLine, askOf, permId, permText, quietLaptops, usageTz, liveLine, callAt, modelLabel,
     fmtTokens, plural, clock, stClock, ago, age, lasting,
   } = app;
-  const muted = (...text) => h("p", { class: "ov-say muted" }, ...text);
   /** What it waits on an answer to, his own first. */
   const asksFor = (w) => pendingAll().filter((x) => x.worker_id === w.id).sort((a, b) => (b.tier === "human") - (a.tier === "human"));
   const isQuiet = (w) => { const l = state.laptops.get(w.laptop); return !!l && staleReport(l); };
@@ -61,18 +60,19 @@ export function agentPages(app) {
    * how long it has been quiet. While its laptop doesn't report, or the page is cut off, none of it is known.
    */
   function stateOf(w, run = null) {
-    if (cutOff()) return { tone: "idle", text: "not known", title: "BobNet can’t be reached" };
+    const { says } = ui;
+    if (cutOff()) return says("unknown", undefined, { title: "BobNet can’t be reached" });
     // `more`: on its line, which has no banner to say it.
-    if (isQuiet(w)) return { tone: "idle", text: "not known", more: [", no report for ", lasting(state.laptops.get(w.laptop).at)], title: `${w.laptop} stopped reporting` };
+    if (isQuiet(w)) return says("unknown", undefined, { more: [", no report for ", lasting(state.laptops.get(w.laptop).at)], title: `${w.laptop} stopped reporting` });
     const asks = asksFor(w);
-    if (asks[0]?.tier === "human") return { tone: "warn", text: "waits on you" };
-    if (asks.length) return { tone: "idle", text: `waits on ${waitsOnName(w)}` };
-    if (w.state !== "running") return { tone: "idle", text: w.state === "waiting-answer" ? "waits on an answer" : "waits on a permission" };
-    if (w.stalled === true) return { tone: "bad", text: w.last_event_at ? ["stalled, no turn for ", lasting(w.last_event_at)] : "stalled" };
-    if (run) return run.status === "failed" ? { tone: "bad", text: "CI failed" } : { tone: "run", text: run.source !== "slot" ? "waits on CI" : run.status === "queued" ? "waits for the run slot" : "waits on a run" };
+    if (asks[0]?.tier === "human") return says("waiting");
+    if (asks.length) return says("other", `waits on ${waitsOnName(w)}`);
+    if (w.state !== "running") return says("other", w.state === "waiting-answer" ? "waits on an answer" : "waits on a permission");
+    if (w.stalled === true) return says("stalled", w.last_event_at ? ["stalled, no turn for ", lasting(w.last_event_at)] : undefined);
+    if (run) return run.status === "failed" ? says("failed", "CI failed") : says("slot", run.source !== "slot" ? "waits on CI" : run.status === "queued" ? undefined : "waits on a run");
     // A lead waits for a message; any other is between turns only while its own background work runs (ADR 0022 §3).
-    if (w.idle === true) return { tone: "idle", text: !knownProjects().length ? "idle" : isLead(w) ? "idle, waits for a message" : "waits for its background work" };
-    return { tone: "ok", text: "working" };
+    if (w.idle === true) return says("idle", !knownProjects().length ? undefined : isLead(w) ? "idle, waits for a message" : "waits for its background work");
+    return says("working");
   }
   /** The step its session's name says, as its project's row marks it; outside a session, that it leads or has none. */
   const stepOf = (w) => declaredStep(w) ?? (isLead(w) ? "lead" : "no session");
@@ -96,10 +96,10 @@ export function agentPages(app) {
   /** What stands out, only when it is known: context, growth, tokens. */
   function flagsOf(w) {
     const now = contextOf(w), t = tokensOf(w), out = [];
-    if (now > AMBER) out.push([toneOf(now), "◆", `context over ${now > RED ? "200k" : "150k"}`, "context"]);
-    if (isFast(w)) out.push(["warn", "↗", `growing fast, +${fmtTokens(w.grew_10m)} in 10 min`, "growth"]);
-    if (t.heavy) out.push(["warn", "×", `${times(t.r)} times the usual tokens`, "tokens"]);
-    return out.length ? h("span", { class: "ag-f" }, out.map(([tone, mark, text, flag]) => h("span", { class: "fl", dataset: { tone, flag } }, h("i", { "aria-hidden": "true" }, mark), text))) : null;
+    if (now > AMBER) out.push(ui.flag(toneOf(now), "context", `context over ${now > RED ? "200k" : "150k"}`));
+    if (isFast(w)) out.push(ui.flag("warn", "growth", `growing fast, +${fmtTokens(w.grew_10m)} in 10 min`));
+    if (t.heavy) out.push(ui.flag("warn", "tokens", `${times(t.r)} times the usual tokens`));
+    return out.length ? h("span", { class: "ag-f" }, out) : null;
   }
 
   // ---------- a line per agent ----------
@@ -121,7 +121,7 @@ export function agentPages(app) {
   function line(w, wide, project) {
     const st = stateOf(w), flags = flagsOf(w);
     return h("li", { dataset: { worker: w.id, state: st.tone } }, h("a", { class: "ag", href: agentHref(w), "data-fk": `agent/${w.id}` },
-      h("i", { class: "sd", dataset: { tone: st.tone }, "aria-hidden": "true" }),
+      ui.dot(st),
       h("span", { class: "ag-n" }, whoOnly(w), " ", h("span", { class: "ag-on" }, `${project ? `${projectName(w.project)} · ` : ""}${stepOf(w)}`)), " ",
       h("span", { class: "ag-s", dataset: { tone: st.tone }, title: st.title ?? null }, st.text, st.more), " ", flags, " ", wide ? [tokensCell(w), " "] : null, meter(w), h("span", { class: "ag-c", "aria-hidden": "true" }, "›")));
   }
@@ -139,18 +139,18 @@ export function agentPages(app) {
   /** How many run, or nothing while that isn't known: one on a quiet laptop may have ended. */
   const count = (ws) => (state.refreshed === null || cutOff() || ws.some(isQuiet) || !ws.length ? "" : ws.length);
   /** From when a list is, while the page is cut off. */
-  const fromWhen = () => (cutOff() ? muted(`This is from ${heardWhen()}.`) : null);
+  const fromWhen = () => (cutOff() ? ui.dated(`This is from ${heardWhen()}.`, "box") : null);
   /** The running ones in their box. Before the laptops are read, and while one is quiet, "none" isn't said of them. */
   function box(ws, wide, where = "") {
-    if (state.refreshed === null) return h("div", { class: "box" }, muted(document.getElementById("conn").dataset.state !== "down" ? "Reading who runs…" : "Who runs isn’t known: BobNet can’t be reached."));
+    if (state.refreshed === null) return h("div", { class: "box" }, document.getElementById("conn").dataset.state !== "down" ? ui.reading("Reading who runs…", "box") : ui.failed("Who runs isn’t known: BobNet can’t be reached.", null, { at: "box" }));
     const from = fromWhen();
-    return h("div", { class: "box", id: "running" }, ws.length ? lines(ws, { wide }) : from ? null : muted(quietLaptops().length ? `No agent is running${where} on the laptops that report.` : `No agent is running${where}. One shows here as soon as it starts.`), from);
+    return h("div", { class: "box", id: "running" }, ws.length ? lines(ws, { wide }) : from ? null : quietLaptops().length ? ui.empty(`No agent is running${where} on the laptops that report.`, null, { at: "box", ic: "agents" }) : ui.empty(`No agent is running${where}.`, "One shows here as soon as it starts.", { at: "box", ic: "agents" }), from);
   }
-  const efficiencyLink = () => h("a", { class: "h-link", href: "#efficiency", "data-fk": "efficiency" }, "Efficiency →");
+  const EFFICIENCY = ["#efficiency", "Efficiency", "efficiency"];
   /** The Overview's part. */
   function part() {
     const ws = onNow();
-    return h("section", { class: "ov-agents" }, h("div", { class: "h-row" }, h("h2", null, "Agents running ", h("span", { class: "count" }, count(ws))), efficiencyLink()), box(ws, false), queuedLine());
+    return ui.section("Agents running", { cls: "ov-agents", n: count(ws), link: EFFICIENCY }, box(ws, false), queuedLine());
   }
 
   // ---------- when the others were last on ----------
@@ -202,42 +202,44 @@ export function agentPages(app) {
     const keys = knownProjects().filter((p) => [...every, ...rest].some((a) => a.project === p.key)), pick = keys.some((p) => p.key === state.agentsProject) ? state.agentsProject : "all";
     const mine = (a) => pick === "all" || a.project === pick, on = every.filter(mine), off = rest.filter(mine);
     const seg = (v, label) => h("button", { type: "button", "aria-pressed": String(pick === v), "data-fk": `agents/${v}`, onclick: () => { state.agentsProject = v; render(); } }, label);
-    return [
-      h("div", { class: "p-top" }, h("h2", { class: "p-h" }, "Agents"), efficiencyLink()),
+    return ui.screen({ at: "bar", title: "Agents", aside: ui.more(EFFICIENCY) }, { body: [
       keys.length > 1 ? h("div", { class: "seg projects", role: "group", "aria-label": "Project" }, seg("all", "All"), keys.map((p) => seg(p.key, p.name))) : null,
-      h("section", { class: "ag-on-now" }, h("h2", null, "Running ", h("span", { class: "count" }, count(on))), box(on, true, pick === "all" ? "" : ` on ${projectName(pick)}`), queuedLine(pick === "all" ? null : pick)),
-      state.refreshed === null ? null : h("section", { class: "ag-off" }, h("h2", null, "Everyone else ", h("span", { class: "count" }, off.length || "")), h("div", { class: "box" }, off.length
-        ? h("ul", { class: "ag-others", id: "others" }, off.map((a) => h("li", { dataset: { on: String(a.self) } }, h("i", { class: "sd", dataset: { tone: a.self ? "ok" : "idle" }, "aria-hidden": "true" }),
+      ui.section("Running", { cls: "ag-on-now", n: count(on) }, box(on, true, pick === "all" ? "" : ` on ${projectName(pick)}`), queuedLine(pick === "all" ? null : pick)),
+      state.refreshed === null ? null : ui.section("Everyone else", { cls: "ag-off", n: off.length || "" }, h("div", { class: "box" }, off.length
+        ? h("ul", { class: "ag-others", id: "others" }, off.map((a) => h("li", { dataset: { on: String(a.self) } }, ui.dot(a.self ? "online" : "off"),
           h("span", null, h("b", null, a.name), " ", h("span", { class: "ag-on" }, [a.project ? projectName(a.project) : a.team, a.run?.role.toLowerCase() === a.name.toLowerCase() ? null : a.run?.role].filter(Boolean).join(" · "))), h("span", { class: "ag-l" }, a.laptop),
           h("span", { class: "ag-w" }, h("span", null, a.say), " ", h("span", null, a.self ? "not run by a supervisor" : a.run ? stepName(a.run) ?? "outside a session" : "")))))
-        : cutOff() ? null : muted("Every agent BobNet knows is running."), fromWhen())),
+        : cutOff() ? null : ui.empty("Every agent BobNet knows is running.", null, { at: "box", ic: "agents" }), fromWhen())),
       h("a", { class: "lap-l", href: "#laptops" }, h("span", null, h("b", null, "Laptops and rules"), " ", h("span", null, "Where agents run, and what each may write")), h("span", { "aria-hidden": "true" }, "›")),
-    ];
+    ] });
   }
 
   // ---------- an agent's page ----------
 
-  const back = () => h("a", { class: "back", href: "#agents" }, "‹ Agents");
+  const UP = ["#agents", "Agents"];
   const lapLink = (laptop) => h("a", { href: "#laptops" }, laptop);
   const by = (w) => (w.role.toLowerCase() === w.name.toLowerCase() ? w.name : `${/^[aeiou]/i.test(w.role) ? "an" : "a"} ${w.role}`);
 
   function viewAgent() {
     const who = named(), w = running().filter((x) => same(x, who)).sort((a, b) => (b.started_at ?? "").localeCompare(a.started_at ?? ""))[0];
-    if (!w) return [notRunning(who)];
+    if (!w) return notRunning(who);
     const st = stateOf(w), cut = cutOff(), quiet = !cut && isQuiet(w);
-    return [h("div", { class: "pg", dataset: { worker: w.id } }, back(),
-      h("div", { class: "pg-h" }, h("h2", { class: "p-h" }, w.name), h("span", { class: "o-st", dataset: { tone: st.tone } }, h("i", { class: "sd", dataset: { tone: st.tone }, "aria-hidden": "true" }), st.text),
-        h("p", null, knownProjects().some((p) => p.key === w.project) ? h("a", { href: projectHref(w.project) }, projectName(w.project)) : w.project, w.role.toLowerCase() === w.name.toLowerCase() ? "" : ` · ${w.role}`, " · on ", lapLink(w.laptop)), flagsOf(w)),
-      cutBanner(), quiet ? h("div", { class: "banner" }, h("b", null, `${w.laptop} stopped reporting`), h("span", null, "This is its last report, from ", ago(state.laptops.get(w.laptop).at), "."), lapLink("Laptops →")) : null,
-      h("div", { class: "dt" }, cut ? null : asksOf(w), context(w), spent(w), doing(w, cut || quiet)))];
+    return ui.screen({ at: "page", up: UP, title: w.name, sub: [h("span", { class: "o-st", dataset: { tone: st.tone } }, ui.dot(st), st.text),
+        h("p", null, knownProjects().some((p) => p.key === w.project) ? h("a", { href: projectHref(w.project) }, projectName(w.project)) : w.project, w.role.toLowerCase() === w.name.toLowerCase() ? "" : ` · ${w.role}`, " · on ", lapLink(w.laptop)), flagsOf(w)] }, {
+      attrs: { dataset: { worker: w.id } },
+      banners: [cutBanner(), quiet ? ui.banner("quiet", `${w.laptop} stopped reporting`, [["This is its last report, from ", ago(state.laptops.get(w.laptop).at), "."]], { act: lapLink("Laptops →") }) : null],
+      body: [h("div", { class: "dt" }, cut ? null : asksOf(w), context(w), spent(w), doing(w, cut || quiet))],
+    });
   }
   function notRunning(who) {
     const name = [...workers(), ...state.peers].find((x) => same(x, who))?.name ?? who.name, run = lastOf({ ...who, name });
     if (state.refreshed !== null && !run) readPast();
     const link = run && sessionLink(run, stepName(run));
-    return h("div", { class: "pg" }, back(), h("div", { class: "pg-h" }, h("h2", { class: "p-h" }, name || "No agent named"), who.laptop ? h("p", null, "on ", lapLink(who.laptop)) : null), cutBanner(),
-      h("div", { class: "empty-card" }, state.refreshed === null ? "Reading who runs…" : [h("b", null, cutOff() ? `Whether ${name} runs isn’t known right now.` : `${name} isn’t running.`), " Its context and tokens show here during a session.",
-        run ? [" It was last on ", ago(run.at), ", ", link ? ["on ", link] : stepName(run) ? `on ${stepName(run)}` : "outside a session", "."] : null]));
+    return ui.screen({ at: "page", up: UP, title: name || "No agent named", sub: who.laptop ? h("p", null, "on ", lapLink(who.laptop)) : null }, {
+      banners: cutBanner(),
+      body: [state.refreshed === null ? ui.reading("Reading who runs…", "page", 2) : ui.empty(cutOff() ? `Whether ${name} runs isn’t known right now.` : `${name} isn’t running.`, ["Its context and tokens show here during a session.",
+        run ? [" It was last on ", ago(run.at), ", ", link ? ["on ", link] : stepName(run) ? `on ${stepName(run)}` : "outside a session", "."] : null], { at: "named", ic: "off" })],
+    });
   }
 
   /** What waits on an answer, first: his own leads to Needs you, its lead's is whole here with Allow and Deny. */
@@ -266,10 +268,10 @@ export function agentPages(app) {
   function context(w) {
     const now = contextOf(w), start = startOf(w), p = points(w);
     const fig = (n, say, tone = "") => h("span", { dataset: { tone } }, h("b", null, n), say);
-    if (now === null) return h("section", { class: "dt-c" }, h("h3", null, "Context"), h("p", { class: "dt-n" }, "No call yet."));
+    if (now === null) return ui.section("Context", { cls: "dt-c", level: 3 }, ui.empty("No call yet.", null, { at: "figure" }));
     const k = (n) => Math.round(n / 1000), grew = start === null ? 0 : k(now) - k(start), end = saidAt(w), cut = cutOff();
     const took = lengthOf(end - (p?.timed ? p.pts[0].x : Date.parse(w.started_at)));
-    return h("section", { class: "dt-c" }, h("h3", null, "Context"),
+    return ui.section("Context", { cls: "dt-c", level: 3 },
       h("div", { class: "dt-f" }, start === null ? h("span", null, "where it started isn’t known") : fig(fmtTokens(start), "at the start"), " ", h("span", { "aria-hidden": "true" }, "→"), " ", fig(fmtTokens(now), cut ? `at ${stClock(new Date(end).toISOString())}` : isQuiet(w) ? "at its last report" : "now", toneOf(now)), " ",
         h("span", { class: "dt-g" }, start === null ? null : `${grew < 0 ? "−" : "+"}${Math.abs(grew)}k in ${took}`,
           cut || isQuiet(w) || w.grew_10m === undefined ? null : w.grew_10m === null ? ", too early to say if it grows fast" : isFast(w) ? [start === null ? "" : ", ", h("em", null, `${fmtTokens(w.grew_10m)} of it in the last 10 min`)] : null)),
@@ -284,20 +286,20 @@ export function agentPages(app) {
     const note = !t.known ? null : !t.n ? `No ${t.kind} session by ${by(w)} has closed in ${projectName(w.project)} in the last 30 days.`
       : few ? `Usual: ${t.n === 1 ? `the only ${t.kind} session` : `the middle of only ${t.n} ${t.kind} sessions`} by ${by(w)}. It takes ${ENOUGH} to compare.` : `Usual: the middle of the last ${t.n} ${t.kind} sessions by ${by(w)}.`;
     // Far over the usual the two marks stand close: the second keeps its tick and not its word, on the narrowest bar (300 px) too.
-    return h("section", { class: "dt-t", dataset: { heavy: String(!!t.heavy) } }, h("h3", null, t.known ? "Tokens this session" : "Tokens this run"),
+    return ui.section(t.known ? "Tokens this session" : "Tokens this run", { cls: "dt-t", dataset: { heavy: String(!!t.heavy) }, level: 3 },
       h("div", { class: "dt-f" }, h("span", { dataset: { tone: t.heavy ? "warn" : "" } }, h("b", null, fmtTokens(t.tokens)), say)),
       t.n ? h("div", { class: "tk", "aria-hidden": "true" }, h("i", { style: `width:${pct(t.tokens, scale)}` }), h("u", { class: at < 0.12 ? "edge" : null, style: `left:${pct(t.usual, scale)}` }, h("span", null, `usual ${fmtTokens(t.usual)}`)),
         few ? null : h("u", { class: "two", style: `left:${pct(t.usual * TWICE, scale)}` }, at < 0.18 ? null : h("span", null, "twice"))) : null,
       note ? h("p", { class: "dt-n" }, note) : null,
       t.lost ? h("p", { class: "dt-n" }, `${plural(t.lost, "lost run")} in it: ${t.lost === 1 ? "its" : "their"} tokens aren’t known, nor counted here.`) : null,
-      t.known && ov.error ? h("p", { class: "dt-n" }, `From ${clock(new Date(ov.at).toISOString())}: the board couldn’t be read again.`) : null);
+      t.known && ov.error ? ui.dated(`From ${clock(new Date(ov.at).toISOString())}: the board couldn’t be read again.`, "figure") : null);
   }
 
   /** `past`: its laptop is quiet or the page cut off, so nothing pressed here would arrive. */
   function doing(w, past) {
     const ss = sessionOf(w), refs = refsOf(w).filter((r) => r !== ss?.feature), asks = asksFor(w), step = ss ? `${ss.feature} ${declaredStep(w)}` : null;
     const fact = (name, ...is) => h("div", null, h("dt", null, name), h("dd", null, ...is));
-    return h("section", { class: "dt-i" }, h("h3", null, "What it’s doing"), h("dl", null,
+    return ui.section("What it’s doing", { cls: "dt-i", level: 3 }, h("dl", null,
       fact("Task", step ? [sessionLink(w, step) ?? h("b", null, step), refs.length ? `, ${refs.join(", ")}` : "", ": "] : refs.length ? `${refs.join(", ")}: ` : null, w.task),
       fact("Last checkpoint", w.checkpoint ? [w.checkpoint, " ", h("span", { class: "muted" }, w.checkpoint_at ? ago(w.checkpoint_at) : "when isn’t known")] : "None yet"),
       fact("Model, effort", `${w.model ? modelLabel(w.model) : "default model"}, ${w.effort ?? "default effort"}`),

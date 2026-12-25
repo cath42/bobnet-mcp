@@ -9,6 +9,9 @@
 //   node test-ui/shots-bob363.mjs --only needs the shots whose name has "needs", and no checks
 //   node test-ui/shots-bob363.mjs --check --at v2~3   the same checks on the page as it was at a commit
 //   node test-ui/shots-bob363.mjs --check --older     writes what it finds of taps and contrast to bob363-older.json
+//   node test-ui/shots-bob363.mjs --same f875092      draws every address, state and shot as the page was at a commit and as it
+//                                              is here, at every width, light and dark, and compares them by pixel; no checks.
+//                                              Each that differs is named, with both pictures in bob363-shots. With --only, of those
 // A tap or a contrast in bob363-older.json was there before step 1: it is counted, not failed. A step that mends one takes it out
 // (--older writes the list anew); step 9 leaves it empty. A next step adds its screens to SHOTS.
 import { execFileSync } from "node:child_process";
@@ -23,28 +26,29 @@ import { LENGTHS, NOW, world } from "./bob363-world.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)), pub = join(here, "../public"), out = join(here, "shots/BOB-363"), rest = join(tmpdir(), "bob363-shots"), olderFile = join(here, "bob363-older.json");
 const arg = (name) => { const i = process.argv.indexOf(name); return i < 0 ? null : process.argv[i + 1] ?? ""; };
-const check = process.argv.includes("--check"), list = process.argv.includes("--older"), only = arg("--only"), commit = arg("--at");
+const check = process.argv.includes("--check"), list = process.argv.includes("--older"), only = arg("--only"), commit = arg("--at"), same = arg("--same");
 
 // ---------- the page as the Worker serves it ----------
 
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
 const kept = new Map();
-/** A file of the page, from the work tree or from `--at`'s commit; read once. */
-function fileAt(path) {
-  if (!kept.has(path)) kept.set(path, commit ? execFileSync("git", ["show", `${commit}:./public/${path}`], { cwd: join(here, ".."), maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "ignore"] }) : readFile(join(pub, path)));
-  return kept.get(path);
+/** A file of the page, from the work tree or from a commit; read once. */
+function fileAt(path, commit) {
+  const id = `${commit ?? ""}:${path}`;
+  if (!kept.has(id)) kept.set(id, commit ? execFileSync("git", ["show", `${commit}:./public/${path}`], { cwd: join(here, ".."), maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "ignore"] }) : readFile(join(pub, path)));
+  return kept.get(id);
 }
-const server = createServer(async (req, res) => {
+const serve = (commit) => createServer(async (req, res) => {
   const path = decodeURIComponent(new URL(req.url, "http://x").pathname), name = path === "/" ? "index.html" : path.slice(1);
   try {
     // A viewer's address has no extension, as Workers' assets serve it.
-    const body = await Promise.resolve().then(() => fileAt(name)).catch(() => fileAt(`${name}.html`));
+    const body = await Promise.resolve().then(() => fileAt(name, commit)).catch(() => fileAt(`${name}.html`, commit));
     res.writeHead(200, { "content-type": TYPES[extname(name)] ?? "text/html", "content-security-policy": cspFor(path, req.headers.host) }).end(body);
   } catch {
     res.writeHead(404).end();
   }
 }).listen(0);
-const base = `http://localhost:${server.address().port}/`;
+const server = serve(commit), was = same && serve(same), at = (x) => `http://localhost:${x.address().port}/`, base = at(server);
 
 /** Runs in the page: its WebSocket, answered by the broker in Node. `__mute`: it stands and nothing comes; `__off`: none opens. */
 function socket() {
@@ -101,7 +105,7 @@ let bad = 0;
 const fail = (...x) => { bad++; console.log("FAIL", ...x); };
 const browser = await chromium.launch(), press = await browser.newPage();
 
-async function open(hash, state, width, scheme = "light") {
+async function open(hash, state, width, scheme = "light", from = base) {
   const touch = width < 1200, page = await browser.newPage({ viewport: { width, height: SIZE[width] }, hasTouch: touch, isMobile: touch, deviceScaleFactor: 1, colorScheme: scheme });
   const broker = world(["again", "cut", "mute"].includes(state) ? "" : state), say = () => `${page.url().split("/").slice(3).join("/")} ${state} ${width}`;
   page.on("pageerror", (e) => fail("page error", say(), e.message));
@@ -111,7 +115,7 @@ async function open(hash, state, width, scheme = "light") {
   await page.clock.setFixedTime(NOW);
   await page.exposeFunction("__ask", (data) => broker.ask(JSON.parse(data)));
   await page.addInitScript(socket);
-  await page.goto(base + hash);
+  await page.goto(from + hash);
   await drawn(page, state, say);
   if (state === "again") { broker.fail(); await page.evaluate(() => { for (const project of ["helix", "toolshed"]) window.__ws.frame({ t: "board_changed", project, seq: 2, refs: [] }); }); await page.clock.setFixedTime(NOW + 60_000); await page.waitForTimeout(1600); }
   if (state === "cut") await page.evaluate(() => { window.__off = true; window.__ws.dispatchEvent(new Event("close")); });
@@ -193,7 +197,7 @@ async function save(target, name, opts = {}) {
   const url = await press.evaluate(async (s) => { const i = new Image(); i.src = s; await i.decode(); const c = Object.assign(document.createElement("canvas"), { width: i.width, height: i.height }); c.getContext("2d").drawImage(i, 0, 0); return c.toDataURL("image/webp", 0.4); }, src);
   await writeFile(join(KEPT.test(name) ? out : rest, `${name}.webp`), Buffer.from(url.split(",")[1], "base64"));
 }
-if (!check) {
+if (!check && !same) {
   for (const dir of [out, rest]) await mkdir(dir, { recursive: true });
   const jobs = SHOTS.filter(([name]) => !only || name.includes(only)).flatMap((shot) => [390, 768, 1024, 1440].flatMap((width) => ["light", "dark"].map((scheme) => [shot, width, scheme])));
   await each(jobs, async ([name, hash, state = "", first = null, part = null], width, scheme) => {
@@ -210,10 +214,12 @@ if (!check) {
 
 // ---------- every address ----------
 
-if (!only) {
+// A day of Usage is one screen, whichever day; so is a feature that is done, a run's agent, a decision.
+const like = (h) => h.replace(/\/\d{4}-\d\d-\d\d.*/, "/day").replace(/(#feature\/\w+\/)HLX-(1\d\d|[23]\d)$/, "$1done").replace(/\?project=\w+$/, "?");
+const linked = (page) => page.$$eval("#view a[href^='#'], header a[href^='#']", (l) => l.map((a) => a.getAttribute("href")).filter((x) => x.length > 1));
+
+if (!only && !same) {
   let addresses = 0;
-  // A day of Usage is one screen, whichever day; so is a feature that is done, a run's agent, a decision.
-  const like = (h) => h.replace(/\/\d{4}-\d\d-\d\d.*/, "/day").replace(/(#feature\/\w+\/)HLX-(1\d\d|[23]\d)$/, "$1done").replace(/\?project=\w+$/, "?");
   await each([[390, "light"], [390, "dark"], [360, "light"], [768, "light"], [1440, "light"], [1440, "dark"]], async (width, scheme) => {
     const page = await open("#overview", "", width, scheme), seen = new Set(), todo = [...ADDRESSES];
     while (todo.length) {
@@ -223,7 +229,7 @@ if (!only) {
       await page.evaluate((x) => { location.hash = x; }, hash);
       await drawn(page, "", () => `${hash} ${width}`);
       await look(page, `${hash} ${width}`, width, scheme);
-      todo.push(...await page.$$eval("#view a[href^='#'], header a[href^='#']", (l) => l.map((a) => a.getAttribute("href")).filter((x) => x.length > 1)));
+      todo.push(...await linked(page));
     }
     addresses = Math.max(addresses, seen.size);
     await page.close();
@@ -249,8 +255,78 @@ if (!only) {
   if (commit) for (const x of all) console.log(x.what);
   if (gone.length) console.log(`in bob363-older.json and no longer found: ${gone.join("; ")}`);
 }
+
+// ---------- the same picture as at a commit ----------
+
+if (same) {
+  const pictures = { count: 0, differ: 0 }, addresses = new Set();
+  /** How many pixels of two pictures differ, and where the first does, by more than the one step of 255 the same page differs by from itself; their sizes, when those do. Runs in a page. */
+  const compare = async ([a, b]) => {
+    const [x, y] = await Promise.all([a, b].map(async (src) => { const i = new Image(); i.src = `data:image/png;base64,${src}`; await i.decode(); const g = Object.assign(document.createElement("canvas"), { width: i.width, height: i.height }).getContext("2d", { willReadFrequently: true }); g.drawImage(i, 0, 0); return g.getImageData(0, 0, i.width, i.height); }));
+    if (x.width !== y.width || x.height !== y.height) return `${x.width}×${x.height} was, ${y.width}×${y.height} is`;
+    let n = 0, first = null;
+    for (let i = 0; i < x.data.length; i += 4) if (Math.max(...[0, 1, 2].map((c) => Math.abs(x.data[i + c] - y.data[i + c]))) > 1) { n++; first ??= `${(i / 4) % x.width},${Math.floor(i / 4 / x.width)}`; }
+    return n ? `${n} pixels, the first at ${first}` : null;
+  };
+  const SETTLE = `new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))`;
+  async function both(pages, name, anew) {
+    const shoot = (page) => page.evaluate(SETTLE).then(() => page.screenshot({ fullPage: true, animations: "disabled" }));
+    let found = null, shots;
+    // A viewer in its frame draws when it is ready, and letters drawn over what stood there can come out a shade off: what
+    // differs is looked at again, then twice in two pages opened on it, before it counts.
+    // `--at` and `--same` on one commit show what is left: a very tall page's letters, now and then.
+    for (const [i, wait] of [0, 800, 3000, 3000].entries()) {
+      if (wait) await pages[0].waitForTimeout(wait);
+      const fresh = i > 1 && await anew();
+      shots = await Promise.all((fresh || pages).map(shoot));
+      if (fresh) await done(fresh);
+      // The same file is the same picture; else the pixels say.
+      found = shots[0].equals(shots[1]) ? null : await press.evaluate(compare, shots.map((x) => x.toString("base64")));
+      if (!found) break;
+    }
+    pictures.count++;
+    if (!found) return;
+    pictures.differ++;
+    fail("not the same picture", name, found);
+    for (const [i, side] of ["was", "is"].entries()) await writeFile(join(rest, `${name.replace(/[^\w-]+/g, "_")}-${side}.png`), shots[i]);
+  }
+  await mkdir(rest, { recursive: true });
+  const looks = [360, 390, 768, 1024, 1440].flatMap((width) => ["light", "dark"].map((scheme) => [width, scheme])), wanted = (name) => !only || name.includes(only);
+  const pair = (...x) => Promise.all([at(was), base].map((from) => open(...x, from))), done = (pages) => Promise.all(pages.map((page) => page.close()));
+  // `--only "#needs cut"` is a screen in a state: no address alone.
+  if (!only?.includes(" ")) await each(looks, async (width, scheme) => {
+    const pages = await pair("#overview", "", width, scheme), seen = new Set(), todo = [...ADDRESSES];
+    while (todo.length) {
+      const hash = todo.shift(), id = like(hash);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      addresses.add(id);
+      await Promise.all(pages.map(async (page) => { await page.evaluate((x) => { location.hash = x; scrollTo(0, 0); }, hash); await drawn(page, "", () => `${hash} ${width}`); }));
+      if (wanted(hash)) await both(pages, `${hash} ${width} ${scheme}`, () => pair(hash, "", width, scheme));
+      let [a, b] = await Promise.all(pages.map(linked));
+      if (a.join() !== b.join()) { await pages[0].waitForTimeout(2000); [a, b] = await Promise.all(pages.map(linked)); }
+      if (a.join() !== b.join()) fail("not the same links", hash, width);
+      todo.push(...b);
+    }
+    await done(pages);
+  });
+  await each(STATES.flatMap((state) => STATED.flatMap((hash) => looks.map((x) => [state, hash, ...x]))).filter(([state, hash]) => wanted(`${hash} ${state}`)), async (state, hash, width, scheme) => {
+    const pages = await pair(hash, state, width, scheme);
+    await both(pages, `${hash} ${state} ${width} ${scheme}`, () => pair(hash, state, width, scheme));
+    await done(pages);
+  });
+  // What opens on a tap, and the states only a shot has.
+  await each(SHOTS.filter(([name, , state, first]) => (first || (state && !STATES.includes(state))) && wanted(name)).flatMap((shot) => looks.map((x) => [shot, ...x])), async ([name, hash, state = "", first], width, scheme) => {
+    const opened = async () => { const pages = await pair(hash, state, width, scheme); if (first) await Promise.all(pages.map(first)); await Promise.all(pages.map((page) => page.mouse.move(0, 0))); return pages; };
+    const pages = await opened();
+    await both(pages, `${name} ${width} ${scheme}`, opened);
+    await done(pages);
+  });
+  console.log(`${pictures.count} pictures of ${addresses.size} addresses, ${STATED.length} screens in ${STATES.length} states and what opens, against ${same}: ${pictures.differ} differ`);
+  was.close();
+}
 await browser.close();
 server.close();
-if (!check) console.log(`the widths the repo does not keep: ${rest}`);
+if (!check && !same) console.log(`the widths the repo does not keep: ${rest}`);
 console.log(bad ? `${bad} problems` : "OK");
 process.exitCode = bad ? 1 : 0;

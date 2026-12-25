@@ -72,7 +72,7 @@ function normPath(p) {
  * broker's clock; `ago` an age on the page.
  */
 export function libraryPages(app) {
-  const { h, keptRead, scheduleRender, toast, brokerNow, cutOff, ago } = app;
+  const { h, ui, keptRead, scheduleRender, toast, brokerNow, cutOff, ago } = app;
 
   // ---------- the route ----------
   /** The library's part of the address: section, item, focus, decoded. null when the page isn't a library's. */
@@ -142,7 +142,7 @@ export function libraryPages(app) {
     const doc = h("div", { class: "doc" });
     const mdit = markdown();
     if (!mdit) {
-      doc.append(md.error ? h("p", { class: "warn-t" }, `The text couldn't be shown: ${md.error}`) : h("p", { class: "muted" }, "Reading…"));
+      doc.append(md.error ? ui.failed(`The text couldn't be shown: ${md.error}`, null, { at: "text" }) : reading());
       return { doc, toc: [], diagrams: 0 };
     }
     // markdown-it escapes everything (html off); an aligned cell's style becomes a class, which the CSP allows.
@@ -191,7 +191,7 @@ export function libraryPages(app) {
   function itemText(text) {
     const doc = h("div", { class: "doc" });
     const mdit = markdown();
-    if (!mdit) return doc.append(md.error ? h("p", { class: "warn-t" }, `The text couldn't be shown: ${md.error}`) : h("p", { class: "muted" }, "Reading…")), doc;
+    if (!mdit) return doc.append(md.error ? ui.failed(`The text couldn't be shown: ${md.error}`, null, { at: "text" }) : reading()), doc;
     const parsed = new DOMParser().parseFromString(`<body>${mdit.render(text).replace(/ style="text-align:(left|right|center)"/g, ' class="al-$1"')}</body>`, "text/html").body;
     for (const a of parsed.querySelectorAll("a[href]")) {
       if (/^https?:\/\//i.test(a.getAttribute("href"))) {
@@ -316,12 +316,12 @@ export function libraryPages(app) {
     const fail = lib.problems.find((x) => x.kind === "fetch_failed");
     const at = `${branchOf(lib)} at ${sha7(lib.commit)} (${dayOf(lib.committed_at)})`;
     if (fail) {
-      return h("div", { class: "banner" }, h("b", null, `${lib.laptop} couldn't fetch ${name} `, ago(fail.at), "."),
-        h("span", null, `${fail.message}. The library is ${at}, last checked `, checked(lib), ". It updates at the next fetch."));
+      return ui.banner("behind", [`${lib.laptop} couldn't fetch ${name} `, ago(fail.at), "."],
+        [[`${fail.message}. The library is ${at}, last checked `, checked(lib), ". It updates at the next fetch."]]);
     }
     if (behind(lib)) {
-      return h("div", { class: "banner" }, h("b", null, `This may be behind ${branchOf(lib)}.`),
-        h("span", null, `${lib.laptop} last checked `, ago(lib.checked_at), `; it checks every 10 minutes while it runs. The library is ${at}.`));
+      return ui.banner("behind", `This may be behind ${branchOf(lib)}.`,
+        [[`${lib.laptop} last checked `, ago(lib.checked_at), `; it checks every 10 minutes while it runs. The library is ${at}.`]]);
     }
     return null;
   }
@@ -331,7 +331,7 @@ export function libraryPages(app) {
     const ps = problemsIn(read, lib, sid);
     if (!ps.length) return null;
     const label = sid ? `${plural(ps.length, "problem")} in ${sectionsOf(read).find((s) => s.id === sid).label}` : `${plural(ps.length, "problem")} with the library standard`;
-    return h("details", { class: "probs", open: open || null, id: sid ? null : "problems" }, h("summary", null, label),
+    return h("details", { class: "probs", open: open || null, id: sid ? null : "problems" }, ui.summary(label),
       h("ul", null, ps.map((x) => h("li", null, ext(ghBlob(lib, x.path, x.line ? `L${x.line}` : null), h("code", null, x.path.replace(/^library\//, "")), x.line ? ` line ${x.line}` : "", lib.github ? " ↗" : ""), `: ${x.message}`))),
       h("p", { class: "muted" }, "Its owner fixes the file on main; ", guide(), " has the rules and templates."));
   }
@@ -350,17 +350,16 @@ export function libraryPages(app) {
     if (!r) return null;
     const key = r.key, name = p?.name ?? key;
     const read = libraryRead(key);
+    const retry = () => { libraryRead(key, true); scheduleRender(); };
     if (!read.reply) {
-      if (read.error) return [h("div", { class: "banner down" }, h("b", null, "The library couldn't be read"), h("span", null, read.error), app.button("Retry", "", () => { libraryRead(key, true); scheduleRender(); }))];
+      if (read.error) return [ui.failed("The library couldn't be read", read.error, { retry })];
       return [skeleton()];
     }
     const lib = read.reply.library;
     noteMoved(key, name, lib);
-    const err = read.error ? h("div", { class: "banner down" }, h("b", null, "The library couldn't be read"), h("span", null, `${read.error} What was read is below.`),
-      app.button("Retry", "", () => { libraryRead(key, true); scheduleRender(); })) : null;
+    const err = read.error ? ui.failed("The library couldn't be read", `${read.error} What was read is below.`, { retry }) : null;
     if (!lib) {
-      return [err, h("div", { class: "empty-card lib-empty nw-card" }, h("b", null, `No library from ${name}'s laptop yet.`),
-        h("p", null, "The supervisor on a project's laptop reads its ", h("code", null, "library/"), " folder on main and sends it here. One older than the release with libraries sends none."))];
+      return [err, ui.empty(`No library from ${name}'s laptop yet.`, [h("p", null, "The supervisor on a project's laptop reads its ", h("code", null, "library/"), " folder on main and sends it here. One older than the release with libraries sends none.")], { at: "library", ic: "book" })];
     }
     const sec = r.section ? sectionsOf(read.reply).find((s) => s.id === r.section) : null;
     const pages = pagesFor(key, read.reply, lib, sec, r);
@@ -426,7 +425,7 @@ export function libraryPages(app) {
 
   function skeleton() {
     return h("div", { class: "lib" }, h("div", { class: "lib-rail" }, h("div", { class: "skel" }, h("i"), h("i"), h("i"), h("i"), h("i"), h("i"), h("i"))),
-      h("div", { class: "doc-page wide" }, h("p", { class: "muted" }, "Reading the library…"),
+      h("div", { class: "doc-page wide" }, ui.reading("Reading the library…", "card"),
         h("div", { class: "lib-tiles" }, [1, 2, 3, 4, 5, 6].map(() => h("div", { class: "card lib-tile skel" }, h("i"), h("i"))))));
   }
 
@@ -435,7 +434,7 @@ export function libraryPages(app) {
     const title = overviewHead(lib).title || name;
     let content;
     if (!r.section) content = home(key, name, read, lib);
-    else if (!sec) content = h("div", { class: "doc-page" }, h("div", { class: "empty-card lib-empty nw-card" }, h("b", null, `A library has no section "${r.section}".`), h("p", null, h("a", { href: libHref(key) }, `${title}'s sections`))));
+    else if (!sec) content = h("div", { class: "doc-page" }, ui.empty(`A library has no section "${r.section}".`, [h("p", null, h("a", { href: libHref(key) }, `${title}'s sections`))], { at: "library", ic: "book" }));
     else if (!written(lib, sec.id)) content = notWritten(lib, sec);
     else content = section(key, read, lib, sec, r, pages);
 
@@ -514,7 +513,7 @@ export function libraryPages(app) {
     const k = sectionsOf(read).filter((s) => written(lib, s.id)).length;
     const who = [["product-owner", "product owner"], ["architect", "architect"], ["designer", "designer"]].filter(([w]) => head[w]).map(([w, role]) => `${head[w]}, ${role}`);
     return h("div", { class: "doc-page wide lib-home" },
-      h("div", { class: "doc-head" }, h("h1", { class: "doc-title" }, head.title || name), head.tagline ? h("p", { class: "lede" }, head.tagline) : null, who.length ? h("p", { class: "muted who" }, who.join(" · ")) : null),
+      ui.docHead("doc-head", head.title || name, head.tagline ? h("p", { class: "lede" }, head.tagline) : null, who.length ? h("p", { class: "muted who" }, who.join(" · ")) : null),
       problemList(read, lib, null, true),
       h("div", { class: "lib-tiles" }, tiles),
       h("p", { class: "lib-how" }, `${k} of 7 sections written. Each is a file or a folder under library/ on ${branchOf(lib)}, the same in every project: `, guide(), ". To change one, ask its owner."));
@@ -534,10 +533,8 @@ export function libraryPages(app) {
   /** No library/ on main (0017 §5): the seven sections, each not written yet, and the guide. */
   function notConverted(key, name, read, lib) {
     return h("div", { class: "doc-page wide lib-home" },
-      h("div", { class: "doc-head" }, h("h1", { class: "doc-title" }, `${name}'s library`)),
-      h("div", { class: "empty-card lib-empty nw-card" }, h("b", null, `${name} has no library on ${branchOf(lib)} yet.`),
-        h("p", null, "A library is seven sections in a ", h("code", null, "library/"), ` folder on main, in the same files in every project. ${name}'s ${branchOf(lib)} at ${sha7(lib.commit)} has none, so each section below is not written yet.`),
-        h("p", null, "Its team writes them from the templates in ", guide(), ". Files elsewhere in the repo aren't read.")),
+      ui.docHead("doc-head", `${name}'s library`),
+      ui.empty(`${name} has no library on ${branchOf(lib)} yet.`, [h("p", null, "A library is seven sections in a ", h("code", null, "library/"), ` folder on main, in the same files in every project. ${name}'s ${branchOf(lib)} at ${sha7(lib.commit)} has none, so each section below is not written yet.`), h("p", null, "Its team writes them from the templates in ", guide(), ". Files elsewhere in the repo aren't read.")], { at: "library", ic: "book" }),
       h("div", { class: "lib-tiles" }, sectionsOf(read).map((s) => h("a", { class: "card lib-tile missing", href: libHref(key, s.id) }, h("b", null, s.label),
         h("span", { class: "nw" }, "Not written yet"), h("span", { class: "by" }, h("code", null, s.path))))));
   }
@@ -545,23 +542,21 @@ export function libraryPages(app) {
   function notWritten(lib, s) {
     const owner = lib.index ? ownerOf(lib, s) : null;
     return h("div", { class: "doc-page" },
-      h("div", { class: "sec-head" }, h("h1", { class: "doc-title" }, s.label), h("span", { class: "muted" }, `owner ${owner ?? s.role}`)),
-      h("div", { class: "empty-card lib-empty nw-card" }, h("b", null, `${s.label} isn't written yet.`),
-        h("p", null, `It holds: ${HOLDS[s.id].charAt(0).toLowerCase()}${HOLDS[s.id].slice(1)}`),
-        h("p", null, `The ${s.role}${owner ? ` (${owner})` : ""} writes it as `, h("code", null, s.path), ` on ${branchOf(lib)}, from its template in `, guide(), ".")));
+      ui.docHead("sec-head", s.label, h("span", { class: "muted" }, `owner ${owner ?? s.role}`)),
+      ui.empty(`${s.label} isn't written yet.`, [h("p", null, `It holds: ${HOLDS[s.id].charAt(0).toLowerCase()}${HOLDS[s.id].slice(1)}`), h("p", null, `The ${s.role}${owner ? ` (${owner})` : ""} writes it as `, h("code", null, s.path), ` on ${branchOf(lib)}, from its template in `, guide(), ".")], { at: "library", ic: "book" }));
   }
 
   // ---------- a section ----------
 
   function section(key, read, lib, sec, r, pages) {
     const owner = ownerOf(lib, sec) ?? sec.role;
-    const head = h("div", { class: "sec-head" }, h("h1", { class: "doc-title" }, sec.label), h("span", { class: "muted" }, `owner ${owner}`));
+    const head = ui.docHead("sec-head", sec.label, h("span", { class: "muted" }, `owner ${owner}`));
     const cards = ["decisions", "usecases", "ux"].includes(sec.id);
     const [texts, c4] = pages;
     const fail = pages.find((x) => x?.error && !x.reply);
     if (fail) {
-      return h("div", { class: `doc-page${isDiagram(sec.id) ? " wide" : ""}` }, head, h("div", { class: "banner down" }, h("b", null, `${sec.label} couldn't be read`), h("span", null, fail.error),
-        app.button("Retry", "", () => { for (const x of pages) if (x?.error) keptRead(x.op, key, () => shownKey() === key, true); scheduleRender(); })));
+      return h("div", { class: `doc-page${isDiagram(sec.id) ? " wide" : ""}` }, head, ui.failed(`${sec.label} couldn't be read`, fail.error,
+        { retry: () => { for (const x of pages) if (x?.error) keptRead(x.op, key, () => shownKey() === key, true); scheduleRender(); } }));
     }
     if (isDiagram(sec.id)) return modelPage(key, read, lib, sec, head, texts, r);
     let body;
@@ -575,10 +570,9 @@ export function libraryPages(app) {
     return el;
   }
   const textOf = (page, path) => page?.reply?.files.find((f) => f.path === path)?.text ?? null;
-  const reading = () => h("p", { class: "muted" }, "Reading…");
+  const reading = () => ui.reading("Reading…", "card");
   /** A file too large to show (0017 §4): its link on GitHub. */
-  const tooLarge = (lib, f) => h("div", { class: "empty-card lib-empty nw-card" }, h("b", null, "This file is too large to show here."),
-    h("p", null, `${f.path} is ${kb(f.bytes)}, over the 512 KB a file may be. `, ext(ghBlob(lib, f.path), "Read it on GitHub ↗")));
+  const tooLarge = (lib, f) => ui.empty("This file is too large to show here.", [h("p", null, `${f.path} is ${kb(f.bytes)}, over the 512 KB a file may be. `, ext(ghBlob(lib, f.path), "Read it on GitHub ↗"))], { at: "library", ic: "book" });
 
   // ---------- the diagrams: LikeC4 and Liam ERD, each in a sandboxed frame, BobNet's bar over it (ADR 0016 §6, 0017 §7; spec §10, §11) ----------
 
@@ -771,7 +765,7 @@ export function libraryPages(app) {
           }
           veil.hidden = true;
           warn.hidden = !st.errors.length;
-          warn.replaceChildren(...(st.errors.length ? [h("details", null, h("summary", null, `${plural(st.errors.length, "problem")} in the model: what they touch may be missing`),
+          warn.replaceChildren(...(st.errors.length ? [h("details", null, ui.summary(`${plural(st.errors.length, "problem")} in the model: what they touch may be missing`),
             h("ul", { class: "errs" }, st.errors.map((x) => errLine(lib, index, x))))] : []));
           draw();
         } else if (d.t === "focus") {
@@ -863,8 +857,7 @@ export function libraryPages(app) {
       clearTimeout(st.timer);
       st.failed = true;
       const path = index[0]?.path ?? "library/data-model.dbml";
-      box.replaceWith(h("div", { class: "empty-card lib-empty nw-card vf-empty" }, h("p", null, h("b", null, diagramLabel(v.name)), " has no tables."),
-        h("p", null, "Its DiagramView: ", ext(ghBlob(lib, path, v.line ? `L${v.line}` : null), `${path.split("/").pop()}${v.line ? ` line ${v.line}` : ""}${lib.github ? " ↗" : ""}`))));
+      box.replaceWith(ui.empty(h("p", null, h("b", null, diagramLabel(v.name)), " has no tables."), [h("p", null, "Its DiagramView: ", ext(ghBlob(lib, path, v.line ? `L${v.line}` : null), `${path.split("/").pop()}${v.line ? ` line ${v.line}` : ""}${lib.github ? " ↗" : ""}`))], { at: "viewer", ic: "book" }));
       bar.hidden = hint.hidden = true;
     }
     wrap.addEventListener("keydown", (e) => {
@@ -947,7 +940,7 @@ export function libraryPages(app) {
   const metaLine = (lib, f, owner) => h("div", { class: "doc-meta" }, owner ? h("span", null, `owner ${owner}`) : null,
     h("span", null, "changed ", h("code", null, sha7(f.changed.sha)), `, ${dayOf(f.changed.date)}`),
     ext(ghBlob(lib, f.path), `${f.path}${lib.github ? " ↗" : ""}`));
-  const tocFold = (toc, href) => h("details", { class: "toc-fold" }, h("summary", null, `On this page · ${plural(toc.filter((t) => t.n === 2).length, "section")}`), tocList(toc, href));
+  const tocFold = (toc, href) => h("details", { class: "toc-fold" }, ui.summary(`On this page · ${plural(toc.filter((t) => t.n === 2).length, "section")}`), tocList(toc, href));
 
   /** The overview (spec §12): its tagline as the lede, its meta line, its fixed headings. Front matter heads the home. */
   function prose(key, read, lib, sec, page) {
@@ -1041,10 +1034,9 @@ export function libraryPages(app) {
   /** One card: its kind and number, its title, its head as fields, its problems, then its fixed headings. */
   function cardPage(key, read, lib, sec, r, page, c4) {
     const c = cardsOf(lib, sec.id).find((x) => x.num === r.item);
-    const back = h("a", { class: "back", href: libHref(key, sec.id) }, `‹ ${sec.label}`);
+    const back = ui.back([libHref(key, sec.id), sec.label]);
     if (!c) {
-      return h("div", { class: "doc-page" }, h("div", { class: "doc-body" }, back, h("div", { class: "empty-card lib-empty nw-card" }, h("b", null, `${sec.label} has no card ${r.item}.`),
-        h("p", null, "Its cards are the files ", h("code", null, `${sec.path}NNNN-slug.md`), ` on ${branchOf(lib)}.`))));
+      return h("div", { class: "doc-page" }, h("div", { class: "doc-body" }, back, ui.empty(`${sec.label} has no card ${r.item}.`, [h("p", null, "Its cards are the files ", h("code", null, `${sec.path}NNNN-slug.md`), ` on ${branchOf(lib)}.`)], { at: "library", ic: "book" })));
     }
     const f = c.head;
     const row = (k, v) => (v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length) ? null : h("div", null, h("dt", null, k), h("dd", null, v)));
@@ -1072,7 +1064,7 @@ export function libraryPages(app) {
     const wrap = h("div", { class: "doc-page" }, article);
     if (c.too_large) return article.append(tooLarge(lib, c)), wrap;
     const text = textOf(page, c.path);
-    if (text === null) return article.append(page?.error ? h("p", { class: "warn-t" }, `The card couldn't be read: ${page.error}`) : reading()), wrap;
+    if (text === null) return article.append(page?.error ? ui.failed(`The card couldn't be read: ${page.error}`, null, { at: "text" }) : reading()), wrap;
     let body = bodyOf(text);
     // Use cases: Given, when and then stand out in the acceptance (spec §9.2).
     if (sec.id === "usecases") body = body.replace(/(\n## Acceptance\s*\n)([\s\S]*?)(?=\n## |$)/, (_, hd, s) => hd + s.replace(/\b(Given|when|then)\b/g, "**$1**"));

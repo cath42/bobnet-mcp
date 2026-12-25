@@ -13,7 +13,7 @@ const FIRST = { sessions: 8, checks: 6, lands: 6, settled: 6 };
 /** On the dashboard's own helpers and state; `tabs` draws Roadmap, Features and Triage, each from the project's record. */
 export function projectPages(app) {
   const {
-    h, button, state, svc, ov, library, drawing, holdingAsks, tabs, workers, running, keptRead, usageRead, usageTz, render, loadOverview, loadRoadmap, roadmapOf,
+    h, ui, button, state, svc, ov, library, drawing, holdingAsks, tabs, workers, running, keptRead, usageRead, usageTz, render, loadOverview, loadRoadmap, roadmapOf,
     unread, noProjects, boardError, staleBanners, cutOff, cutBanner, knownProjects, shortName, poOf, plural, releaseName, whereStands, onFeature,
     whoNames, ranName, featureHref, featLink, runningOf, needsItems, needItem, ciRow, cutLine, whole, settledOf, sessionKey, stepName, span, lasting,
     clock, stClock, details, localDay, dayStart, brokerNow, wordDay, fmtTokens, tokensWord, usageSoFar, usageFigures, weighSwitch,
@@ -40,8 +40,6 @@ export function projectPages(app) {
 
   // ---------- the frame: the way back, the name, who leads it, the Library; the tabs ----------
 
-  const head = (up, title, sub, aside) => h("div", { class: "p-top" },
-    h("div", { class: "p-title" }, h("a", { class: "back", href: up[0] }, `‹ ${up[1]}`), h("h2", { class: "p-h" }, title), sub), aside);
   /** "Lead Mario, on mbp-1. Product owner Peach": only what the project's record says. */
   function leads(p) {
     const [lead, laptop] = p?.lead?.split("@") ?? [], po = p?.po ? shortName(p.po) : null;
@@ -58,7 +56,7 @@ export function projectPages(app) {
   function unknown(key) {
     if (!svc.projects) return unread();
     const r = pageRead(key);
-    return r.error ? h("div", { class: "banner down" }, h("b", null, `${key} couldn't be read`), h("span", null, r.error), button("Retry", "", () => { pageRead(key, true); render(); })) : h("div", { class: "empty-card" }, "Reading the board…");
+    return r.error ? ui.failed(`${key} couldn't be read`, r.error, { retry: () => { pageRead(key, true); render(); } }) : ui.reading();
   }
 
   function view() {
@@ -68,11 +66,11 @@ export function projectPages(app) {
     if (svc.projects && !ov.rows && !ov.loading && !ov.error) loadOverview();
     const known = knownProjects().find((p) => p.key === key), page = known ? null : pageRead(key).reply;
     const p = page?.project ?? known, name = p?.name ?? key;
-    const top = head(["#overview", "Overview"], name, leads(p), p ? h("a", { class: "btn p-lib", href: libHref(key) }, "Library") : null);
-    if (!p) return [top, unknown(key)];
+    const head = { at: "bar", up: ["#overview", "Overview"], title: name, sub: leads(p), aside: p ? h("a", { class: "btn p-lib", href: libHref(key) }, "Library") : null };
+    if (!p) return ui.screen(head, { body: [unknown(key)] });
     // Casper's gates read the list of projects; without it nothing on these three is drawn.
     const body = tab === "progress" ? progress(key, p) : svc.projects ? tabs[tab](p, edit, tab === "triage" ? ready(key) : null) : [unread()];
-    return [staleBanners(), top, tabBar(key, name, tab), cutBanner(), ...body];
+    return ui.screen({ ...head, tabs: tabBar(key, name, tab) }, { over: staleBanners(), banners: cutBanner(), body });
   }
 
   /** The library in the same head, one step under its project; another project keeps the section (BOB-212 spec §4). */
@@ -84,16 +82,17 @@ export function projectPages(app) {
     document.title = `${name} library${section ? ` · ${section}` : ""} · BobNet`;
     const others = svc.projects?.length > 1 ? h("span", { class: "seg projects" }, svc.projects.map((q) =>
       h("button", { type: "button", "aria-pressed": String(q.key === key), onclick: () => (location.hash = libHref(q.key, section)) }, q.name))) : null;
-    const top = head([projectHref(key), name], title, p ? library.asOf(key) : null, others);
-    return p ? [staleBanners(), top, cutBanner(), ...library.view(p)] : [top, unknown(key)];
+    const head = { at: "bar", up: [projectHref(key), name], title, sub: p ? library.asOf(key) : null, aside: others };
+    return p ? ui.screen(head, { over: staleBanners(), banners: cutBanner(), body: library.view(p) }) : ui.screen(head, { body: [unknown(key)] });
   }
 
   // ---------- Progress ----------
 
   /** A card of the page: its name, how many (left out while that isn't known), where it leads, what it holds. */
-  const card = (cls, title, n, link, ...kids) => h("section", { class: `card ${cls}` },
-    h("div", { class: "card-h" }, h("h3", null, title, n === null || n === "" ? null : [" ", h("span", { class: "count" }, n)]), link ? h("a", { class: "card-l", href: link[0] }, link[1]) : null), ...kids);
-  const muted = (...text) => h("p", { class: "muted" }, ...text);
+  const card = (cls, title, n, link, ...kids) => ui.section(title, { cls, n, link, card: true }, ...kids);
+  /** In a card: that nothing is there, that it is read, that it couldn't be, and that what shows is from before. */
+  const none = (title, ic) => ui.empty(title, null, { at: "card", ic }), wait = (words) => ui.reading(words, "card", 3), broken = (title) => ui.failed(title, null, { at: "card" });
+  const behind = (words, at) => ui.dated(`${words} couldn't be read again. This is from ${clock(new Date(at).toISOString())}.`);
   /** The first of a list, and Show all while there are more. */
   function firstOf(id, list, n, what) {
     const all = state.open.has(id);
@@ -102,14 +101,14 @@ export function projectPages(app) {
 
   function progress(key, p) {
     const r = pageRead(key), page = r.reply, s = settledRead(key);
-    const retry = () => button("Retry", "", () => { pageRead(key, true); settledRead(key, true); if (svc.roadmaps.get(key)?.error) loadRoadmap(key); render(); });
-    const reading = (part) => muted(r.error ? `${part} couldn't be read.` : "Reading the board…");
+    const retry = () => { pageRead(key, true); settledRead(key, true); if (svc.roadmaps.get(key)?.error) loadRoadmap(key); render(); };
+    const reading = (part) => (r.error ? broken(`${part} couldn't be read.`) : wait());
     // `usage` is the page's fourteen days, read on their own: they weigh a running run too.
     const u = usageRead(key, PAGE_DAYS), weights = u.reply?.weights;
     return [
       // Cut off, the page says so once, above.
-      r.error && !(page && cutOff()) ? h("div", { class: "banner down" }, h("b", null, page ? "The board couldn't be read again" : "The board couldn't be read"),
-        h("span", null, page ? `${r.error} Its release, sessions and lands are from ${clock(new Date(r.read).toISOString())}.` : `${r.error} Its release, sessions and lands aren't shown.`), retry()) : null,
+      r.error && !(page && cutOff()) ? ui.failed(page ? "The board couldn't be read again" : "The board couldn't be read",
+        page ? `${r.error} Its release, sessions and lands are from ${clock(new Date(r.read).toISOString())}.` : `${r.error} Its release, sessions and lands aren't shown.`, { retry }) : null,
       // In one column in this order; from 1000 px the release and the lists beside the rest (style.css, .prog).
       h("div", { class: "prog" },
         h("div", { class: "prog-release" }, releaseCard(key, page, reading), nothingReady(p, page)),
@@ -132,20 +131,20 @@ export function projectPages(app) {
   /** Its next feature can't start: the PO's to act on, so it is said here and not only on Triage. */
   function nothingReady(p, page) {
     const rel = page?.backlog.release;
-    return rel && rel.ready === 0 && rel.todo > 0 ? h("div", { class: "banner prog-unready" }, h("b", null, `Nothing in ${rel.ref} is Ready`), h("span", null, `No session can start on its next feature until ${poOf(p)} makes it Ready.`)) : null;
+    return rel && rel.ready === 0 && rel.todo > 0 ? ui.banner("unready", `Nothing in ${rel.ref} is Ready`, [`No session can start on its next feature until ${poOf(p)} makes it Ready.`]) : null;
   }
 
   function needsCard(key) {
     const waits = needsItems().filter((x) => x.project === key).sort((a, b) => Number(b.blocking) - Number(a.blocking)), fresh = ov.waits && !ov.error;
     return card("pwaits", "Needs you", (fresh && waits.length) || null, null,
-      waits.length ? h("ul", { class: "lines" }, waits.map((x) => needItem(x, { compact: true, project: false }))) : fresh ? h("p", { class: "st-empty ok" }, "Nothing here needs you.") : null,
-      fresh ? null : muted(!boardError() ? "Reading the board…" : ov.waits ? `What needs you couldn't be read again. This is from ${clock(new Date(ov.at).toISOString())}.` : "What needs you couldn't be read."),
+      waits.length ? h("ul", { class: "lines" }, waits.map((x) => needItem(x, { compact: true, project: false }))) : fresh ? ui.empty("Nothing here needs you.", null, { at: "card", good: true, ic: "check" }) : null,
+      fresh ? null : !boardError() ? wait() : ov.waits ? behind("What needs you", ov.at) : broken("What needs you couldn't be read."),
       waits.length ? h("a", { class: "more-t", href: "#needs", onclick: () => (state.waitsProject = key) }, "Answer them on Needs you →") : null);
   }
   /** Who runs is the laptops' to say: before they have, nobody is said to run. */
   function agentsCard(key, page) {
     const on = running().filter((w) => w.project === key).length;
-    return card("prun", "Agents running", on || null, null, state.refreshed === null && !on ? muted("Reading who runs…") : runningOf(key, page));
+    return card("prun", "Agents running", on || null, null, state.refreshed === null && !on ? wait("Reading who runs…") : runningOf(key, page));
   }
 
   // ---------- its release's features ----------
@@ -159,14 +158,14 @@ export function projectPages(app) {
   }
   function featuresCard(key, page, reading) {
     const rel = page?.release, road = rel ? roadmapOf(key) : null, all = [tabHref(key, "features"), "All features"];
-    if (!rel) return card("pfeats", "Features", null, all, page ? muted("No open release.") : reading("Its features"));
+    if (!rel) return card("pfeats", "Features", null, all, page ? none("No open release.", "flag") : reading("Its features"));
     const fs = road && !road.error ? road.features.filter((f) => f.release === rel.ref) : null, title = `Features in ${rel.ref}`;
-    if (!fs) return card("pfeats", title, null, all, muted(road?.error ? "Its features couldn't be read." : "Reading its features…"));
+    if (!fs) return card("pfeats", title, null, all, road?.error ? broken("Its features couldn't be read.") : wait("Reading its features…"));
     const id = `pdone/${key}/${rel.ref}`, done = fs.filter((f) => f.status === "Done").length, folded = done > 0 && !state.open.has(id);
     return card("pfeats", title, fs.length || null, all, fs.length
       ? [folded ? button(`${done} done: show ${done === 1 ? "it" : "them"}`, "more-t all pdone", () => { state.open.add(id); render(); }) : null,
         h("ul", { class: "flist" }, fs.filter((f) => !folded || f.status !== "Done").map((f) => releaseFeature(key, f)))]
-      : muted("No features in this release yet."));
+      : none("No features in this release yet."));
   }
 
   // ---------- its sessions of the last days, and what each found ----------
@@ -193,20 +192,20 @@ export function projectPages(app) {
         h("span", { class: "lt-tok" }, lost ? h("span", { class: "warn-t" }, "tokens unknown") : `${fmtTokens(sum)}${open ? " so far" : ""}`)),
       c ? h("div", { class: "outcome" }, h("span", { class: "need", dataset: { need: c.need } }, `need: ${c.need}`), h("span", { class: "muted" }, found), c.summary ? h("span", { class: "sum" }, c.summary) : null) : null,
       work.length ? h("ul", { class: "runs" }, work.map((r) => runLi(key, r, byId.get(r.id), weights))) : null,
-      consults.length ? details(`consults/${key}/${sessionKey(ss)}`, { class: "others consults" }, h("summary", null, plural(consults.length, "consult"), h("span", { class: "muted" }, ` · ${fmtTokens(consults.reduce((n, r) => n + (runFigure(r, byId.get(r.id), weights) ?? 0), 0))}`)),
+      consults.length ? details(`consults/${key}/${sessionKey(ss)}`, { class: "others consults" }, ui.summary(plural(consults.length, "consult"), h("span", { class: "muted" }, ` · ${fmtTokens(consults.reduce((n, r) => n + (runFigure(r, byId.get(r.id), weights) ?? 0), 0))}`)),
         h("ul", { class: "runs" }, consults.map((r) => runLi(key, r, byId.get(r.id), weights)))) : null);
   }
   /** The page's sessions, newest activity first, then the runs outside any. */
   function lately(key, page, weights) {
     const all = page.sessions, [shown, more] = firstOf(`lately/${key}`, all, FIRST.sessions, "sessions");
     const others = page.other_runs, byId = new Map(workers().map((w) => [w.id, w]));
-    if (!all.length && !others.length) return muted(`Nobody ran in the last ${PAGE_DAYS} days.`);
+    if (!all.length && !others.length) return none(`Nobody ran in the last ${PAGE_DAYS} days.`, "agents");
     const sum = others.reduce((n, r) => n + (runFigure(r, byId.get(r.id), weights) ?? 0), 0);
     return [
       all.length ? h("ul", { class: "lately" }, shown.map((x) => latelyLi(key, x, weights))) : null,
       more,
       !more && page.more?.sessions ? cutLine(page.more.sessions, false, h("a", { href: tabHref(key, "roadmap") }, "on the Roadmap")) : null,
-      others.length ? details(`others/${key}`, { class: "others" }, h("summary", null, `${plural(others.length + (page.more?.other_runs ?? 0), "run")} outside any session`, h("span", { class: "muted" }, ` · ${fmtTokens(sum)}`)),
+      others.length ? details(`others/${key}`, { class: "others" }, ui.summary(`${plural(others.length + (page.more?.other_runs ?? 0), "run")} outside any session`, h("span", { class: "muted" }, ` · ${fmtTokens(sum)}`)),
         h("ul", { class: "runs" }, others.map((r) => runLi(key, r, byId.get(r.id), weights)))) : null,
     ];
   }
@@ -219,23 +218,22 @@ export function projectPages(app) {
     const ran = (wf) => (wf.runs[0].ended_at ? Date.parse(wf.runs[0].ended_at) : Infinity), newer = (a, b) => (ran(a) === ran(b) ? 0 : ran(b) - ran(a));
     const [shown, more] = firstOf(`checks/${key}`, [...(ci ?? [])].sort(newer), FIRST.checks, "checks");
     return card("pci", "Checks", null, null,
-      ci?.length ? [h("ul", { class: "ci-list" }, shown.map((wf) => ciRow(wf))), more] : ci && !ov.error ? muted("No check has run yet.") : null,
-      ov.error ? muted(ci ? `Its checks couldn't be read again. This is from ${clock(new Date(ov.at).toISOString())}.` : "Its checks couldn't be read.")
-        : ci ? null : muted(ov.rows ? "Its checks aren't known: this BobNet doesn't send them." : "Reading the board…"));
+      ci?.length ? [h("ul", { class: "ci-list" }, shown.map((wf) => ciRow(wf))), more] : ci && !ov.error ? none("No check has run yet.", "ci") : null,
+      ov.error ? (ci ? behind("Its checks", ov.at) : broken("Its checks couldn't be read."))
+        : ci ? null : (ov.rows ? none("Its checks aren't known: this BobNet doesn't send them.", "ci") : wait()));
   }
 
-  const LAND = { passed: ["landed", "on-t"], failed: ["failed", "bad-t"], cancelled: ["cancelled", "muted"] };
   /** A feature's id and its session's step, or that it was in none. */
   const during = (key, ss) => (ss ? [featLink(key, ss.feature), stepName(ss)] : "outside any session");
   function landsCard(key, page, reading) {
     const name = (n) => card("plands", "Lands", "last 24 hours", null, ...n);
     if (!page) return name([reading("Its lands")]);
-    if (!page.lands) return name([muted("Its lands aren't known: this BobNet doesn't send them yet.")]);
-    if (!page.lands.length) return name([muted("No land in the last 24 hours.")]);
+    if (!page.lands) return name([none("Its lands aren't known: this BobNet doesn't send them yet.", "land")]);
+    if (!page.lands.length) return name([none("No land in the last 24 hours.", "land")]);
     const [shown, more] = firstOf(`lands/${key}`, page.lands, FIRST.lands, "lands");
-    return name([h("ul", { class: "ended" }, shown.map((l) => { const [word, cls] = LAND[l.status];
-      return h("li", { dataset: { status: l.status } }, h("span", { class: "e-t" }, l.agent ? [ranName(l, key), "'s land"] : "A land"), h("time", null, stClock(l.ended_at)),
-        h("span", { class: "e-m muted" }, h("span", { class: cls }, word), " · ", during(key, l.session))); })), more,
+    return name([h("ul", { class: "ended" }, shown.map((l) =>
+      h("li", { dataset: { status: l.status } }, h("span", { class: "e-t" }, l.agent ? [ranName(l, key), "'s land"] : "A land"), h("time", null, stClock(l.ended_at)),
+        h("span", { class: "e-m muted" }, ui.word(l.status === "passed" ? "landed" : l.status), " · ", during(key, l.session))))), more,
     !more && page.more?.lands ? cutLine(page.more.lands, false, null) : null]);
   }
 
@@ -243,9 +241,9 @@ export function projectPages(app) {
   function settledCard(key, s) {
     const name = (...kids) => card("psettled", "Settled by itself", `last ${PAGE_DAYS} days`, null, ...kids);
     const row = s.reply?.projects.find((x) => x.project === key), list = row?.stuck.settled;
-    if (!list) return name(muted(s.error ? "What settled couldn't be read." : s.reply ? "What settled isn't known." : "Reading the board…"));
-    const again = s.error ? muted(`It couldn't be read again. This is from ${clock(new Date(s.read).toISOString())}.`) : null;
-    if (!list.length) return name(again ?? muted(`No problem settled in the last ${PAGE_DAYS} days.`));
+    if (!list) return name(s.error ? broken("What settled couldn't be read.") : s.reply ? none("What settled isn't known.") : wait());
+    const again = s.error ? behind("It", s.read) : null;
+    if (!list.length) return name(again ?? none(`No problem settled in the last ${PAGE_DAYS} days.`));
     const [shown, more] = firstOf(`settled/${key}`, list, FIRST.settled, "settled");
     return name(again, h("ul", { class: "ended" }, shown.map((x) => { const e = settledOf(x);
       return h("li", null, h("span", { class: "e-t" }, e.text), h("time", null, stClock(x.settled_at)), h("span", { class: "e-m muted" }, "settled", e.ref ? [" · ", featLink(key, e.ref)] : null)); })), more,
@@ -256,9 +254,9 @@ export function projectPages(app) {
   function usageCard(key, u) {
     const series = u.reply && usageSoFar(u.reply, key), days = u.reply?.days, to = `#usage/${key}`;
     const retry = button("Retry", "u-retry", () => { usageRead(key, PAGE_DAYS, true); render(); });
-    const down = u.error ? [h("p", { class: "warn-t" }, series ? `Usage couldn't be read again. This is from ${clock(new Date(u.read).toISOString())}.` : `Usage couldn't be read. ${u.error}`), retry] : null;
+    const down = u.error ? [series ? ui.dated(`Usage couldn't be read again. This is from ${clock(new Date(u.read).toISOString())}.`, "text") : ui.failed("Usage couldn't be read.", u.error, { at: "text" }), retry] : null;
     const name = (...kids) => card("puse", "Usage", `last ${PAGE_DAYS} days`, null, down, ...kids, weighSwitch(), h("a", { class: "more-t", href: to }, "Each day, session and agent →"));
-    if (!series) return name(down ? null : muted(u.reply ? "Its usage isn't known." : "Reading usage…"));
+    if (!series) return name(down ? null : u.reply ? none("Its usage isn't known.", "usage") : wait("Reading usage…"));
     const { vals, total } = usageFigures(series, days), max = Math.max(...vals, 1);
     return name(h("p", { class: "u-sum" }, h("b", null, fmtTokens(total)), ` ${tokensWord()}`),
       h("a", { class: "spark", href: to, "aria-label": `${PAGE_DAYS} days of tokens, the most ${fmtTokens(Math.max(...vals))} in a day. Open ${series.name} on Usage` },
@@ -271,7 +269,7 @@ export function projectPages(app) {
   /** What is ready to start and what lacks criteria, for the top of Triage; until read, or when it can't be, that is what it says. */
   function ready(key) {
     const r = pageRead(key), page = r.reply;
-    if (!page) return h("p", { class: "h-ready muted" }, r.error ? ["What is ready couldn't be read. ", button("Retry", "more-t", () => { pageRead(key, true); render(); })] : "Reading what is ready…");
+    if (!page) return r.error ? ui.failed("What is ready couldn't be read.", null, { at: "health", retry: button("Retry", "more-t", () => { pageRead(key, true); render(); }) }) : ui.reading("Reading what is ready…", "health", 1);
     const n = whole(page, "backlog.ready", page.backlog.ready), bare = whole(page, "backlog.no_criteria", page.backlog.no_criteria);
     return h("p", { class: "h-ready", dataset: { none: String(!n) } },
       h("span", null, n ? [h("b", null, `${plural(n, "feature")} ready`), " to start"] : h("b", { class: "warn-t" }, "Nothing is ready to start"), bare ? `, ${bare} without criteria` : "",

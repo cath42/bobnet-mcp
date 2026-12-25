@@ -33,7 +33,7 @@ export function listed(all) {
 
 /** On the dashboard's own helpers and state. */
 export function efficiencyPage(app) {
-  const { h, button, svc, keptRead, unread, cutBanner, render, setPath, hashPath, viewName, projectName, modelLabel, fmtTokens, plural, clock } = app;
+  const { h, ui, svc, keptRead, unread, cutBanner, render, setPath, hashPath, viewName, projectName, modelLabel, fmtTokens, plural, clock } = app;
   const role = (r) => cap(r.role), model = (r) => (r.model ? modelLabel(r.model) : "default model"), effort = (r) => r.effort ?? "default effort";
   /** Per split: its button, its column's head, the read's rows, what a row is called, and what several are. */
   const SPLITS = {
@@ -114,7 +114,7 @@ export function efficiencyPage(app) {
   /** No run to tell of: no review, or none whose work is known by its runs. Findings in no row are told all the same. */
   function none(e) {
     const un = unnamed(e.unattributed, null);
-    return [h("div", { class: "empty-card" }, !e.reviews ? `No review has closed in the last ${DAYS} days, so there is nothing to compare yet.` : `${plural(e.reviews, "review")} closed in the last ${DAYS} days, but no run is known for the work ${e.reviews === 1 ? "it" : "they"} read.`),
+    return [ui.empty(!e.reviews ? `No review has closed in the last ${DAYS} days, so there is nothing to compare yet.` : `${plural(e.reviews, "review")} closed in the last ${DAYS} days, but no run is known for the work ${e.reviews === 1 ? "it" : "they"} read.`),
       un ? h("div", { class: "box" }, un) : null];
   }
 
@@ -123,15 +123,14 @@ export function efficiencyPage(app) {
     if (!svc.projects && !svc.error) return unread();
     const r = read(), e = r.reply;
     // An older broker refuses the frame of a read it doesn't know.
-    if (r.error && !e && r.code === "bad_frame") return h("div", { class: "empty-card" }, "What went to fixes isn’t known: this BobNet doesn’t send it yet.");
+    if (r.error && !e && r.code === "bad_frame") return ui.empty("What went to fixes isn’t known: this BobNet doesn’t send it yet.");
     return [
       cutBanner(),
-      r.error ? h("div", { class: "banner down" }, h("b", null, "Efficiency couldn’t be read"), h("span", null, e ? `${r.error} What shows is from ${clock(new Date(r.read).toISOString())}.` : r.error), button("Retry", "", () => { read(true); render(); })) : null,
-      e ? (e.total.runs ? [top(e.total), unnamed(e.unattributed, e.total), split(e), notes(e)] : none(e)) : r.error ? null : h("div", { class: "empty-card" }, "Reading what went to fixes…"),
+      r.error ? ui.failed("Efficiency couldn’t be read", e ? `${r.error} What shows is from ${clock(new Date(r.read).toISOString())}.` : r.error, { retry: () => { read(true); render(); } }) : null,
+      e ? (e.total.runs ? [top(e.total), unnamed(e.unattributed, e.total), split(e), notes(e)] : none(e)) : r.error ? null : ui.reading("Reading what went to fixes…"),
     ];
   }
 
-  const view = () => [h("div", { class: "pg ef-pg" }, h("a", { class: "back", href: "#agents" }, "‹ Agents"),
-    h("div", { class: "pg-h" }, h("h2", { class: "p-h" }, "Efficiency"), h("p", null, `How much work came back, by how the agent was set up. Last ${DAYS} days, every project.`)), body())];
+  const view = () => ui.screen({ at: "page", up: ["#agents", "Agents"], title: "Efficiency", sub: h("p", null, `How much work came back, by how the agent was set up. Last ${DAYS} days, every project.`) }, { attrs: { class: "ef-pg" }, body: [body()] });
   return { view };
 }

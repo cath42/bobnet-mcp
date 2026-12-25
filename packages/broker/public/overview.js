@@ -33,7 +33,7 @@ export function weekOf(readings, now) {
 /** On the dashboard's own helpers and state. */
 export function overviewPage(app) {
   const {
-    h, button, state, svc, ov, boardOp, boardDown, boardError, loadOverview, scheduleRender, render, brokerNow, cutOff, heardWhen, pageLate, lateSince, freshLine, projectName, knownProjects, plural, clock, stClock, WD,
+    h, ui, button, state, svc, ov, boardOp, boardDown, boardError, loadOverview, scheduleRender, render, brokerNow, cutOff, heardWhen, pageLate, lateSince, freshLine, projectName, knownProjects, plural, clock, stClock, WD,
     running, agentsPart, agentHref, projectRow, quietLaptops, livePending, laptopsOf, needsItems, tierOf, needsHref, permText, permId, waitId, waitKindName, sessionOf, declaredStep, heldBy, inSession, andList,
     ago, age, ticks, sessName, stepId, stuckRun, stuckCi, featureHref, humanPerms, saveWhole, goPlace, scrollTo, couldntWaits, viewName,
   } = app;
@@ -73,9 +73,10 @@ export function overviewPage(app) {
   /** What was read can no longer be taken for now: the page is cut off, the last read failed, or none came for three minutes. */
   const old = () => day.reply && (cutOff() || day.error || Date.now() - day.at > 3 * 60_000);
   const inDay = (iso) => brokerNow() - Date.parse(iso) < DAY;
-  const muted = (...text) => h("p", { class: "ov-say muted" }, ...text);
+  /** A line in a part's box that is only said, and one that says nothing is there. */
+  const muted = (...text) => h("p", { class: "ov-say muted" }, ...text), none = (title) => ui.empty(title, null, { at: "box" });
   const retry = () => button("Retry", "", () => { load(); render(); });
-  const asOf = (part) => muted(day.error ? `${part} couldn’t be read again. This is from ${stClock(new Date(day.at).toISOString())}. ` : `This is from ${stClock(new Date(day.at).toISOString())}. `, day.error ? retry() : null);
+  const asOf = (part) => ui.dated(`${day.error ? `${part} couldn’t be read again. ` : ""}This is from ${stClock(new Date(day.at).toISOString())}.`, "box", day.error ? retry() : null);
   /** The first of a list, and Show all while there are more; then Show fewer in its place. */
   function firstOf(id, list) {
     if (list.length <= FIRST) return [list, null];
@@ -151,12 +152,12 @@ export function overviewPage(app) {
     // Behind or not read, what there is shows; how many, or that there is none, isn't said.
     const sure = ov.waits && !pageLate();
     const foot = (...text) => h("a", { class: "ov-foot", href: "#needs" }, h("span", null, ...text), h("span", { "aria-hidden": "true" }, "→"));
-    return h("section", { class: "ov-needs" }, h("h2", null, "Needs you"), h("div", { class: "box" },
+    return ui.section("Needs you", { cls: "ov-needs" }, h("div", { class: "box" },
       top.length ? h("ul", { class: "ov-rows", id: "needs" }, top.map(askRow)) : null,
-      !ov.waits ? muted(boardError() ? couldntWaits : "Reading the board…")
+      !ov.waits ? (boardError() ? ui.failed(couldntWaits, null, { at: "box" }) : ui.reading(undefined, "box", 3))
         : !sure ? [freshLine(), foot("Everything that needs you")]
-        : !items.length ? h("p", { class: "ov-say st-empty ok" }, "Nothing needs you. Anything new shows here within a minute.")
-        : [top.length ? null : muted("Nothing holds work up."), rest ? foot(h("b", null, rest), top.length ? " more can wait" : " can wait") : null]));
+        : !items.length ? ui.empty("Nothing needs you.", "Anything new shows here within a minute.", { at: "box", good: true, ic: "check" })
+        : [top.length ? null : none("Nothing holds work up."), rest ? foot(h("b", null, rest), top.length ? " more can wait" : " can wait") : null]));
   }
 
   // ---------- problems ----------
@@ -200,10 +201,10 @@ export function overviewPage(app) {
     ].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || Date.parse(b.at) - Date.parse(a.at));
     const more = (day.reply?.projects ?? []).reduce((n, r) => n + ["runs", "ci", "idle_sessions", "idle_features", "answered_holding"].reduce((m, k) => m + (r.more?.[`stuck.${k}`] ?? 0), 0), 0);
     // None is said by there being no heading: so while that isn't known, the heading stands and says so.
-    const say = !day.reply ? (whyUnread() ? muted("What is stuck couldn’t be read. ", retry()) : muted("Reading what is stuck…")) : old() ? asOf("What is stuck") : null;
+    const say = !day.reply ? (whyUnread() ? ui.failed("What is stuck couldn’t be read.", null, { at: "box", retry: retry() }) : ui.reading("Reading what is stuck…", "box", 3)) : old() ? asOf("What is stuck") : null;
     if (!all.length && !say) return null;
     const [shown, rest] = firstOf("problems", all);
-    return h("section", { class: "ov-prob", dataset: { any: String(all.length > 0) } }, h("h2", null, "Problems"),
+    return ui.section("Problems", { cls: "ov-prob", dataset: { any: String(all.length > 0) } },
       all.length ? h("ul", { class: "pb", id: "problems" }, shown.map((x) => h("li", { dataset: { kind: x.kind } }, h("a", { href: x.href, title: x.title ?? null, onclick: x.go ?? null },
         h("b", null, x.what), h("span", { class: "pb-a" }, age(x.at)), h("span", { class: "pb-t" }, whole(x.text)), h("span", { class: "pb-w" }, x.where ?? projectName(x.key)))))) : null,
       rest, more ? muted(`and ${more} more, older.`) : null, say);
@@ -218,11 +219,11 @@ export function overviewPage(app) {
       ...row.done.releases.filter((r) => inDay(r.closed_at)).map((r) => ({ key: row.project, ref: r.ref, title: titleOf(r), at: r.closed_at, what: " release", href: tabHref(row.project, "roadmap") })),
     ]).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
     const more = rows.reduce((n, r) => n + (r.more?.["done.features"] ?? 0) + (r.more?.["done.releases"] ?? 0), 0), [shown, rest] = firstOf("done", all);
-    return h("section", { class: "ov-done" }, h("h2", null, "Done in the last 24 hours"), h("div", { class: "box" },
+    return ui.section("Done in the last 24 hours", { cls: "ov-done" }, h("div", { class: "box" },
       all.length ? h("ul", { class: "ov-rows", id: "done" }, shown.map((x) => h("li", { dataset: { ref: x.ref } }, h("a", { class: "nd dn", href: x.href }, h("span", { class: "nd-t" }, h("b", null, x.ref), " ", x.title), h("span", { class: "nd-age" }, age(x.at)),
         h("span", { class: "nd-m" }, `${projectName(x.key)}${x.what} · ${at(Math.floor(Date.parse(x.at) / 60_000) * 60_000)}`))))) : null,
       rest, more ? muted(`and ${more} more, older, on each project’s Roadmap.`) : null,
-      !day.reply ? muted(whyUnread() ? "What was done couldn’t be read." : "Reading the board…") : old() ? asOf("What was done") : all.length ? null : muted("Nothing done in the last 24 hours.")));
+      !day.reply ? (whyUnread() ? ui.failed("What was done couldn’t be read.", null, { at: "box" }) : ui.reading(undefined, "box", 2)) : old() ? asOf("What was done") : all.length ? null : none("Nothing done in the last 24 hours.")));
   }
 
   // ---------- the page ----------
@@ -233,17 +234,16 @@ export function overviewPage(app) {
     // Read again on the draw each minute's refresh brings.
     if (live() && (svc.projects || ov.rows) && !day.loading && Date.now() - day.last > 55_000) load();
     const down = boardError();
-    return [
-      down ? boardDown(down) : null,
+    return ui.screen({ title: "Overview" }, { banners: down ? boardDown(down) : null, body: [
       h("div", { class: "ov" },
         week("#usage"), needs(), problems(),
         agentsPart(),
-        h("section", { class: "ov-proj" }, h("h2", null, "Projects"),
+        ui.section("Projects", { cls: "ov-proj" },
           h("div", { class: "plist", id: "plist" }, ov.rows?.length ? ov.rows.map(projectRow)
-            : h("div", { class: "empty-card" }, ov.rows && !down ? "No project's board yet." : down ? "The board's projects couldn't be read." : "Reading the board…")),
-          ov.rows?.length && pageLate() ? muted(`This is from ${stClock(new Date(lateSince()).toISOString())}.`) : null),
+            : down ? ui.failed("The board's projects couldn't be read.", null, { at: "page" }) : ov.rows ? ui.empty("No project's board yet.") : ui.reading(undefined, "page", 2)),
+          ov.rows?.length && pageLate() ? ui.dated(`This is from ${stClock(new Date(lateSince()).toISOString())}.`, "box") : null),
         done()),
-    ];
+    ] });
   }
 
   return { view, week, changed };
