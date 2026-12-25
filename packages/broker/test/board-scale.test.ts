@@ -1,6 +1,7 @@
 import { BoardExportV1, type BoardCaller, type BoardOpInput, type BoardReply, type BoardResults, type ExportItem } from "@bobnet/protocol";
-import { env } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { expect, it } from "vitest";
+import { importDoc, laptopToken, ORIGIN } from "./helpers.ts";
 
 // A Helix-sized board (BOB-2 #10, board-service 10): 3 releases, 29 features, 698 tasks, 103 backlog
 // items, as Helix's board was at BOB-1's sample. Lists carry counts, an opened feature loads its tasks,
@@ -84,7 +85,7 @@ function helixSized(): BoardExportV1 {
 }
 
 it("reads a Helix-sized board fast: lists carry counts, a feature loads its tasks (BOB-2 #10)", async () => {
-  const imported = await board().importBoard({ kind: "laptop", laptop: "mbp-1" }, BoardExportV1.parse(helixSized()));
+  const imported = await importDoc(board(), { kind: "laptop", laptop: "mbp-1" }, BoardExportV1.parse(helixSized()));
   expect(imported, JSON.stringify(imported)).toMatchObject({ ok: true });
 
   const reads: Record<string, () => Promise<unknown>> = {
@@ -194,7 +195,7 @@ it("answers the status read across a Helix-sized board with a month of work, and
   const json = JSON.stringify(other).replaceAll("LAND-", "BOB-").replaceAll("helix-", "bobnet-").replaceAll('"w_', '"b_');
   const parsed = JSON.parse(json) as typeof other;
   const bobnet = { ...parsed, key: "bobnet", name: "BobNet", prefix: "BOB", events: parsed.events.map((e) => ({ ...e, seq: e.seq + 20_000 })) };
-  const imported = await board().importBoard({ kind: "laptop", laptop: "mbp-1" }, BoardExportV1.parse({ ...helix, projects: [helix.projects[0], bobnet] }));
+  const imported = await importDoc(board(), { kind: "laptop", laptop: "mbp-1" }, BoardExportV1.parse({ ...helix, projects: [helix.projects[0], bobnet] }));
   expect(imported, JSON.stringify(imported)).toMatchObject({ ok: true });
 
   const week = new Date(Date.now() - 7 * 24 * 3600_000).toISOString();
@@ -211,7 +212,7 @@ it("answers the status read across a Helix-sized board with a month of work, and
 }, 60_000);
 
 it("reads the Overview, a project's page and Efficiency under their limit, on a month of sessions, runs, reviews and plans (BOB-370)", async () => {
-  const imported = await board().importBoard({ kind: "laptop", laptop: "mbp-1" }, BoardExportV1.parse(aMonth(helixSized())));
+  const imported = await importDoc(board(), { kind: "laptop", laptop: "mbp-1" }, BoardExportV1.parse(aMonth(helixSized())));
   expect(imported, JSON.stringify(imported)).toMatchObject({ ok: true });
 
   const overview = await timed(() => ok({ op: "overview" }), LIMIT_MS);
@@ -236,3 +237,71 @@ it("reads the Overview, a project's page and Efficiency under their limit, on a 
   // The fastest: another suite on the machine can hold up any one of them.
   for (const [name, r] of Object.entries(reads)) expect(r.best, name).toBeLessThan(LIMIT_MS);
 }, 60_000);
+
+/** The most a value over RPC may be: an export over it answered 500, and an import of one was refused (BOB-379). */
+const RPC_LIMIT = 32 * 1024 * 1024;
+
+/**
+ * Two projects of a month's work with the texts a real board has: descriptions, notes and handoffs of some KB, the
+ * edits to them in the history with their old and new text, and long runs' context. Over RPC_LIMIT as compact JSON.
+ */
+function overTheLimit(): BoardExportV1 {
+  const doc = aMonth(helixSized());
+  const text = (n: number, lines: number) => Array.from({ length: lines }, (_, l) => `- ${n}.${l}: the board’s “export” → a line as people write them, with a \\ and a tab\t.`).join("\n");
+  const p = doc.projects[0]!;
+  p.items = p.items.map((i, n) => ({
+    ...i, description: text(n, 12), notes: text(n + 1, 30), session_plan: i.session_plan ?? null,
+    criteria: i.criteria.map((c) => ({ ...c, dropped: null, moved_from: null, rulings: [] })),
+  }));
+  p.sessions.forEach((s, n) => (s.handoff_text = s.ended_at && text(n, 80)));
+  p.runs.forEach((r, n) => Object.assign(r, { ctx: Array.from({ length: 40 + (n % 5) * 60 }, (_, c) => 20_000 + c * 700), tasks: r.tasks.sort() }));
+  p.events.forEach((e, n) => n % 8 === 0 && (e.changes = [{ field: "notes", old: text(n, 14), new: text(n, 16) }]));
+  const other = JSON.parse(JSON.stringify(p).replaceAll("LAND-", "BOB-").replaceAll("helix-", "bobnet-").replaceAll('"w_', '"b_')) as typeof p;
+  doc.projects.unshift({ ...other, key: "bobnet", name: "BobNet", prefix: "BOB", events: other.events.map((e) => ({ ...e, seq: e.seq + 20_000 })) });
+  return BoardExportV1.parse(doc);
+}
+const MiB = (bytes: number) => Math.round((bytes / 1024 / 1024) * 10) / 10;
+
+it("takes an export over 32 MiB in through POST /v1/board/import (BOB-379)", async () => {
+  const doc = overTheLimit();
+  const body = new TextEncoder().encode(JSON.stringify(doc));
+  expect(body.length).toBeGreaterThan(RPC_LIMIT);
+  const t = performance.now();
+  const res = await exports.default.fetch(`${ORIGIN}/v1/board/import`, { method: "POST", body, headers: { "cf-access-jwt-assertion": await laptopToken(1) } });
+  expect([res.status, await res.json()]).toEqual([200, { ok: true, projects: doc.projects.map((p) => ({ key: p.key, items: 830, events: 20_000, next_item: 831 })) }]);
+  console.log(`An import of ${MiB(body.length)} MiB: ${Math.round(performance.now() - t)} ms`);
+  const last = doc.projects[1]!.items.at(-1)!;
+  expect((await ok({ op: "get", project: "helix", ref: last.ref })).item).toMatchObject({ title: last.title, notes: last.notes });
+}, 120_000);
+
+it("gives an export over 32 MiB out whole through GET /v1/board/export, as the board was when it was asked (BOB-379)", async () => {
+  const doc = overTheLimit();
+  expect(await importDoc(board(), { kind: "laptop", laptop: "mbp-1" }, doc)).toMatchObject({ ok: true });
+  // The laptop reads both, so it is given both.
+  for (const project of ["helix", "bobnet"]) await ok({ op: "grant", project, agent: "Mario", laptop: "mbp-1", role: "backup", read: true, items: "none", fields: [] });
+
+  const t = performance.now();
+  const res = await exports.default.fetch(`${ORIGIN}/v1/board/export`, { headers: { "cf-access-jwt-assertion": await laptopToken(1) } });
+  expect(res.status).toBe(200);
+  expect(res.headers.get("content-type")).toBe("application/json");
+  // A write while the bytes are on their way isn't in them.
+  const late = (await ok({ op: "create", project: "helix", kind: "backlog", type: "task", title: "Made while it was read" })).ref!;
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  console.log(`An export of ${MiB(bytes.length)} MiB: ${Math.round(performance.now() - t)} ms`);
+  expect(bytes.length).toBeGreaterThan(RPC_LIMIT);
+
+  const out = BoardExportV1.parse(JSON.parse(new TextDecoder().decode(bytes)));
+  expect(out.projects.map((p) => p.key)).toEqual(["bobnet", "helix"]);
+  expect(out.projects[1]!.items.some((i) => i.ref === late)).toBe(false);
+  expect(out.last_event_seq).toBe(Math.max(...out.projects.flatMap((p) => p.events.slice(-1).map((e) => e.seq))));
+  // Every row as it went in. What differs is the events' numbers, and those the import and the two rules made. Compared
+  // as strings, so that a difference doesn't print 32 MiB.
+  doc.projects.forEach((p, n) => {
+    const got = out.projects[n]!;
+    for (const k of Object.keys(p) as Array<keyof typeof p>) {
+      if (k !== "grants" && k !== "events") expect(JSON.stringify(got[k]) === JSON.stringify(p[k]), `${p.key}'s ${k}`).toBe(true);
+    }
+    const events = (x: typeof p) => JSON.stringify(x.events.filter((e) => e.op === "update").map(({ seq: _, ...e }) => e));
+    expect(events(got) === events(p), `${p.key}'s events`).toBe(true);
+  });
+}, 120_000);

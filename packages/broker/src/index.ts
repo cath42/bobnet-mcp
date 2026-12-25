@@ -50,19 +50,21 @@ export default {
     if ((url.pathname === "/v1/board/export" || url.pathname === "/v1/board/import") && identity.kind === "ci") return new Response("Forbidden", { status: 403 });
     if (url.pathname === "/v1/board/export" && identity.kind !== "ci") {
       if (req.method !== "GET") return new Response("Method not allowed", { status: 405 });
-      return json(await env.BOARD.getByName(BOARD).exportBoard(identity));
+      try {
+        return new Response(await env.BOARD.getByName(BOARD).exportBoard(identity), { headers: { "content-type": "application/json", ...SECURITY_HEADERS } });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        console.error("board export error", { err: message });
+        return json({ ok: false, code: "unavailable", message: `The board's export failed: ${message}` }, 500);
+      }
     }
     if (url.pathname === "/v1/board/import" && identity.kind !== "ci") {
       if (req.method !== "POST") return new Response("Method not allowed", { status: 405 });
       // A browser's cookie must not import on the owner's behalf from another site.
       if (identity.kind === "owner" && req.headers.get("origin") !== url.origin) return new Response("Forbidden origin", { status: 403 });
-      let doc: unknown;
-      try {
-        doc = await req.json();
-      } catch {
-        return json({ ok: false, code: "invalid", message: "The body is not JSON" }, 400);
-      }
-      const reply = await env.BOARD.getByName(BOARD).importBoard(identity, doc);
+      if (!req.body) return json({ ok: false, code: "invalid", message: "The body is not JSON" }, 400);
+      // The board reads the body as it arrives: over RPC a document's own value is 32 MiB at most (BOB-379).
+      const reply = await env.BOARD.getByName(BOARD).importBoard(identity, req.body);
       return json(reply, reply.ok ? 200 : reply.code === "conflict" ? 409 : reply.code === "forbidden" ? 403 : 400);
     }
 

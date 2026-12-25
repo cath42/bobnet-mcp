@@ -4394,7 +4394,7 @@ export class Supervisor {
   }
 
   /** Messages the project's orchestrator (the laptop's if none); what the broker can't take waits in the outbox. */
-  private notify(body: string, project?: string): void {
+  notify(body: string, project?: string): void {
     this.notifyTo(this.orchestratorOf(project), body);
   }
 

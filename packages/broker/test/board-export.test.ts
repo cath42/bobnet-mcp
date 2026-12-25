@@ -5,7 +5,7 @@ import { reset, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import backlogImport from "./fixtures/backlog-import.json";
-import { laptopToken, ORIGIN, ownerToken } from "./helpers.ts";
+import { exportDoc, importDoc, laptopToken, ORIGIN, ownerToken } from "./helpers.ts";
 
 // Export and import (ADR 0001 §11): the board as one document, and that document back into new projects.
 
@@ -27,8 +27,8 @@ async function ok<K extends keyof BoardResults>(caller: BoardCaller, op: BoardOp
   return reply.result as BoardResults[K];
 }
 
-const exported = async (by: Reader = { kind: "owner", email: "owner@example.com" }) => BoardExportV1.parse(await board().exportBoard(by));
-const imported = async (doc: unknown, by: Reader = { kind: "laptop", laptop: "mbp-1" }) => board().importBoard(by, doc);
+const exported = async (by: Reader = { kind: "owner", email: "owner@example.com" }) => exportDoc(board(), by);
+const imported = async (doc: unknown, by: Reader = { kind: "laptop", laptop: "mbp-1" }) => importDoc(board(), by, doc);
 
 /** Helix with a bit of everything: rules, a release, features and tasks, a session with a run and a push, and an answered question. */
 async function helix() {
@@ -163,6 +163,15 @@ describe("export (ADR 0001 §11)", () => {
     expect(BoardExportV1.parse(await res.json()).projects.map((p) => p.key)).toEqual(["helix"]);
     expect((await exports.default.fetch(`${ORIGIN}/v1/board/export`, { method: "POST", headers: { "cf-access-jwt-assertion": await laptopToken(1) } })).status).toBe(405);
     expect((await exports.default.fetch(`${ORIGIN}/v1/board/export`)).status).toBe(401);
+  });
+
+  it("answers 500 with why when it can't be made, and never a part of it (BOB-379)", async () => {
+    await helix();
+    // The last table written is missing: the rest was made by then.
+    await runInDurableObject(board(), (_, state) => void state.storage.sql.exec("ALTER TABLE event_changes RENAME TO gone"));
+    const res = await exports.default.fetch(`${ORIGIN}/v1/board/export`, { headers: { "cf-access-jwt-assertion": await laptopToken(1) } });
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ ok: false, code: "unavailable", message: expect.stringMatching(/^The board's export failed: .*no such table: event_changes/) });
   });
 });
 
@@ -373,6 +382,63 @@ describe("import (ADR 0001 §11)", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ ok: true, projects: [{ key: "bobnet" }] });
     expect((await post(await ownerToken(), JSON.stringify(document()), { origin: ORIGIN })).status).toBe(409);
+  });
+});
+
+describe("an import's document, read as it arrives (BOB-379)", () => {
+  const full = async () => {
+    await helix();
+    const doc = await exported();
+    await reset();
+    return doc;
+  };
+  /** The body in pieces of `size` bytes, as a network may cut it: inside a character, an escape or a number. */
+  const pieces = (text: string, size: number) => {
+    const bytes = new TextEncoder().encode(text);
+    let at = 0;
+    return new ReadableStream<Uint8Array>({
+      type: "bytes",
+      pull(c) {
+        if (at < bytes.length) c.enqueue(bytes.slice(at, (at += size)));
+        else c.close();
+      },
+    });
+  };
+  const sent = async (text: string, size = text.length + 1) => board().importBoard({ kind: "laptop", laptop: "mbp-1" }, pieces(text, size));
+
+  it("takes it cut anywhere, spaced out as the backup's file is, and with its keys in any order", async () => {
+    const doc = await full();
+    doc.projects[0]!.items[0]!.description = 'Quotes " and \\" and \\, brackets ]}[{, “é→🙂”, a line\nand \u2028';
+    const turned = Object.fromEntries(Object.entries({ ...doc, projects: doc.projects.map((p) => Object.fromEntries(Object.entries(p).reverse())) }).reverse());
+    for (const [text, size] of [[JSON.stringify(doc), 1], [JSON.stringify(doc), 7], [`${JSON.stringify(doc, null, 2)}\n`, 1000], [JSON.stringify(turned), 1000]] as const) {
+      expect(await sent(text, size)).toMatchObject({ ok: true, projects: [{ key: "helix", items: 3, next_item: 4 }] });
+      expect(comparable(await exported())).toEqual(comparable(doc));
+      await reset();
+    }
+  });
+
+  it("refuses one cut short, or that isn't JSON, or isn't an export, as before, and writes nothing", async () => {
+    const doc = await full();
+    const text = JSON.stringify(doc);
+    const notJson = { ok: false, code: "invalid", message: "The body is not JSON" };
+    for (const bad of ["", " ", "{", text.slice(0, -1), text.slice(0, text.length / 2), `${text}}`, `${text} 1`, text.replace('"events":[', '"events":[,'), text.replace("}]", "},]"), text.replace('"version":1', '"version" 1'), `[${text}`]) {
+      expect(await sent(bad), bad.slice(0, 40)).toEqual(notJson);
+    }
+    const not = (message: string) => ({ ok: false, code: "invalid", message: expect.stringContaining(`Not a board export: ${message}`) });
+    expect(await sent("[]")).toEqual(not("document: "));
+    expect(await sent("null")).toEqual(not("document: "));
+    expect(await sent(JSON.stringify({ ...doc, version: 2 }))).toEqual(not("version: "));
+    expect(await sent(JSON.stringify({ ...doc, projects: [1] }))).toEqual(not("projects.0: "));
+    expect(await sent(JSON.stringify({ ...doc, projects: [{ ...doc.projects[0], runs: "none" }] }))).toEqual(not("projects.0.runs: "));
+    const { items: _, ...without } = doc.projects[0]!;
+    expect(await sent(JSON.stringify({ ...doc, projects: [without] }))).toEqual(not("projects.0.items: "));
+    const events = doc.projects[0]!.events;
+    const last = (e: Partial<(typeof events)[number]>) => JSON.stringify({ ...doc, projects: [{ ...doc.projects[0], events: [...events.slice(0, -1), { ...events.at(-1), ...e }] }] });
+    expect(await sent(last({ at: "yesterday" }))).toEqual(not(`projects.0.events.${events.length - 1}.at: `));
+    // Refused at its last event, once every other row was in: the transaction takes them all back.
+    expect(await sent(last({ record: "LAND-99" }))).toMatchObject({ ok: false, code: "invalid", message: expect.stringContaining("LAND-99 is not in the export") });
+    expect((await ok(owner, { op: "projects" })).projects).toEqual([]);
+    expect(await sent(text)).toMatchObject({ ok: true });
   });
 });
 

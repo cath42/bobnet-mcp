@@ -1,6 +1,7 @@
-import { BOARD_READS, BoardOp, gitBlobId, type BoardCaller, type BoardReadName, type BoardExportV1, type BoardImportReply, type BoardReply } from "@bobnet/protocol";
+import { BOARD_READS, BoardOp, gitBlobId, type BoardCaller, type BoardReadName, type BoardImportReply, type BoardReply } from "@bobnet/protocol";
 import { DurableObject } from "cloudflare:workers";
 import { migrate } from "../schema.ts";
+import { byteStream, documentBytes, readDocument } from "./document.ts";
 import { BoardError } from "./errors.ts";
 import { exportBoard, importBoard, type Reader } from "./export.ts";
 import { BOARD_MIGRATIONS } from "./schema.ts";
@@ -98,14 +99,19 @@ export class Board extends DurableObject<Env> {
     }
   }
 
-  /** The board as one document (§11), as far as `by` may read it, for GET /v1/board/export. */
-  async exportBoard(by: Reader): Promise<BoardExportV1> {
-    return exportBoard(this.ctx.storage.sql, by);
+  /**
+   * The board as one document's JSON (§11), as far as `by` may read it, for GET /v1/board/export. All of it is made
+   * before the first byte goes, so it is one moment's board, and a failure is an error, never a short document.
+   */
+  async exportBoard(by: Reader): Promise<ReadableStream<Uint8Array>> {
+    return byteStream(documentBytes(exportBoard(this.ctx.storage.sql, by)));
   }
 
-  /** A document's projects into the board, all or nothing (§11), for POST /v1/board/import. */
-  async importBoard(by: Reader, doc: unknown): Promise<BoardImportReply> {
+  /** A document's projects, from its JSON, into the board, all or nothing (§11), for POST /v1/board/import. */
+  async importBoard(by: Reader, body: ReadableStream<Uint8Array>): Promise<BoardImportReply> {
     try {
+      // Read whole first: the transaction can't wait for the network.
+      const doc = await readDocument(body);
       return this.ctx.storage.transactionSync(() => importBoard(this.ctx.storage.sql, by, doc));
     } catch (err) {
       if (err instanceof BoardError) return { ok: false, code: err.code === "unavailable" ? "invalid" : err.code, message: err.message };

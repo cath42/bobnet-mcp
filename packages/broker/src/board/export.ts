@@ -1,7 +1,5 @@
 import {
   BOARD_EXPORT_FORMAT,
-  BoardExport,
-  type BoardExportV1,
   type BoardImportReply,
   type ExportEvent,
   type ExportGrant,
@@ -14,6 +12,7 @@ import {
   type SessionRef,
   sessionKey,
 } from "@bobnet/protocol";
+import type { BoardRows, ProjectRows } from "./document.ts";
 import { BoardError } from "./errors.ts";
 import { Rules } from "./rules.ts";
 
@@ -49,11 +48,16 @@ function ctxBlob(points: number[]): ArrayBuffer {
 
 /**
  * The board as one document for `by`: the owner gets every project; a laptop gets the projects its
- * read rules cover, and the rules for every project only with at least one of them.
+ * read rules cover, and the rules for every project only with at least one of them. Its tables read the
+ * board as they are written, so write it (`documentBytes`) before anything else runs: that is what makes it one moment's.
  */
-export function exportBoard(sql: SqlStorage, by: Reader, source: string | null = "BobNet's board"): BoardExportV1 {
+export function exportBoard(sql: SqlStorage, by: Reader, source: string | null = "BobNet's board"): BoardRows {
   const readable = by.kind === "owner" ? null : new Rules(sql).readableByLaptop(by.laptop);
   const all = <T extends Row>(q: string, ...args: unknown[]) => sql.exec<T>(q, ...args).toArray();
+  /** A table's rows, each made only when it is written. */
+  function* each<R>(q: string, args: unknown[], make: (row: Row) => R): Generator<R> {
+    for (const row of sql.exec<Row>(q, ...args)) yield make(row);
+  }
   const itemRef = new Map(all<Rows<{ item: number; ref: string }>>("SELECT item, ref FROM item_refs WHERE is_primary = 1").map((r) => [r.item, r.ref]));
   const releaseRef = new Map(all<Rows<{ pk: number; ref: string }>>("SELECT pk, ref FROM releases").map((r) => [r.pk, r.ref]));
   const questionRef = new Map(all<Rows<{ pk: number; ref: string }>>("SELECT pk, ref FROM questions").map((r) => [r.pk, r.ref]));
@@ -128,8 +132,8 @@ export function exportBoard(sql: SqlStorage, by: Reader, source: string | null =
     return { sessions: sessions.map((s) => ({ kind: s.kind, label: s.label })), final: bool(plan.final), by: plan.by, at: plan.at };
   };
 
-  const events = (where: string, ...args: unknown[]): ExportEvent[] =>
-    all<Row>(`SELECT * FROM events WHERE ${where} ORDER BY seq`, ...args).map((e) => ({
+  const events = (where: string, ...args: unknown[]): Iterable<ExportEvent> =>
+    each(`SELECT * FROM events WHERE ${where} ORDER BY seq`, args, (e) => ({
       seq: e["seq"] as number,
       at: e["at"] as string,
       actor: { kind: e["actor_kind"] as ExportEvent["actor"]["kind"], who: e["actor"] as string, role: str(e["role"]), worker: str(e["worker"]), session: session(e["session"]) },
@@ -146,7 +150,7 @@ export function exportBoard(sql: SqlStorage, by: Reader, source: string | null =
       })),
     }));
 
-  const projects = all<Row>("SELECT * FROM projects ORDER BY key").filter((p) => readable === null || readable.has(p["pk"] as number)).map((p): ExportProject => {
+  const projects = all<Row>("SELECT * FROM projects ORDER BY key").filter((p) => readable === null || readable.has(p["pk"] as number)).map((p): ProjectRows => {
     const pk = p["pk"] as number;
     const modelsOf = (run: unknown) => {
       const models = all<Rows<{ model: string; input: number; output: number; cache_read: number; cache_write: number }>>("SELECT model, input, output, cache_read, cache_write FROM run_models WHERE run = ? ORDER BY model", run).map((m) => ({ ...m }));
@@ -163,7 +167,7 @@ export function exportBoard(sql: SqlStorage, by: Reader, source: string | null =
       repos: all<Rows<{ repo: string }>>("SELECT repo FROM project_repos WHERE project = ? ORDER BY repo", pk).map((r) => r.repo),
       next: { item: p["next_item"] as number, release: p["next_release"] as number, question: p["next_question"] as number, action: p["next_action"] as number },
       created_at: p["created_at"] as string,
-      releases: all<Row>("SELECT * FROM releases WHERE project = ? ORDER BY pk", pk).map((r) => ({
+      releases: each("SELECT * FROM releases WHERE project = ? ORDER BY pk", [pk], (r) => ({
         ref: r["ref"] as string,
         title: r["title"] as string,
         goal: str(r["goal"]),
@@ -173,7 +177,7 @@ export function exportBoard(sql: SqlStorage, by: Reader, source: string | null =
         closed_at: str(r["closed_at"]),
         closed_by: str(r["closed_by"]),
       })),
-      items: all<Row>("SELECT * FROM items WHERE project = ? ORDER BY pk", pk).map((i): ExportItem => ({
+      items: each("SELECT * FROM items WHERE project = ? ORDER BY pk", [pk], (i): ExportItem => ({
         ref: ref(i["pk"])!,
         aliases: all<Rows<{ ref: string }>>("SELECT ref FROM item_refs WHERE item = ? AND is_primary = 0 ORDER BY ref", i["pk"]).map((r) => r.ref),
         kind: i["kind"] as ExportItem["kind"],
@@ -225,7 +229,7 @@ export function exportBoard(sql: SqlStorage, by: Reader, source: string | null =
         created_at: i["created_at"] as string,
         updated_at: i["updated_at"] as string,
       })),
-      sessions: all<Row>("SELECT * FROM sessions WHERE project = ? ORDER BY pk", pk).map((s) => ({
+      sessions: each("SELECT * FROM sessions WHERE project = ? ORDER BY pk", [pk], (s) => ({
         ...sessionRef.get(s["pk"] as number)!,
         started_at: s["started_at"] as string,
         ended_at: str(s["ended_at"]),
@@ -243,7 +247,7 @@ export function exportBoard(sql: SqlStorage, by: Reader, source: string | null =
         })),
         waits_on: all<Rows<{ question: number }>>("SELECT question FROM session_waits_on WHERE session = ? ORDER BY question", s["pk"]).map((w) => questionRef.get(w.question)!),
       })),
-      questions: all<Row>("SELECT * FROM questions WHERE project = ? ORDER BY pk", pk).map((q) => ({
+      questions: each("SELECT * FROM questions WHERE project = ? ORDER BY pk", [pk], (q) => ({
         ref: q["ref"] as string,
         kind: q["kind"] as "question" | "action",
         text: q["text"] as string,
@@ -273,7 +277,7 @@ export function exportBoard(sql: SqlStorage, by: Reader, source: string | null =
         urgent: bool(q["urgent"]),
         holds_releases: all<Rows<{ release: number }>>("SELECT release FROM question_releases WHERE question = ? ORDER BY rowid", q["pk"]).map((h) => releaseRef.get(h.release)!),
       })),
-      runs: all<Row>("SELECT * FROM runs WHERE project = ? ORDER BY pk", pk).map((r) => ({
+      runs: each("SELECT * FROM runs WHERE project = ? ORDER BY pk", [pk], (r) => ({
         id: r["id"] as string,
         session: session(r["session"]),
         agent: r["agent"] as string,
@@ -296,7 +300,7 @@ export function exportBoard(sql: SqlStorage, by: Reader, source: string | null =
         outcome_reason: str(r["outcome_reason"]),
         ...modelsOf(r["pk"]),
       })),
-      pushes: all<Row>("SELECT * FROM pushes WHERE project = ? ORDER BY pk", pk).map((x) => ({
+      pushes: each("SELECT * FROM pushes WHERE project = ? ORDER BY pk", [pk], (x) => ({
         repo: x["repo"] as string,
         branch: x["branch"] as string,
         sha: x["sha"] as string,
@@ -304,7 +308,7 @@ export function exportBoard(sql: SqlStorage, by: Reader, source: string | null =
         run: x["run"] === null ? null : runId.get(x["run"] as number)!,
         at: x["at"] as string,
       })),
-      ci_runs: all<Row>("SELECT * FROM ci_runs WHERE project = ? ORDER BY pk", pk).map((c) => ({
+      ci_runs: each("SELECT * FROM ci_runs WHERE project = ? ORDER BY pk", [pk], (c) => ({
         source: c["source"] as string,
         external_id: c["external_id"] as string,
         name: c["name"] as string,
@@ -320,7 +324,7 @@ export function exportBoard(sql: SqlStorage, by: Reader, source: string | null =
         session: session(c["session"]),
         tasks: tasksOf("SELECT item FROM ci_run_tasks WHERE ci_run = ?", c["pk"]),
       })),
-      fixes: all<Row>("SELECT f.*, x.repo AS push_repo, x.sha AS push_sha FROM bug_fixes f JOIN pushes x ON x.pk = f.push WHERE f.project = ? ORDER BY f.pk", pk).map((f) => ({
+      fixes: each("SELECT f.*, x.repo AS push_repo, x.sha AS push_sha FROM bug_fixes f JOIN pushes x ON x.pk = f.push WHERE f.project = ? ORDER BY f.pk", [pk], (f) => ({
         item: ref(f["item"])!,
         sha: f["sha"] as string,
         subject: f["subject"] as string,
@@ -328,7 +332,7 @@ export function exportBoard(sql: SqlStorage, by: Reader, source: string | null =
         release: str(f["release"]),
         at: f["at"] as string,
       })),
-      release_tags: all<Row>("SELECT t.*, x.repo AS push_repo, x.sha AS push_sha FROM release_tags t LEFT JOIN pushes x ON x.pk = t.push WHERE t.project = ? ORDER BY t.pk", pk).map((t) => ({
+      release_tags: each("SELECT t.*, x.repo AS push_repo, x.sha AS push_sha FROM release_tags t LEFT JOIN pushes x ON x.pk = t.push WHERE t.project = ? ORDER BY t.pk", [pk], (t) => ({
         repo: t["repo"] as string,
         tag: t["tag"] as string,
         sha: t["sha"] as string,
@@ -374,13 +378,7 @@ function highest(refs: Iterable<string>, prefix: string): number {
  * kept, plus one event per project saying where it came from. Refuses a project the board has, by key
  * or prefix; never merges. Each counter starts past every id the project brings, its aliases too.
  */
-export function importBoard(sql: SqlStorage, by: Importer, input: unknown): Extract<BoardImportReply, { ok: true }> {
-  const parsed = BoardExport.safeParse(input);
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    throw new BoardError("invalid", `Not a board export: ${issue?.path.join(".") || "document"}: ${issue?.message ?? "invalid"}`);
-  }
-  const doc = parsed.data;
+export function importBoard(sql: SqlStorage, by: Importer, doc: BoardRows): Extract<BoardImportReply, { ok: true }> {
   const exists = (q: string, ...args: SqlStorageValue[]) => sql.exec(q, ...args).toArray().length > 0;
 
   const keys = new Set<string>();
@@ -398,7 +396,9 @@ export function importBoard(sql: SqlStorage, by: Importer, input: unknown): Extr
     }
     keys.add(p.key);
   }
-  if (doc.grants.length > 0 || doc.events.length > 0) {
+  const some = (rows: Iterable<unknown>) => !rows[Symbol.iterator]().next().done;
+  const rules = some(doc.grants) || some(doc.events);
+  if (rules) {
     // Only the owner makes rules for every project; a laptop brings them only to rebuild an empty board.
     if (by.kind !== "owner" && exists("SELECT 1 FROM projects UNION ALL SELECT 1 FROM grants UNION ALL SELECT 1 FROM events")) {
       throw new BoardError("forbidden", "Only the owner brings rules for every project into a board that isn't empty");
@@ -414,7 +414,7 @@ export function importBoard(sql: SqlStorage, by: Importer, input: unknown): Extr
   const seqs = new Map<number, number>();
   const out: Extract<BoardImportReply, { ok: true }>["projects"] = [];
 
-  if (doc.grants.length > 0 || doc.events.length > 0) {
+  if (rules) {
     const records = new Map<ExportTable, Map<string, number>>([["grants", insertGrants(sql, null, doc.grants)]]);
     insertEvents(sql, null, doc.events, records, new Map(), seqs);
   }
@@ -422,7 +422,7 @@ export function importBoard(sql: SqlStorage, by: Importer, input: unknown): Extr
   return { ok: true, projects: out };
 }
 
-function importProject(sql: SqlStorage, p: ExportProject, doc: BoardExport, at: string, who: { kind: string; who: string }, seqs: Map<number, number>) {
+function importProject(sql: SqlStorage, p: ProjectRows, doc: BoardRows, at: string, who: { kind: string; who: string }, seqs: Map<number, number>) {
   const bad = (what: string): never => {
     throw new BoardError("invalid", `${p.key}: ${what}`);
   };
@@ -433,16 +433,20 @@ function importProject(sql: SqlStorage, p: ExportProject, doc: BoardExport, at: 
   }
 
   // Every id once, primary or alias; each primary under the project's prefixes.
-  const refs = new Map<string, ExportItem>();
+  const refs = new Map<string, Pick<ExportItem, "ref" | "kind">>();
   for (const i of p.items) {
     if (!i.ref.startsWith(`${p.prefix}-`) && !(p.draft_prefix && i.ref.startsWith(`${p.draft_prefix}-`))) bad(`${i.ref} isn't under prefix ${p.prefix}${p.draft_prefix ? ` or ${p.draft_prefix}` : ""}`);
+    const own = { ref: i.ref, kind: i.kind };
     for (const r of [i.ref, ...i.aliases]) {
       if (refs.has(r)) bad(`${r} is the id of two items`);
-      refs.set(r, i);
+      refs.set(r, own);
     }
   }
-  const releases = new Set(p.releases.map((r) => r.ref));
-  if (releases.size !== p.releases.length) bad("a release ref appears twice");
+  const releases = new Set<string>();
+  for (const { ref } of p.releases) {
+    if (releases.has(ref)) bad("a release ref appears twice");
+    releases.add(ref);
+  }
   const item = (r: string, what: string) => refs.get(r) ?? bad(`${what} ${r} is not in the export`);
   const feature = (r: string, what: string) => {
     const f = item(r, what);
@@ -464,12 +468,13 @@ function importProject(sql: SqlStorage, p: ExportProject, doc: BoardExport, at: 
   }
 
   // Counters past every id the project brings, aliases included, whatever the document says.
-  const allRefs = p.items.flatMap((i) => [i.ref, ...i.aliases]);
+  const questionRefs: string[] = [];
+  for (const q of p.questions) questionRefs.push(q.ref);
   const next = {
-    item: Math.max(p.next.item, highest(allRefs, p.prefix) + 1),
-    release: Math.max(p.next.release, highest(p.releases.map((r) => r.ref.replace(/^R/, "R-")), "R") + 1),
-    question: Math.max(p.next.question, highest(p.questions.map((q) => q.ref), "Q") + 1),
-    action: Math.max(p.next.action, highest(p.questions.map((q) => q.ref), "A") + 1),
+    item: Math.max(p.next.item, highest(refs.keys(), p.prefix) + 1),
+    release: Math.max(p.next.release, highest([...releases].map((r) => r.replace(/^R/, "R-")), "R") + 1),
+    question: Math.max(p.next.question, highest(questionRefs, "Q") + 1),
+    action: Math.max(p.next.action, highest(questionRefs, "A") + 1),
   };
   const project = sql
     .exec<{ pk: number }>(
@@ -513,9 +518,9 @@ function importProject(sql: SqlStorage, p: ExportProject, doc: BoardExport, at: 
   // in first: every other item's links are to features.
   const base = (sql.exec<{ m: number | null }>("SELECT max(pk) AS m FROM items").one().m ?? 0) + 1;
   const itemPk = new Map<string, number>();
-  p.items.forEach((i, n) => itemPk.set(i.ref, base + n));
+  for (const i of p.items) itemPk.set(i.ref, base + itemPk.size);
   const pkOf = (r: string | null) => (r === null ? null : itemPk.get(refs.get(r)!.ref)!);
-  for (const i of [...p.items.filter((i) => i.kind === "feature"), ...p.items.filter((i) => i.kind !== "feature")]) {
+  const insertItem = (i: ExportItem) => {
     const pk = itemPk.get(i.ref)!;
     sql.exec(
       `INSERT INTO items (pk, project, kind, type, status, title, description, notes, plan, parent, release, ord, open_since, archived_at, archive_reason,
@@ -566,7 +571,9 @@ function importProject(sql: SqlStorage, p: ExportProject, doc: BoardExport, at: 
         c.dropped?.reason ?? null,
       );
     }
-  }
+  };
+  for (const i of p.items) if (i.kind === "feature") insertItem(i);
+  for (const i of p.items) if (i.kind !== "feature") insertItem(i);
   for (const i of p.items) {
     if (!i.session_plan) continue;
     if (i.kind !== "feature") bad(`${i.ref} is a ${i.kind}, not a feature, and has a session plan`);
@@ -771,7 +778,7 @@ function importProject(sql: SqlStorage, p: ExportProject, doc: BoardExport, at: 
     ["ci_runs", ciPk],
     ["grants", insertGrants(sql, project, p.grants)],
   ]);
-  insertEvents(sql, project, p.events, records, sessionPk, seqs, (s) => sessionOf(s, "an event"), p.key);
+  const events = insertEvents(sql, project, p.events, records, sessionPk, seqs, (s) => sessionOf(s, "an event"), p.key);
   // Rulings name their act's event, so they follow the history.
   for (const i of p.items) {
     for (const c of i.criteria) {
@@ -809,10 +816,10 @@ function importProject(sql: SqlStorage, p: ExportProject, doc: BoardExport, at: 
     p.key,
     reason.slice(0, 500),
   );
-  return { key: p.key, items: p.items.length, events: p.events.length, next_item: next.item };
+  return { key: p.key, items: itemPk.size, events, next_item: next.item };
 }
 
-function insertGrants(sql: SqlStorage, project: number | null, grants: ExportGrant[]): Map<string, number> {
+function insertGrants(sql: SqlStorage, project: number | null, grants: Iterable<ExportGrant>): Map<string, number> {
   const out = new Map<string, number>();
   for (const g of grants) {
     const pk = sql
@@ -835,17 +842,18 @@ function insertGrants(sql: SqlStorage, project: number | null, grants: ExportGra
   return out;
 }
 
-/** A project's history, as it was, renumbered; each event's record found by its key. A record gone (a revoked rule) is pk 0. */
+/** A project's history, as it was, renumbered, and how many events it is; each event's record found by its key. A record gone (a revoked rule) is pk 0. */
 function insertEvents(
   sql: SqlStorage,
   project: number | null,
-  events: ExportEvent[],
+  events: Iterable<ExportEvent>,
   records: Map<ExportTable, Map<string, number>>,
   sessions: Map<string, number>,
   seqs: Map<number, number>,
   sessionOf: (s: SessionRef | null) => number | null = (s) => (s === null ? null : (sessions.get(sessionKey(s)) ?? null)),
   key = "*",
-): void {
+): number {
+  let n = 0;
   for (const e of events) {
     let pk = 0;
     if (e.record !== null) {
@@ -877,5 +885,7 @@ function insertEvents(
     if (seqs.has(e.seq)) throw new BoardError("invalid", `${key}: event ${e.seq} appears twice`);
     seqs.set(e.seq, seq);
     for (const c of e.changes) sql.exec("INSERT INTO event_changes (event, field, old, new) VALUES (?, ?, ?, ?)", seq, c.field, c.old, c.new);
+    n++;
   }
+  return n;
 }

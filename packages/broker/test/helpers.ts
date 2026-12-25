@@ -1,4 +1,5 @@
-import type { ClientFrame, ServerFrame } from "@bobnet/protocol";
+import { type BoardImportReply, BoardExportV1, type ClientFrame, type ServerFrame } from "@bobnet/protocol";
+import type { Reader } from "../src/board/export.ts";
 import type { z } from "zod";
 import { env, exports } from "cloudflare:workers";
 import { importJWK, type JWTPayload, SignJWT } from "jose";
@@ -27,6 +28,13 @@ export async function upgrade(token: string | null, headers: Record<string, stri
     headers: { upgrade: "websocket", ...(token ? { "cf-access-jwt-assertion": token } : {}), ...headers },
   });
 }
+
+type BoardStub = ReturnType<typeof env.BOARD.getByName>;
+
+/** The board's export, read from its bytes. */
+export const exportDoc = async (board: BoardStub, by: Reader): Promise<BoardExportV1> => BoardExportV1.parse(await new Response(await board.exportBoard(by)).json());
+/** An import of `doc`, sent as its bytes. */
+export const importDoc = async (board: BoardStub, by: Reader, doc: unknown): Promise<BoardImportReply> => board.importBoard(by, new Response(JSON.stringify(doc)).body!);
 
 /** What a test sends: a frame as it is written, before the protocol's defaults. */
 type Req = z.input<typeof ClientFrame> extends infer F ? (F extends { rid: string } ? Omit<F, "rid"> : never) : never;

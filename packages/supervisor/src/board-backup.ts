@@ -8,6 +8,7 @@ import type { Logger } from "@bobnet/client/log";
 // repository, committed and pushed to its remote. A backup and an exit route, never a second store:
 // nothing reads it back but an import. A night when only exported_at would change commits nothing,
 // but still pushes, so a commit whose push failed goes out without waiting for the board to change.
+// A night that fails tells the laptop's orchestrator, once: seven nights failed with only the log to say so (BOB-379).
 
 const FILE = "board.json";
 const GIT_TIMEOUT_MS = 30_000;
@@ -20,6 +21,8 @@ export interface BoardBackupOptions {
   at: string;
   /** GET /v1/board/export, as this laptop. */
   fetchExport: () => Promise<unknown>;
+  /** Tells whoever looks after this laptop that a night's backup failed. */
+  notify: (body: string) => void;
   log: Logger;
   now?: () => Date;
   git?: (args: string[], cwd: string) => Promise<string>;
@@ -64,7 +67,7 @@ export class BoardBackup {
     this.timer = null;
   }
 
-  /** One backup: the commit it made, or null when the board hadn't changed or the backup failed (logged). */
+  /** One backup: the commit it made, or null when the board hadn't changed or the backup failed (logged, and told). */
   async run(): Promise<string | null> {
     const { repo, log } = this.opts;
     try {
@@ -87,7 +90,27 @@ export class BoardBackup {
       return sha;
     } catch (err) {
       log.error("board backup failed", { repo, err: (err as Error).message });
+      const last = await this.lastBackup("HEAD");
+      this.tell(`Tonight's board backup failed: ${reason(err)}. ${last ? `The last good one is of ${last}` : "No earlier one was found"}, in ${repo}.`);
       return null;
+    }
+  }
+
+  /** The day of the last backup committed at `ref`; null when git has none to show. */
+  private async lastBackup(ref: string): Promise<string | null> {
+    try {
+      return (await this.git(["log", "-1", "--format=%cs", ref, "--", FILE], this.opts.repo)).trim() || null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** A notice that can't be sent is logged; the next night still runs. */
+  private tell(body: string): void {
+    try {
+      this.opts.notify(body);
+    } catch (err) {
+      this.opts.log.error("board backup: the notice failed", { err: (err as Error).message });
     }
   }
 
@@ -98,8 +121,17 @@ export class BoardBackup {
       await this.git(["push", "--quiet"], repo);
     } catch (err) {
       log.warn("board backup: push failed, the commit is kept", { repo, err: (err as Error).message });
+      const last = await this.lastBackup("@{upstream}");
+      this.tell(`Tonight's board backup is only on this laptop: git push failed: ${reason(err)}. The commit is kept in ${repo} and goes with the next push that works.${last ? ` The last one pushed is of ${last}.` : ""}`);
     }
   }
+}
+
+/** Why, in a line for a message: with what lay under a failed fetch, and no credential of a remote's URL. */
+function reason(err: unknown): string {
+  const { message, cause } = err as Error;
+  const line = `${message}${cause instanceof Error && cause.message ? ` (${cause.message})` : ""}`.replace(/\/\/[^/@\s]+@/g, "//").replace(/\s+/g, " ").trim();
+  return line.length > 300 ? `${line.slice(0, 299)}…` : line;
 }
 
 /** Whether a committed board.json holds this board, apart from when it was exported. */
@@ -117,8 +149,13 @@ export function exportFetcher(url: string, credentials: { clientId: string; clie
   const target = new URL("/v1/board/export", url.replace(/^ws/, "http"));
   return async () => {
     const res = await fetch(target, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), headers: { "CF-Access-Client-Id": credentials.clientId, "CF-Access-Client-Secret": credentials.clientSecret } });
-    if (!res.ok) throw new Error(`GET ${target.pathname}: ${res.status}`);
-    return res.json();
+    if (!res.ok) {
+      const why = ((await res.json().catch(() => null)) as { message?: unknown } | null)?.message;
+      throw new Error(`GET ${target.pathname}: ${res.status}${typeof why === "string" ? `: ${why}` : ""}`);
+    }
+    return res.json().catch((err: Error) => {
+      throw new Error(`GET ${target.pathname}: ${res.status}, but its document is cut short or isn't JSON: ${err.message}`);
+    });
   };
 }
 

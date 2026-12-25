@@ -1,7 +1,8 @@
-import { BoardExportV1, type BoardCaller, type BoardCtx, type BoardOpInput, type BoardReply, type BoardResults, type GrantField, type SessionRef, type StatusRow } from "@bobnet/protocol";
+import { type BoardCaller, type BoardCtx, type BoardOpInput, type BoardReply, type BoardResults, type GrantField, type SessionRef, type StatusRow } from "@bobnet/protocol";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import { exportDoc, importDoc } from "./helpers.ts";
 
 // The status read (ADR 0005 §2, BOB-37) and how a run ended (§3, BOB-38), called as the broker calls them.
 
@@ -199,14 +200,14 @@ describe("the status read (BOB-37)", () => {
   it("cuts a list at 100 and says how many more, keeping counts whole", async () => {
     // Helix, exported, with 103 features more, into a fresh board in one import: 103 creates outran the land's load (BOB-112).
     await helix();
-    const doc = BoardExportV1.parse(await board().exportBoard(owner));
+    const doc = await exportDoc(board(), owner);
     const project = doc.projects[0]!;
     const roadmap = project.items.find((i) => i.title === "Roadmap")!;
     const extra = Array.from({ length: 103 }, (_, n) => ({ ...roadmap, ref: `LAND-${project.next.item + n}`, title: `F${n}`, release: null, ord: null }));
     project.items.push(...extra);
     project.next.item += extra.length;
     const fresh = env.BOARD.getByName("board-112");
-    expect(await fresh.importBoard({ kind: "owner", email: "owner@example.com" }, doc)).toMatchObject({ ok: true });
+    expect(await importDoc(fresh, { kind: "owner", email: "owner@example.com" }, doc)).toMatchObject({ ok: true });
     const reply = (await fresh.apply(owner, { op: "status", since: ago(60) })) as unknown as BoardReply;
     if (!reply.ok) throw new Error(`status refused: ${reply.code}: ${reply.message}`);
     const h = row(reply.result as BoardResults["status"]);
@@ -272,7 +273,7 @@ describe("how a run ended (BOB-38)", () => {
     expect(h.usage).toMatchObject({ tokens: tokens(9), lost: 1, by_agent: [{ agent: "Bill", runs: 4, lost: 1, tokens: tokens(9) }] });
     expect(h.done.counts.sessions).toBe(0);
     // The export carries it, and an import restores it.
-    const doc = await board().exportBoard({ kind: "owner", email: "owner@example.com" });
+    const doc = await exportDoc(board(), { kind: "owner", email: "owner@example.com" });
     const exported = doc.projects[0]!.runs.map((r) => [r.id, r.outcome ?? null, r.outcome_reason ?? null]);
     expect(exported).toContainEqual(["w_2", "failed", "Bash exited 1"]);
     expect(exported).toContainEqual(["w_3", null, null]);

@@ -2,7 +2,7 @@ import { checkLibrary, gitBlobId, type BoardCaller, type BoardOpInput, type Boar
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { Client, laptopToken, ORIGIN, ownerToken } from "./helpers.ts";
+import { Client, exportDoc, laptopToken, ORIGIN, ownerToken } from "./helpers.ts";
 
 // A project's library in the Board (ADR 0015 §2, §4; 0017 §4): a cache of main by blob, sent by the supervisors that
 // serve the project, read by the page. The fixture is the standard's sample, Toolshed.
@@ -180,7 +180,7 @@ describe("a project's library in the Board (ADR 0015 §2, 0017 §4)", () => {
   it("is never the record: no one edits it, and the board's export leaves it out", async () => {
     await toolshed();
     await send(sup(), TOOLSHED);
-    const doc = JSON.stringify(await board().exportBoard({ kind: "owner", email: "owner@example.com" }));
+    const doc = JSON.stringify(await exportDoc(board(), { kind: "owner", email: "owner@example.com" }));
     expect(doc).not.toContain("library");
     expect(doc).not.toContain("Toolshed's members");
     // A library is read by whoever reads the project, and not by an agent without read.

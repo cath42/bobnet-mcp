@@ -181,7 +181,7 @@ try {
 
 // The board's nightly backup, on the laptop whose config names a repository for it.
 const backup = config.boardBackup
-  ? new BoardBackup({ ...config.boardBackup, fetchExport: exportFetcher(brokerConfig.url, brokerConfig.credentials), log })
+  ? new BoardBackup({ ...config.boardBackup, fetchExport: exportFetcher(brokerConfig.url, brokerConfig.credentials), notify: (body) => supervisor!.notify(body), log })
   : null;
 backup?.start();
 

@@ -2,6 +2,7 @@ import { BoardExportV1, type BoardCaller, type BoardOpInput, type BoardReply, ty
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { modelName } from "../src/board/efficiency.ts";
+import { importDoc } from "./helpers.ts";
 
 // ADR 0022 §5's reads (BOB-370): what a role usually takes and has spent in a session, and what each
 // set-up's work cost and its reviews found. The boards are imported whole, so every time is the test's.
@@ -72,7 +73,7 @@ class Work {
 
 async function load(...works: Work[]) {
   const doc = BoardExportV1.parse({ format: "bobnet-board", version: 1, exported_at: ago(0), source: "a fixture", last_event_seq: 0, grants: [], events: [], projects: works.map((w) => w.project()) });
-  const reply = await board().importBoard({ kind: "laptop", laptop: "mbp-1" }, doc);
+  const reply = await importDoc(board(), { kind: "laptop", laptop: "mbp-1" }, doc);
   expect(reply, JSON.stringify(reply)).toMatchObject({ ok: true });
 }
 const efficiency = (op: { project?: string; days?: number } = {}, caller: BoardCaller = owner) => ok(caller, { op: "efficiency", ...op });

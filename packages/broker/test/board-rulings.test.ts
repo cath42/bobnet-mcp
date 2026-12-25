@@ -1,8 +1,9 @@
-import { BoardExportV1, type BoardCaller, type BoardCtx, type BoardOpInput, type BoardReply, type BoardResults, type GrantField, type ItemRecord, type Ruling } from "@bobnet/protocol";
+import { type BoardExportV1, type BoardCaller, type BoardCtx, type BoardOpInput, type BoardReply, type BoardResults, type GrantField, type ItemRecord, type Ruling } from "@bobnet/protocol";
 import { reset, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { BOARD_MIGRATIONS } from "../src/board/schema.ts";
+import { exportDoc, importDoc } from "./helpers.ts";
 
 // A gated criterion carried out on Casper's recorded ruling; criteria dropped or moved, never deleted
 // (ADR 0018; BOB-253, design A). The live case: Helix LAND-232 AC 7, moved to LAND-258 by his ruling.
@@ -459,7 +460,7 @@ describe("reads count live criteria; the record carries dropped, moved_from and 
     await ok(riker, { op: "criteria", project: "helix", ref: "LAND-1", change: { action: "check", n: 1, evidence: "Seen", ruling: WORDS } });
     await ok(riker, { op: "criteria", project: "helix", ref: "LAND-1", change: { action: "move", n: 2, to: "LAND-2", reason: "Casper moved it", ruling: { ref: "Q-1" } } });
     await ok(owner, { op: "criteria", project: "helix", ref: "LAND-2", change: { action: "drop", n: 1, reason: "Not wanted" } });
-    const exported = async () => BoardExportV1.parse(await board().exportBoard({ kind: "owner", email: "owner@example.com" }));
+    const exported = async () => exportDoc(board(), { kind: "owner", email: "owner@example.com" });
     // Events are numbered anew: a ruling's event is compared as its place in the history.
     const comparable = (doc: BoardExportV1) =>
       doc.projects.map((p) => {
@@ -478,7 +479,7 @@ describe("reads count live criteria; the record carries dropped, moved_from and 
       [2, "move", "Q-1", null],
     ]);
     await reset();
-    await board().importBoard({ kind: "laptop", laptop: "mbp-1" }, doc);
+    await importDoc(board(), { kind: "laptop", laptop: "mbp-1" }, doc);
     expect(comparable(await exported())).toEqual(comparable(doc));
     expect((await item("LAND-2")).criteria[2]).toMatchObject({ moved_from: "LAND-1 ac #2", casper_gate: true });
     expect((await item("LAND-1")).criteria[1]!.rulings).toEqual([{ act: "move", ref: "Q-1", words: "Yes, move it", where: null, when: null, by: "Riker@mbp-1", at: expect.any(String) }]);
@@ -499,7 +500,7 @@ describe("reads count live criteria; the record carries dropped, moved_from and 
       parent: i.parent?.replace("LAND", "OLD") ?? null,
       criteria: i.criteria.map(({ dropped: _, moved_from: __, rulings: ___, ...c }) => c),
     }));
-    await board().importBoard({ kind: "owner", email: "owner@example.com" }, old);
+    await importDoc(board(), { kind: "owner", email: "owner@example.com" }, old);
     const older = (await exported()).projects.find((p) => p.key === "older")!;
     expect(older.items.flatMap((i) => i.criteria.map((c) => [c.dropped, c.moved_from, c.rulings]))).toEqual(older.items.flatMap((i) => i.criteria.map(() => [null, null, []])));
   });
