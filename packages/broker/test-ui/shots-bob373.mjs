@@ -41,16 +41,16 @@ function fakeBroker(state) {
     long: [16, 27, track(f57, `${past}, build C, review C, fixes C, build D, review D, build E*, review E-, build F-, review F-`, "more")],
     between: [16, 27, track(f57, `${past}, build C-`, "more")], idle: [16, 27, null], many: [131, 200, track(f57, `${past}, build C*`, "more")],
   }[state];
-  const f359 = feat("BOB-359", "Overview at a glance: usage, project progress and questions, each a click from its detail", "R10"), f363 = feat("BOB-363", "One look, and a shorter menu", "R10"), f190 = feat("BOB-190", "Lands wait for a quiet laptop", "R4");
+  const f359 = feat("BOB-359", "Overview at a glance: usage, project progress and questions, each a click from its detail, on a phone taken out for ten seconds and on a desk all day", "R10"), f363 = feat("BOB-363", "One look, and a shorter menu", "R10"), f370 = feat("BOB-370", "A project’s page answers within a quarter of a second, however long its board has grown and whoever is reading it at the same time", "R10"), f381 = feat("BOB-381", "Tests that hold their clock", null), f190 = feat("BOB-190", "Lands wait for a quiet laptop", "R4");
   const t14 = feat("TSH-14", "Sign in without a password", "1.2");
   const row = (key, o) => ({ project: projects.find((p) => p.key === key), release: null, release_number: 1, done_unclosed: [], open: [], tracks: [], next_ready: null, waits_on_you: null, backlog: { items: 0, bugs: 0, oldest: null }, no_release: null, ci: [], ...o });
   const ready = (ref, title, rel) => feat(ref, title, rel, { status: "Ready", open_since: null });
   const rows = [
     row("helix", { release: release("R13", "One model for every report", HELIX[0], HELIX[1]), open: HELIX[2] && state !== "between" ? [f57] : [], tracks: HELIX[2] ? [HELIX[2]] : [], next_ready: ready("HLX-61", "Compare two periods side by side", "R13") }),
     // As BobNet was on 25 December 2026: two open in R10 and one of R4, three sessions of one feature at once, no plan.
-    row("bobnet", { release: release("R10", "Overview, reshaped", 1, 6), done_unclosed: [{ ref: "R3", title: "R3 Boards in BobNet" }], open: [f190, f359, f363], tracks: [track(f190, "design A, build A, review A", null), track(f359, "design prototype, design verdict, design prototype-2, design approve-nav, build A*, build B*, review A*", null), track(f363, "", null)] }),
+    row("bobnet", { release: release("R10", "Overview, reshaped", 1, 6), done_unclosed: [{ ref: "R3", title: "R3 Boards in BobNet" }], open: [f190, f359, f363, f370, f381], tracks: [track(f190, "design A, build A, review A", null), track(f359, "design prototype, design verdict, design prototype-2, design approve-nav, build A*, build B*, review A*", null), track(f363, "", null), track(f370, "build A*", "more"), track(f381, "build A*", null)], next_ready: ready("BOB-400", "In no release at all", null) }),
     row("toolshed", { release: release("1.2", "Lend to a neighbour", 1, 5), open: [t14], tracks: [track(t14, "design 1*, build A-", "final")], next_ready: ready("TSH-15", "Remind who has what", "1.2") }),
-    row("harbor", { release: release("3.0", "Berths on a map", 6, 6) }),
+    row("harbor", { release: release("3.0", "Berths on a map", 6, 6), next_ready: ready("HBR-31", "Tell the harbour master by radio, by mail or by a call, whichever they answered last time, and say on the map which it was", "3.1") }),
     row("fieldnotes", { release: release("0.4", "Works offline", 0, 3), next_ready: ready("FLD-21", "Keep the last month on the phone", "0.4") }),
     row("atlas", {}),
   ];
@@ -96,10 +96,10 @@ async function save(target, name) {
   const url = await press.evaluate(async (s) => { const i = new Image(); i.src = s; await i.decode(); const c = Object.assign(document.createElement("canvas"), { width: i.width, height: i.height }); c.getContext("2d").drawImage(i, 0, 0); return c.toDataURL("image/webp", 0.82); }, src);
   await writeFile(join(out, `${name}.webp`), Buffer.from(url.split(",")[1], "base64"));
 }
-/** Every link of the drawing: 44 px to a finger at its middle. A project's name is its whole row's link: tapped on the row's figures, or its box when it has none. */
+/** Every link of the drawing: 44 px to a finger at its middle. A project's name is its whole row's link: tapped on the row's figures, or its box when it has none; an open feature's is its whole panel's. */
 const small = () => [...document.querySelectorAll(".pj a, .prel a")].flatMap((el) => {
   el.scrollIntoView({ block: "center", behavior: "instant" });
-  const r = (el.closest("h3") ? el.closest(".pj").querySelector(".rl, p.pj-0") : el).getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+  const r = (el.closest("h3") ? el.closest(".pj").querySelector(".rl, p.pj-0") : el.closest(".of") ?? el).getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
   const hit = (dy) => el.contains(document.elementFromPoint(x, y + dy));
   return hit(0) && (r.height >= 43.5 || (hit(-20) && hit(20))) ? [] : [`${el.className || el.parentElement.tagName} "${el.textContent.slice(0, 40)}" ${Math.round(r.width)}×${Math.round(r.height)}`];
 });
@@ -109,6 +109,14 @@ const drawn = () => [...document.querySelectorAll(".of.at")].flatMap((of) => {
   const b = of.parentElement.querySelector(".rt i.open").getBoundingClientRect();
   const off = Math.abs(x - (b.left + b.width / 2)), wide = [...of.querySelectorAll(".ss li")].filter((li) => li.getBoundingClientRect().right > r.right + 0.5).length;
   return off > Math.max(4, b.width / 2) || wide ? [`${of.dataset.feature}: the point is ${off.toFixed(1)} px off its block, ${wide} stops outside`] : [];
+});
+/** On the Overview's row a title stands on two lines at most, its number on the first; a feature's on Progress stands whole. */
+const titles = () => [...document.querySelectorAll(".of-t, .pj-n")].flatMap((a) => {
+  const x = a.querySelector(".of-x, .pj-x"), n = a.querySelector(".of-n"), line = parseFloat(getComputedStyle(x).lineHeight) || 1.4 * parseFloat(getComputedStyle(x).fontSize), lines = Math.round(x.getBoundingClientRect().height / line);
+  const said = [];
+  if (a.closest(".pj") ? lines > 2 : x.scrollHeight > x.clientHeight + 1) said.push(`${lines} lines`);
+  if (n && Math.abs(n.getBoundingClientRect().top + n.getBoundingClientRect().height / 2 - x.getBoundingClientRect().top - line / 2) > 4) said.push("its number isn't at the first line");
+  return said.map((s) => `${a.textContent.slice(0, 30)}: ${s}`);
 });
 if (!only) await mkdir(out, { recursive: true });
 const STATES = ["now", "ahead", "final", "none", "long", "between", "idle", "many"], WIDTHS = { 360: 800, 390: 844, 768: 1024, 1024: 768, 1440: 900 };
@@ -127,6 +135,7 @@ for (const [w, height] of Object.entries(WIDTHS)) {
       // Scrolled, nothing of a row is drawn over the header that stays.
       if (await page.evaluate(() => { document.querySelector(".pj-r, .of")?.scrollIntoView({ block: "start", behavior: "instant" }); window.scrollBy(0, -20); const b = document.querySelector("header").getBoundingClientRect(); return [0.1, 0.3, 0.5, 0.7].some((f) => document.elementFromPoint(b.width * f, b.bottom - 8)?.closest("#view")); })) fail("over the header", where, state, w);
       for (const x of await page.evaluate(drawn)) fail("drawing", where, state, w, x);
+      for (const x of await page.evaluate(titles)) fail("title", where, state, w, x);
       if (w === "390") for (const x of await page.evaluate(small)) fail("tap", where, state, x);
       if (!only && (w === "390" || w === "1440")) {
         await page.evaluate(() => { document.querySelector("header").style.position = "static"; });

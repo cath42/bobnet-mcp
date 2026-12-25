@@ -189,9 +189,12 @@ describe("the session track (BOB-373 c2; AC 10)", () => {
     const f58 = feat("HLX-58", "Undo an import"), old = feat("HLX-9", "Tidy the old report", { release: "R12" }), loose = feat("HLX-70", "Try a new font", { release: null });
     Object.assign(row, { open: [old, F57, f58, loose], tracks: [track("HLX-9", old.title, "build A*", null), track("HLX-57", F57.title, "build A*", null), track("HLX-58", f58.title, "", null), track("HLX-70", loose.title, "", null)] });
     await show("#overview");
-    expect(texts(".of-t", pj())).toEqual(["17thHLX-57 Import a year of history in one go", "18thHLX-58 Undo an import", "R12HLX-9 Tidy the old report", "no releaseHLX-70 Try a new font"]);
+    expect(texts(".of-t", pj())).toEqual(["17thHLX-57 Import a year of history in one go", "18thHLX-58 Undo an import", "R12HLX-9 Tidy the old report"]);
+    expect(text(".of-more", pj())).toBe("1 more open HLX-70");
     expect(blocks().map((b, i) => (b === "open" ? i + 1 : 0)).filter(Boolean)).toEqual([17, 18]);
-    expect([...pj().querySelectorAll(".of")].map((o) => o.classList.contains("at"))).toEqual([true, false, false, false]);
+    expect([...pj().querySelectorAll(".of")].map((o) => o.classList.contains("at"))).toEqual([true, false, false]);
+    await go("#project/helix/progress");
+    expect(texts(".prel .of-t").slice(2)).toEqual(["R12HLX-9 Tidy the old report", "no releaseHLX-70 Try a new font"]);
   });
 
   it("an older broker sends no tracks: the open feature is there, its sessions aren't known, never none", async () => {
@@ -251,9 +254,29 @@ describe("where it goes, and Progress (BOB-373 c3; AC 6, 13)", () => {
     expect([text(".pj-n", pj()), hrefs(".pj-n")]).toEqual(["NextNothing Ready yet", ["#project/helix/roadmap"]]);
   });
 
+  it("with five open the row has three panels, in the board's order, and one line for the rest; Progress has all five (BOB-392)", async () => {
+    const long = "Import a year of history in one go, from every bank a reader has, and say of each line where it came from";
+    const five = [["HLX-57", "R13"], ["HLX-58", "R13"], ["HLX-9", "R4"], ["HLX-59", "R13"], ["HLX-60", null]].map(([r, rel]) => feat(r as string, long, { release: rel }));
+    Object.assign(row, { open: five, tracks: five.map((f) => track(f.ref, long, "build A*", null)), next_ready: feat("HLX-61", long, { status: "Ready", open_since: null }) });
+    await show();
+    expect(texts(".of-n", pj())).toEqual(["17th", "18th", "19th"]);
+    expect([text(".of-more", pj()), hrefs(".of-more"), pj().querySelector(".of-more")!.previousElementSibling!.getAttribute("data-feature")]).toEqual(["2 more open HLX-9, HLX-60", ["#project/helix/progress"], "HLX-59"]);
+    // Their blocks are all drawn open, and what is cut at two lines is whole in its title.
+    expect(pj().querySelectorAll(".rt i.open")).toHaveLength(3);
+    expect([...pj().querySelectorAll(".of-t, .pj-n")].map((a) => a.getAttribute("title"))).toEqual(Array(4).fill(long));
+    await go("#project/helix/progress");
+    expect(texts(".prel .of-n")).toEqual(["17th", "18th", "19th", "R4", "no release"]);
+    expect(view().querySelector(".prel :is(.of-more, .of-t[title])")).toBeNull();
+    // Three have no such line.
+    opened = "";
+    Object.assign(row, { open: five.slice(0, 3), tracks: (row["tracks"] as unknown[]).slice(0, 3) });
+    await show("#overview");
+    expect([pj().querySelectorAll(".of").length, pj().querySelector(".of-more")]).toEqual([3, null]);
+  });
+
   it("the same drawing is on the project's Progress", async () => {
     await show("#overview");
-    const drawn = (at: Element) => [at.querySelector(".rl")!.outerHTML, ...[...at.querySelectorAll(".of")].map((x) => x.outerHTML)];
+    const drawn = (at: Element) => [at.querySelector(".rl")!.outerHTML, ...[...at.querySelectorAll(".of")].map((x) => x.outerHTML.replace(/ title="Import[^"]*"/, ""))];
     const onRow = drawn(pj());
     await go("#project/helix/progress");
     const card = view().querySelector(".prel")!;

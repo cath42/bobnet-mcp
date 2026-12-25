@@ -1134,10 +1134,11 @@ button.sp-row:hover { background: color-mix(in srgb, var(--k) 8%, var(--surface)
 .of { --edge: color-mix(in srgb, var(--muted) 38%, var(--line)); --in: color-mix(in srgb, var(--bg) 70%, var(--surface)); container: of / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 1px; padding: 0 0 10px; background: var(--in); border: 1px solid var(--edge); border-radius: 9px; transition: border-color .15s; min-width: 0; }
 .of.at::before { content: ""; position: absolute; top: -7px; left: clamp(9px, calc((100% - 18px) * var(--at) - 6px), calc(100% - 24px)); width: 12px; height: 12px; transform: rotate(45deg); background: var(--in); border: 1px solid var(--edge); border-right: 0; border-bottom: 0; border-radius: 2px 0 0; transition: border-color .15s; }
 .of:hover { --edge: var(--text); } .of.held { --edge: var(--warn); }
-.of-t { display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 7px 12px 0; color: var(--text); text-decoration: none; font-size: 14px; line-height: 1.35; } .of-t::after { content: ""; position: absolute; inset: 0; z-index: 2; border-radius: 9px; }
+.of-t { display: flex; align-items: baseline; gap: 9px; padding: 9px 12px 0; color: var(--text); text-decoration: none; font-size: 14px; line-height: 1.35; } .of-t::after { content: ""; position: absolute; inset: 0; z-index: 2; border-radius: 9px; }
 .of-t:focus-visible { outline: none; } .of-t:focus-visible::after { outline: 2px solid var(--accent); outline-offset: 2px; }
 .of-n { flex: none; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; padding: 1px 7px; border-radius: 6px; box-shadow: inset 0 0 0 2px var(--text); background: var(--surface); }
-.of-x { min-width: 0; overflow-wrap: anywhere; } .of-x b, .pj-x b { font-weight: 600; color: var(--accent); white-space: nowrap; }
+.of-x { min-width: 0; overflow-wrap: anywhere; } .pj :is(.of-x, .pj-n .pj-x) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.of-more { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-height: 44px; padding: 4px 12px; color: var(--muted); text-decoration: none; font-size: 13.5px; } .of-more b { color: var(--accent); font-weight: 600; } .of-more:hover b { text-decoration: underline; text-underline-offset: 2px; } .of-x b, .pj-x b { font-weight: 600; color: var(--accent); white-space: nowrap; }
 .prog .prel .of-s, .of-s { margin: 0; padding: 0 12px; font-size: 14px; color: var(--text); text-wrap: pretty; } .of-s .np { color: var(--muted); }
 /* Its sessions: a stop each (--n of them), the same width; a long line goes on in the next row. A name longer than its stop is cut. */
 .ss { list-style: none; margin: 0; padding: 0 5px; display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 8px 0; }
@@ -1161,7 +1162,7 @@ button.sp-row:hover { background: color-mix(in srgb, var(--k) 8%, var(--surface)
 /* No feature open, a release all done, and what's next. */
 .pj-0, .pj-w { margin: 0; min-height: 44px; display: flex; align-items: center; gap: 0 6px; padding: 8px 12px; border-radius: 9px; font-size: 14px; } .pj-0 { border: 1px dashed color-mix(in srgb, var(--muted) 45%, var(--line)); color: var(--muted); }
 .pj-w { flex-wrap: wrap; color: var(--warn); text-decoration: none; border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line)); background: color-mix(in srgb, var(--warn) 7%, var(--surface)); } .pj-w:hover { border-color: var(--warn); }
-.pj-n { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--text); text-decoration: none; font-size: 13.5px; } .pj-k { flex: none; color: var(--muted); } .pj-x { min-width: 0; font-size: 13.5px; overflow-wrap: anywhere; }
+.pj-n { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--text); text-decoration: none; font-size: 13.5px; } .pj-k { flex: none; color: var(--muted); } .pj-x { min-width: 0; font-size: 13.5px; overflow-wrap: anywhere; } .pj-of { font-weight: 600; }
 .pj-n:hover .pj-x { text-decoration: underline; text-underline-offset: 2px; }
 @media (max-width: 600px) { .pj-r, .pj-ask { padding: 13px 0; margin-block: -13px; } }
 /* Triage's health: its figures, then what is ready to start. */
