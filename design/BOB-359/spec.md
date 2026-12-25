@@ -91,7 +91,7 @@ The same content both ways, switched in the prototype's bar: its page (`#agent/<
 
 ## Efficiency
 
-From "Efficiency" beside Agents running. How much of the tokens went to fixes, then split by role, model, effort or all three. Each row: its runs, the share and tokens spent on fixes against the average, and blockers, majors, tasks sent back and fix sessions per 10 runs with the counts. Under 10 runs: hatched, "too few". It says that these go together, not that one causes the other. A row is the set-up of the agent whose work was reviewed, not the reviewer's.
+From "Efficiency" beside Agents running. How much of the tokens went to fixes, then split by role, model, effort or all three. Each row: its runs, the share and tokens spent on fixes against the average, and blockers, majors, tasks sent back and fix sessions per 10 runs with the counts. Under 10 runs: hatched, "too few", counts only. Where nothing came back there is no row but a line that opens ("Long lists"). It says that these go together, not that one causes the other. A row is the set-up of the agent whose work was reviewed, not the reviewer's.
 
 ## States added for the build (BOB-374 to 376)
 
@@ -129,8 +129,29 @@ On its line in the Overview an unknown shows nothing: no flag and no note. Its p
 ### Efficiency (24)
 
 - **"About"** goes with every cost of fixes: **about ‹16›%** **of tokens went to fixing what a review sent back: about ‹44.1M› of ‹273M›, over ‹140› runs**, and in a row **about ‹38.7M› of ‹211M› went to fixes**. The row's percentage stands without it, beside those words. First of the notes: **“About”, because a run’s tokens are split evenly over the tasks it took on.**
-- **Findings with no builder** are the last line of the table's card, the same in every split: **‹9› more findings with no builder named:** **‹1 blocker, 6 majors and 2 tasks sent back›. Fixing them took about ‹3.2M›. They are in no row, nor in the ‹16›%.** A kind with none is left out, and so is the cost at 0. With one: **1 more finding with no builder named: 1 major. Fixing it took about ‹0.3M›. It is in no row, nor in the ‹16›%.** With none there is no line.
+- **Findings with no builder** stand under the total's bar, above "Split by", since they say what the total leaves out: **‹9› findings with no builder named:** **‹1 blocker, 6 majors and 2 tasks sent back›. Fixing them took about ‹3.2M›. They are in no row, nor in the ‹16›%.** A kind with none is left out, and so is the cost at 0. With one: **1 finding with no builder named: 1 major. Fixing it took about ‹0.3M›. It is in no row, nor in the ‹16›%.** With none there is no line.
+- **"These go together; …"** and its second sentence stand directly above the table, under "Split by". The other notes stay below it.
 - The page says "Last 30 days", as approved, so it reads `efficiency` with `days: 30` (the read's own default is 90).
+
+#### Long lists: what gets a row
+
+The real board has 31 roles and 94 set-ups, and most had nothing come back. A row is for what did. **Something came back** when any of these is above 0: its tokens on fixes, blockers, majors, tasks sent back, fix sessions. The same in every split, at every width, in this order:
+
+| | Which | Shown as | Order |
+|---|---|---|---|
+| 1 | something came back, 10 runs or more | a row, as now | share, largest first |
+| 2 | something came back, under 10 runs | a row, as now, "too few" and hatched | share, largest first |
+| 3 | nothing came back, 10 runs or more | one line that opens: **Nothing came back from ‹4› roles**, under it in grey their names, **‹Name› · ‹Name› · ‹Name›**, cut at two lines | runs, most first |
+| 4 | nothing came back, under 10 runs | one line that opens: **‹14› more roles with too few runs to say** (without "more" where nothing stands above it), under it in grey **Under 10 runs each, and nothing came back.** | runs, most first |
+
+- The noun follows the split: **roles**, **models**, **efforts**, **set-ups**.
+- **A line stands for two or more.** With only one in 3 or 4, that one is a row, after the rows of 1 and 2 (3 before 4). So Model and Effort mostly stay whole, and a 0% there can be compared.
+- In line 3 a name that is there twice (one role in two projects) has its project after it: **Builder, ‹BobNet› · Builder, ‹Helix›**.
+- **Closed at first.** The whole line is the button (44 px at least), with the chevron the page's other folds use and `aria-expanded`. It stays as he left it when a new read comes in; another split, or leaving the page, closes it.
+- **Open, a short line each**, not a full row, as every figure would be 0: the name and its project left, **‹18› runs, ‹156.5M›** right, in the figures' grey. No bar, no counts. A set-up with no tokens of its own has **‹1› run, all on earlier work**.
+- They are the last lines of the table's card, 3 above 4. With no row at all (nothing came back anywhere) the column heads are left out and the lines stand alone in the card.
+- **Under 10 runs there is no rate:** the large figure of the four counts is **–**, with **‹1› in all** under it as now. One major in one run isn't "10.0". The note reads **Blockers, majors, tasks sent back and fix sessions are per 10 runs, with the count under each; under 10 runs, only the count.**
+- The bar's scale and the average stay over every set-up, those in the lines too.
 
 ### Problems: a held feature (19)
 
