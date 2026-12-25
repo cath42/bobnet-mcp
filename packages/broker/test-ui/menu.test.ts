@@ -238,7 +238,9 @@ describe("Progress (c4; AC 17)", () => {
 
   it("shows six checks, the one that ran last first, and the rest on Show all", async () => {
     const overview = world.reads["overview"]!;
-    const check = (n: number) => ({ name: `deploy ${n}`, runs: [{ name: `deploy ${n}`, branch: "main", status: "passed", sha: "4be01c77aa", url: null, started_at: iso(200), ended_at: n === 7 ? null : iso(n === 8 ? 5 : 90), agent: null }] });
+    // One time for the seven that ended together: a clock that ticks between them would put the later ones first.
+    const together = iso(90);
+    const check = (n: number) => ({ name: `deploy ${n}`, runs: [{ name: `deploy ${n}`, branch: "main", status: "passed", sha: "4be01c77aa", url: null, started_at: iso(200), ended_at: n === 7 ? null : n === 8 ? iso(5) : together, agent: null }] });
     world.reads["overview"] = (op) => ({ projects: (overview(op) as { projects: object[] }).projects.map((row) => ({ ...row, ci: Array.from({ length: 9 }, (_, i) => check(i)) })) });
     await open("#project/helix/progress");
     expect(texts(".pci .ci-name b")).toEqual(["deploy 7", "deploy 8", "deploy 0", "deploy 1", "deploy 2", "deploy 3"]);
