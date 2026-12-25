@@ -647,6 +647,11 @@ is `running` or `queued`. This is derived, not a worker state.
   shape is a zod schema in `packages/protocol/src/board-export.ts`, and Luigi documents it at
   `docs/board-export-v1.md`. A new version is a new number, and the importer reads every version
   it knows.
+- **Both ways as bytes** (amended 2026-12-25, BOB-379): between the Worker and the Board the document is
+  a byte stream, since a value over RPC is 32 MiB at most. The Board makes the whole export before its
+  first byte goes, so it is one moment's board and a failure is a `500`. An import is read and checked
+  against the schema to its end before the one transaction, which makes every check against the board
+  (`board/document.ts`).
 - **Nightly backup:** the supervisor on mbp-1, with `board_backup: {repo, at}` in its config, fetches
   the export, writes `board.json`, commits it and pushes it to the repo's remote. It is a backup and
   an exit route, never a second store: nothing reads it back except an import. The push (BOB-30,
@@ -656,7 +661,8 @@ is `running` or `queued`. This is derived, not a worker state.
   `cath42/bobnet-board-backup`. A failed push (no remote, no upstream, no network, refused) is a
   warning with git's error, never a failed backup: the commit stays local, and every night pushes,
   including a night when the board didn't change, so what the remote lacks goes out with the next
-  push that succeeds. A night whose fetch fails pushes nothing. A full backup needs a `'*'` project `read` row for
+  push that succeeds. A night whose fetch fails pushes nothing. A failed
+  night, or a failed push, sends one message to the laptop's orchestrator (BOB-379). A full backup needs a `'*'` project `read` row for
   an agent on the backing-up laptop (mbp-1); without one the backup holds only what that laptop's
   rules cover, and its log names the projects it got.
 - **`POST /v1/board/import`** takes the same shape and imports into projects that don't exist yet. It
