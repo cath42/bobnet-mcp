@@ -197,7 +197,9 @@ definition).
   progress (the target died mid-request) gets the reply "the target restarted while handling it; list
   shows whether it ran", which is sent.
 - **Size.** The whole serialised body is at most 16 KiB (`frames.ts:25`), escaping included: `tail`
-  and `request` cut to fit and say `truncated: true`; `exit` is §6's.
+  and `request` cut to fit and say `truncated: true`; `exit` is §6's. Every other reply and event is cut to fit too,
+  after credentials are withheld, and checked for them again after the cut; a land keeps its output's tail. A land's
+  message still refused for its size goes once more without its output, its outcome kept (BOB-378).
 - **Credentials.** The target runs `findSecret` (`protocol/src/secrets.ts:17`, the broker's own check)
   on each text field before it enqueues, and replaces a matching span with `[withheld: looks like a
   credential]`, so the rest of a preview or a handoff still goes. If the broker refuses the body

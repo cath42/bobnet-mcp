@@ -133,6 +133,8 @@ The pace uses `read_at`, not now, so an old reading doesn't look better as it ag
   - **Null, not known, until the run has a reading at least 10 minutes old.** An agent always grows while it reads
     itself in, and that isn't the news.
   - Using the lowest means a compaction followed by fast growth still shows. The value is never negative.
+  - A call that carried no context (the CLI's own message on a limit) is no reading, or the next call would look like
+    growth.
   - The dashboard flags 40,000 or more.
   - Measured on this laptop's last 217 runs: 127 lasted 10 minutes, and 95 of those would show the flag at some
     point, but in only 4% of all running minutes.
@@ -147,12 +149,20 @@ The pace uses `read_at`, not now, so an old reading doesn't look better as it ag
 - **Tokens of a resumed run.** `WorkerRun.usage` starts from the resumed session's earlier total, not zero, and
   the row written at launch holds the same total. Net of the baseline that is exactly the run's own tokens, from
   its first call, and a restart no longer counts the session twice.
+  - **After a lost run** (2026-12-25), the resume's first result adds the lost run's tokens to its own, since the SDK's
+    total has them and the lost run's row doesn't. That is left: the role did spend them, the board holds them nowhere
+    else, and `usual` leaves out a session with a lost run.
 - **`stalled`.** The supervisor already decides this (`checkStalls`, `supervisor.ts:4231`): not a lead, not
   waiting, and no progress for the configured time, which is longer inside a tool call. It only audits it.
   `WorkerSnapshot.stalled` sends the finding. The dashboard's own rule, 15 quiet minutes (`app.js:282`), would
   list every lead waiting for a worker under Problems.
 - **`idle`.** `WorkerSnapshot.idle` is `run.idle`: between turns, waiting for its next message. An idle lead then
   isn't shown as quiet or as working.
+  - **An answer on the main thread ends it** (2026-12-25). A background command's end starts a turn no message began,
+    and until now a stop or a usage hold passed that turn by.
+  - **A worker that isn't a lead is idle only while its own background work runs** (or for the 2 minutes its wake may
+    take). It waits for no message, and the page says so: a worker that isn't its project's lead "waits for its
+    background work". The snapshot needs no further field for it.
 - **The rest of an agent's page** is in the snapshot today: `context`, `ctx`, `tokens`, `model`, `effort`, `task`,
   `checkpoint`, `remote_url`, and its request in `pending`.
 

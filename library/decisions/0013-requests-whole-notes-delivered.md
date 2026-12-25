@@ -156,7 +156,8 @@ its orchestrator the note wasn't delivered.
   every string at its schema maximum, the report is about 943 KB. That is over the limit, and the broker
   would refuse it whole, so the laptop would drop off the dashboard. The supervisor therefore runs
   `fitReport` (`supervisor.ts`, `REPORT_FIT_BYTES` = the limit less 1 KiB for the frame) on every
-  snapshot. Past the limit it frees space in this order:
+  snapshot. Past the limit it frees space in this order (first, since ADR 0022: it leaves out `ctx_at`, the oldest
+  worker's first, and the page then draws that worker's context call by call):
   1. It nulls asks in the reverse of the order they were filled: orchestrator tier newest first, then
      human tier.
   2. It nulls `decided` notes, oldest first.
