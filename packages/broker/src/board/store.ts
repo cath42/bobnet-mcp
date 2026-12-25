@@ -14,6 +14,7 @@ import {
   type BoardWritten,
   type CriterionRecord,
   type CriterionRuling,
+  type Efficiency,
   type FeatureTrack,
   type GrantField,
   type GrantRecord,
@@ -42,6 +43,7 @@ import {
   type CallLine,
   type CiHistoryRun,
   type CiWorkflow,
+  type ProjectLand,
   type ProjectPage,
   type ProjectRun,
   type ProjectSession,
@@ -56,6 +58,7 @@ import {
   weigh,
   weightOf,
 } from "@bobnet/protocol";
+import { EfficiencyTally, modelName, type EffFinding } from "./efficiency.ts";
 import { BoardError } from "./errors.ts";
 import { LibraryCache } from "./library.ts";
 import { Rules, type Scope } from "./rules.ts";
@@ -91,6 +94,8 @@ const STUCK_MS = 2 * 60 * 60 * 1000;
 /** A heavy session: over twice its kind's median over the 30 days before it, with at least 5 to compare. */
 const HEAVY_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
 const HEAVY_MIN = 5;
+/** What a role's usual tokens in a kind of session are taken over (ADR 0022 §5): the sessions closed since then. */
+const USUAL_MS = 30 * 24 * 60 * 60 * 1000;
 /** A usage point's biggest sessions: this many by raw and as many by weighted (ADR 0014 §3a); its models, at most. */
 const USAGE_TOP = 3;
 const USAGE_MODELS_MAX = 10;
@@ -112,6 +117,10 @@ export const CI_HISTORY_SQL = `SELECT h.name, h.source, h.branch, h.status, h.sh
     SELECT c.*, row_number() OVER (PARTITION BY c.name ORDER BY coalesce(c.started_at, c.ended_at) DESC NULLS FIRST, c.pk DESC) AS n
     FROM ci_runs c WHERE c.project = ? AND c.source != 'slot') h
   WHERE h.n <= ${CI_HISTORY} ORDER BY h.name, h.n`;
+/** A run's raw tokens, all four kinds, for a query that adds them up. */
+const RAW = "r.input + r.output + r.cache_read + r.cache_write";
+/** A land, wherever it ran (ADR 0020): `land` on its agent's own laptop, `land@<laptop>` placed on another. */
+const LAND = /^land(?:@(.+))?$/;
 /** A run's row without its context per call, up to 8 KB a run, which a list of runs never uses. */
 const RUN_COLUMNS = "pk, id, project, session, agent, role, laptop, model, effort, started_at, ended_at, resumed, input, output, cache_read, cache_write, calls, outcome, outcome_reason";
 /** The runs behind `usage`: every project's, over up to 90 days (BOB-192). `usage_day` reads them whole. */
@@ -411,6 +420,8 @@ export class BoardStore {
         return this.usage(caller, op);
       case "usage_day":
         return this.usageDay(caller, op);
+      case "efficiency":
+        return this.efficiency(caller, op);
       case "project":
         return this.projectPage(caller, op);
       case "library":
@@ -871,9 +882,132 @@ export class BoardStore {
           backlog: this.backlogCounts("project = ?", p.pk),
           no_release: this.backlogCounts("project = ? AND release IS NULL", p.pk),
           ci: this.ciOf(p),
+          usual: this.usualOf(p),
+          spent: this.spentOf(p),
         };
       }),
     };
+  }
+
+  /**
+   * What each role usually takes in a session of each kind (ADR 0022 §5): the median of its raw tokens
+   * there, over the project's sessions closed in the last 30 days. A session where a run of the role was
+   * lost, or is still going, is left out for that role: its tokens aren't known.
+   */
+  private usualOf(p: ProjectRow): NonNullable<OverviewRow["usual"]> {
+    const rows = this.sql
+      .exec<{ kind: SessionSummary["kind"]; role: string; tokens: number }>(
+        `SELECT s.kind, r.role, sum(${RAW}) AS tokens FROM sessions s JOIN runs r ON r.session = s.pk
+         WHERE s.project = ? AND s.ended_at >= ? GROUP BY s.pk, r.role
+         HAVING sum(r.ended_at IS NULL OR r.outcome IS 'lost') = 0 ORDER BY r.role, s.kind`,
+        p.pk,
+        new Date(this.now() - USUAL_MS).toISOString(),
+      )
+      .toArray();
+    const by = new Map<string, { role: string; kind: SessionSummary["kind"]; each: number[] }>();
+    for (const r of rows) {
+      const key = `${r.kind} ${r.role}`;
+      const e = by.get(key) ?? { role: r.role, kind: r.kind, each: [] };
+      e.each.push(r.tokens);
+      by.set(key, e);
+    }
+    return [...by.values()].map((e) => ({ role: e.role, kind: e.kind, sessions: e.each.length, tokens: Math.round(median(e.each)) }));
+  }
+
+  /** What each role spent in each open session, over its runs there that ended, the lost ones only counted (ADR 0022 §5). */
+  private spentOf(p: ProjectRow): NonNullable<OverviewRow["spent"]> {
+    return this.sql
+      .exec<{ session: number; role: string; tokens: number; lost: number }>(
+        `SELECT s.pk AS session, r.role, sum(CASE WHEN r.outcome IS 'lost' THEN 0 ELSE ${RAW} END) AS tokens, sum(r.outcome IS 'lost') AS lost
+         FROM sessions s JOIN runs r ON r.session = s.pk
+         WHERE s.project = ? AND s.ended_at IS NULL AND r.ended_at IS NOT NULL GROUP BY s.pk, r.role ORDER BY s.started_at, s.pk, r.role`,
+        p.pk,
+      )
+      .toArray()
+      .map((r) => ({ session: this.sessionRef(r.session)!, role: r.role, tokens: r.tokens, lost: r.lost }));
+  }
+
+  /**
+   * What each set-up's work cost and what its reviews found (ADR 0022 §5), over the reviews closed in the
+   * last `days`: the rows of the features they reviewed, for EfficiencyTally to add up.
+   */
+  private efficiency(caller: BoardCaller, op: Op<"efficiency">): Efficiency {
+    const since = new Date(this.now() - op.days * DAY_MS).toISOString();
+    const tally = new EfficiencyTally();
+    const reviewed = "s.project = ? AND s.feature IN (SELECT feature FROM sessions WHERE project = ? AND kind = 'review' AND ended_at >= ?)";
+    for (const p of this.readableProjects(caller, op.project)) {
+      const args = [p.pk, p.pk, since];
+      const sessions = this.sql
+        .exec<{ pk: number; feature: number; kind: string; started_at: string; ended_at: string | null }>(
+          `SELECT s.pk, s.feature, s.kind, s.started_at, s.ended_at FROM sessions s WHERE ${reviewed} AND s.kind != 'retro' ORDER BY s.started_at, s.pk`,
+          ...args,
+        )
+        .toArray();
+      if (sessions.length === 0) continue;
+      const findings = this.sql
+        .exec<EffFinding & Record<string, SqlStorageValue>>(`SELECT t.session AS review, t.item, t.role FROM sessions s JOIN session_tasks t ON t.session = s.pk WHERE ${reviewed} AND s.kind = 'review'`, ...args)
+        .toArray();
+      const from = "sessions s JOIN runs r ON r.session = s.pk";
+      const known = `${reviewed} AND s.kind IN ('design', 'build') AND r.ended_at IS NOT NULL AND r.outcome IS NOT 'lost'`;
+      const runs = this.sql
+        .exec<{ pk: number; session: number; role: string; model: string | null; effort: string | null; started_at: string; tokens: number }>(
+          `SELECT r.pk, r.session, r.role, r.model, r.effort, r.started_at, ${RAW} AS tokens FROM ${from} WHERE ${known} ORDER BY r.started_at, r.pk`,
+          ...args,
+        )
+        .toArray();
+      const tasks = new Map<number, number[]>();
+      for (const t of this.sql.exec<{ run: number; item: number }>(`SELECT t.run, t.item FROM ${from} JOIN run_tasks t ON t.run = r.pk WHERE ${known} ORDER BY t.item`, ...args)) {
+        const list = tasks.get(t.run);
+        list ? list.push(t.item) : tasks.set(t.run, [t.item]);
+      }
+      // The one that took most of the run's tokens comes last, so it is the one kept.
+      const models = new Map<number, string>();
+      for (const m of this.sql.exec<{ run: number; model: string }>(
+        `SELECT m.run, m.model FROM ${from} JOIN run_models m ON m.run = r.pk WHERE ${known} ORDER BY m.input + m.output + m.cache_read + m.cache_write, m.model DESC`,
+        ...args,
+      ))
+        models.set(m.run, m.model);
+      const landed = new Set(this.sql.exec<{ run: number }>("SELECT DISTINCT run FROM pushes WHERE project = ? AND run IS NOT NULL", p.pk).toArray().map((u) => u.run));
+      tally.add(
+        p.key,
+        sessions.map((s) => ({ pk: s.pk, feature: s.feature, kind: s.kind, started: Date.parse(s.started_at), ended: s.ended_at === null ? null : Date.parse(s.ended_at) })),
+        runs.map((r) => ({
+          pk: r.pk,
+          session: r.session,
+          role: r.role,
+          model: modelName(models.get(r.pk) ?? null, r.model),
+          effort: r.effort,
+          started: Date.parse(r.started_at),
+          tokens: r.tokens,
+          landed: landed.has(r.pk),
+          tasks: tasks.get(r.pk) ?? [],
+        })),
+        findings,
+        Date.parse(since),
+      );
+    }
+    return tally.result(since);
+  }
+
+  /**
+   * A project's lands that ended in the last 24 hours, newest first (ADR 0022 §6). A land placed on
+   * another laptop is reported by its agent's, so where it ran is in its name.
+   */
+  private landsOf(p: ProjectRow): ProjectLand[] {
+    return this.sql
+      .exec<{ name: string; laptop: string | null; status: ProjectLand["status"]; ended_at: string; worker: string | null; session: number | null; agent: string | null }>(
+        `SELECT c.name, c.laptop, c.status, c.ended_at, c.worker, c.session, r.agent
+         FROM ci_runs c LEFT JOIN runs r ON r.id = c.worker AND r.project = c.project
+         WHERE c.project = ? AND c.ended_at >= ? AND c.source = 'slot' AND c.status IN ('passed', 'failed', 'cancelled') ORDER BY c.ended_at DESC, c.pk DESC`,
+        p.pk,
+        new Date(this.now() - DAY_MS).toISOString(),
+      )
+      .toArray()
+      .flatMap((c) => {
+        const land = LAND.exec(c.name);
+        if (!land) return [];
+        return [{ agent: c.agent ?? c.worker ?? "", laptop: land[1] ?? c.laptop ?? "", session: c.session === null ? null : this.sessionRef(c.session), status: c.status, ended_at: c.ended_at }];
+      });
   }
 
   /**
@@ -1004,14 +1138,15 @@ export class BoardStore {
       else if (at >= since) settled.push({ kind: "runs", entry, settled_at: at });
     }
 
-    // CI and slot runs that failed in the span, until a later pass of the same source, name and branch.
+    // CI and slot runs that failed in the span, until a later pass of the same source, name and branch. A land is one check, whichever laptop it ran on.
+    const check = (c: CiRunRow) => (c.source === "slot" && LAND.test(c.name) ? "land" : c.name);
     const ci = this.sql
       .exec<CiRunRow>("SELECT * FROM ci_runs WHERE project = ? AND ended_at >= ? AND status IN ('failed', 'passed') ORDER BY ended_at, pk", p.pk, since)
       .toArray();
     const stuckCi: StatusStuckCi[] = [];
     ci.forEach((c, i) => {
       if (c.status !== "failed") return;
-      const pass = ci.slice(i + 1).find((d) => d.status === "passed" && d.source === c.source && d.name === c.name && d.branch === c.branch && d.ended_at! > c.ended_at!);
+      const pass = ci.slice(i + 1).find((d) => d.status === "passed" && d.source === c.source && check(d) === check(c) && d.branch === c.branch && d.ended_at! > c.ended_at!);
       const entry: StatusStuckCi = {
         source: c.source,
         name: c.name,
@@ -1320,6 +1455,7 @@ export class BoardStore {
       tracks: this.tracksOf(p, current.release),
       backlog: this.backlogHealth(p, cap(STATUS_MAX)),
       ci: this.ciOf(p),
+      lands: list("lands", this.landsOf(p)),
       sessions: list("sessions", sessions).map((s): ProjectSession => {
         const runs = this.sql.exec<RunRow>(`SELECT ${RUN_COLUMNS} FROM runs WHERE session = ? ORDER BY started_at, pk`, s.pk).toArray();
         const roles = new Map(

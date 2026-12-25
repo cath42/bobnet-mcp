@@ -259,6 +259,12 @@ export const BoardOp = z.discriminatedUnion("op", [
    * `tz`), and `day` is in it. The dashboard's, on a tap; not the agents' tools'.
    */
   z.object({ op: z.literal("usage_day"), ...project, day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), days: usageDays.default(30), tz: timeZone.default("UTC") }),
+  /**
+   * What each set-up's work cost and what its reviews found (ADR 0022 §5), over the reviews closed in the
+   * last `days`, across every project the caller reads, or one. Derived on read; the dashboard's, not the
+   * agents' tools'.
+   */
+  z.object({ op: z.literal("efficiency"), project: ProjectKey.optional(), days: usageDays.default(90) }),
   /** A project's library (ADR 0015 §4, 0017 §4): its index and problems, without the texts. */
   z.object({ op: z.literal("library"), ...project }),
   /** A section's texts at the library's commit: every `.c4` file, the DBML, the overview or glossary, or the card at `path`. */
@@ -623,8 +629,8 @@ export type BoardOp = z.infer<typeof BoardOp>;
 export type BoardOpInput = z.input<typeof BoardOp>;
 export type BoardOpName = BoardOp["op"];
 
-export type BoardReadName = "projects" | "list" | "get" | "grants" | "waits" | "overview" | "status" | "usage" | "usage_day" | "project" | "library" | "library_page";
-export const BOARD_READS: readonly BoardOpName[] = ["projects", "list", "get", "grants", "waits", "overview", "status", "usage", "usage_day", "project", "library", "library_page"] satisfies BoardReadName[];
+export type BoardReadName = "projects" | "list" | "get" | "grants" | "waits" | "overview" | "status" | "usage" | "usage_day" | "efficiency" | "project" | "library" | "library_page";
+export const BOARD_READS: readonly BoardOpName[] = ["projects", "list", "get", "grants", "waits", "overview", "status", "usage", "usage_day", "efficiency", "project", "library", "library_page"] satisfies BoardReadName[];
 /** The supervisor's own operations, which only its connection makes (§8). */
 export const SUPERVISOR_OPS: readonly BoardOpName[] = ["session_join", "run_start", "run_remote", "run_end", "push", "slot_run", "ci_run", "release_tag", "library_blob", "library_sync", "supervisor_ask"];
 /** Ops whose frame may reach `boardFrameBytes` (ADR 0015 §2): a library's blobs, and its index. */
@@ -816,6 +822,17 @@ export interface OverviewRow {
   no_release?: BacklogCounts;
   /** Its CI history from the board (ADR 0014 §3a); an older broker sends none. */
   ci?: CiWorkflow[];
+  /**
+   * What a role usually takes in a session of a kind (ADR 0022 §5): the median of its raw tokens, all four
+   * kinds, over the `sessions` closed in the last 30 days; no row where there is none. One where a run of
+   * the role was lost or is still going isn't among them. An older broker sends none.
+   */
+  usual?: Array<{ role: string; kind: BoardSessionKind; sessions: number; tokens: number }>;
+  /**
+   * What each role has spent in each open session, over its runs there that ended; the running ones' tokens
+   * are the snapshots'. `lost`: those of them whose tokens are unknown and not in `tokens`. An older broker sends none.
+   */
+  spent?: Array<{ session: SessionRef; role: string; tokens: number; lost: number }>;
 }
 
 /** A CI workflow's latest run and the 5 before it, newest first, passed ones too (ADR 0014 §3a). Slot runs are no workflow. */
@@ -1244,6 +1261,8 @@ export interface ProjectPage {
   /** The status read's backlog health for it, by the same code. */
   backlog: StatusRow["backlog"];
   ci: CiWorkflow[];
+  /** Its lands that ended in the last 24 hours, newest first, ≤ 50; an older broker sends none. */
+  lands?: ProjectLand[];
   /** Open sessions and those ended in the span, newest activity first, ≤ 50. */
   sessions: ProjectSession[];
   /** Runs ended in the span outside any session (consults, ad-hoc work), newest first, ≤ 50. */
@@ -1252,6 +1271,46 @@ export interface ProjectPage {
   usage: UsageSeries;
   /** How many more each cut list had, by its path ("sessions"), as StatusRow.more. */
   more: Record<string, number>;
+}
+
+/** A land of the last 24 hours (ADR 0022 §6): `laptop` is where it ran, `session` its agent's. */
+export interface ProjectLand {
+  agent: string;
+  laptop: string;
+  session: SessionRef | null;
+  status: "passed" | "failed" | "cancelled";
+  ended_at: string;
+}
+
+/**
+ * A set-up's figures, or several set-ups' together (ADR 0022 §5). `runs`: its builder runs in the sessions
+ * the reviews cover; `built`: their raw tokens, less what of them went into fixes; `fixes`: what fixing the
+ * findings against it took, whoever fixed them, in `fix_sessions` build sessions. The share spent on fixes
+ * is `fixes / (built + fixes)`. A session can fix several set-ups' findings, so `fix_sessions` don't add up.
+ */
+export interface EfficiencyCounts {
+  runs: number;
+  built: number;
+  fixes: number;
+  blockers: number;
+  majors: number;
+  sent_back: number;
+  fix_sessions: number;
+}
+
+/** The efficiency read (ADR 0022 §5): the reviews closed since `since`, split four ways, each most tokens first. */
+export interface Efficiency {
+  since: string;
+  reviews: number;
+  /** All set-ups together: attributed findings only, so with `unattributed` they are all of them. */
+  total: EfficiencyCounts;
+  by_role: Array<EfficiencyCounts & { project: string; role: string }>;
+  /** `model`: the one that used most of a run's tokens, else the declared one; null for none. */
+  by_model: Array<EfficiencyCounts & { model: string | null }>;
+  by_effort: Array<EfficiencyCounts & { effort: string | null }>;
+  by_setup: Array<EfficiencyCounts & { project: string; role: string; model: string | null; effort: string | null }>;
+  /** Findings no set-up could be told for, and what fixing them took. */
+  unattributed: { blockers: number; majors: number; sent_back: number; fixes: number };
 }
 
 /** The weight table (§1) as the board weighs with it, so a page renders it and weighs a live run alike. */
@@ -1293,6 +1352,7 @@ export interface BoardResults {
   /** `days`: the read's days, oldest first, `YYYY-MM-DD` in `tz`; `projects` by key. */
   usage: { weights: UsageWeights; tz: string; days: string[]; projects: UsageSeries[] };
   usage_day: UsageDay;
+  efficiency: Efficiency;
   project: ProjectPage;
   /** `standard`: the sections as the supervisor read them; `now`: the Board's clock, which staleness is judged by (0015 §5). */
   library: { library: LibraryRecord | null; standard: typeof LIBRARY_STANDARD; now: string };

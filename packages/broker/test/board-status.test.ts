@@ -378,4 +378,31 @@ describe("how a run ended (BOB-38)", () => {
     expect(h.stuck.answered_holding).toEqual([]);
     expect(h.stuck.settled.map((x) => x.kind)).toEqual(["answered_holding", "ci"]);
   });
+
+  it("settles a failed land by a later good one on any laptop: land and land@<laptop> are one check (BOB-370 AC 4)", async () => {
+    await helix();
+    const slot = (id: string, name: string, status: "failed" | "passed", end: number) =>
+      ok(sup("Bill", null), { op: "slot_run", project: "helix", external_id: id, name, status, ended_at: ago(end) });
+    const stuck = async () => row(await status(ago(180))).stuck;
+    await slot("1", "land", "passed", 60);
+    await slot("2", "land@ubu1", "failed", 50);
+    // An earlier pass settles nothing, nor does another check's.
+    await slot("3", "e2e", "passed", 45);
+    await slot("4", "e2e@ubu1", "failed", 44);
+    expect((await stuck()).ci.map((c) => c.name)).toEqual(["e2e@ubu1", "land@ubu1"]);
+    await slot("5", "e2e", "passed", 43);
+    await slot("6", "land", "passed", 40);
+    let s = await stuck();
+    // Only a land is one check wherever it ran.
+    expect(s.ci.map((c) => c.name)).toEqual(["e2e@ubu1"]);
+    expect(s.settled).toEqual([{ kind: "ci", entry: expect.objectContaining({ source: "slot", name: "land@ubu1" }), settled_at: expect.any(String) }]);
+    // The other way, and from one laptop to another.
+    await slot("7", "land", "failed", 30);
+    await slot("8", "land@mbp-2", "failed", 29);
+    expect((await stuck()).ci.map((c) => c.name)).toEqual(["land@mbp-2", "land", "e2e@ubu1"]);
+    await slot("9", "land@ubu1", "passed", 20);
+    s = await stuck();
+    expect(s.ci.map((c) => c.name)).toEqual(["e2e@ubu1"]);
+    expect(s.settled.map((x) => x.kind === "ci" && x.entry.name).sort()).toEqual(["land", "land@mbp-2", "land@ubu1"]);
+  });
 });

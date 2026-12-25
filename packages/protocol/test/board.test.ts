@@ -127,6 +127,15 @@ describe("BOB-121's reads (ADR 0014 §3, §3a)", () => {
   });
 });
 
+describe("BOB-370's read (ADR 0022 §5, §7)", () => {
+  it("takes efficiency for every project or one, over 90 days by default and 1 to 90, as a read", () => {
+    expect(BoardOp.parse({ op: "efficiency" })).toEqual({ op: "efficiency", days: 90 });
+    expect(BoardOp.parse({ op: "efficiency", project: "helix", days: 30 })).toEqual({ op: "efficiency", project: "helix", days: 30 });
+    for (const days of [0, 91, 1.5]) expect(BoardOp.safeParse({ op: "efficiency", days }).success).toBe(false);
+    expect(BOARD_READS).toContain("efficiency");
+  });
+});
+
 describe("board_op frame", () => {
   it("carries the operation, the peer and the supervisor's ctx", () => {
     const ctx = { worker: "w_1", role: "po", project: "helix", session: { feature: "LAND-49", kind: "build", label: "3" }, tasks: ["LAND-50"] };

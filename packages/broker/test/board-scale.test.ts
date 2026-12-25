@@ -16,16 +16,21 @@ async function ok<K extends keyof BoardResults>(op: BoardOpInput & { op: K }): P
   return reply.result as BoardResults[K];
 }
 
-/** Each read's slowest of three, in ms, wall clock in the test's worker: the board's DO and its SQLite included. */
-async function timed<T>(read: () => Promise<T>): Promise<{ ms: number; result: T }> {
+/** What a dashboard's read may take on a board this size (ADR 0022 §7). */
+const LIMIT_MS = 250;
+
+/** Each read's slowest and fastest of three, in ms, wall clock in the test's worker: the board's DO and its SQLite included. */
+async function timed<T>(read: () => Promise<T>): Promise<{ ms: number; best: number; result: T }> {
   let ms = 0;
+  let best = Infinity;
   let result!: T;
   for (let i = 0; i < 3; i++) {
     const t = performance.now();
     result = await read();
     ms = Math.max(ms, performance.now() - t);
+    best = Math.min(best, performance.now() - t);
   }
-  return { ms, result };
+  return { ms, best, result };
 }
 
 async function listAll(op: BoardOpInput & { op: "list" }): Promise<{ items: number; pages: number }> {
@@ -104,7 +109,11 @@ it("reads a Helix-sized board fast: lists carry counts, a feature loads its task
   expect(await listAll({ op: "list", project: "helix", of: "backlog" })).toEqual({ items: 103, pages: 2 });
 });
 
-/** A month of work on the Helix-sized board (ADR 0005 §2): 300 sessions, 1,500 runs, 3,000 CI runs, 20,000 events. */
+/**
+ * A month of work on the Helix-sized board (ADR 0005 §2), sized as Helix's export of 2026-12-17 or over it: 300
+ * sessions, 1,500 runs of 5 roles with their tasks, models and context, 900 pushes, 6,000 CI runs of 38 workflows,
+ * 20,000 events, a plan on each open feature, and reviews whose findings a later build fixes.
+ */
 function aMonth(doc: BoardExportV1, key = "helix", prefix = "LAND"): BoardExportV1 {
   const p = doc.projects.find((x) => x.key === key)!;
   const now = Date.now();
@@ -112,29 +121,54 @@ function aMonth(doc: BoardExportV1, key = "helix", prefix = "LAND"): BoardExport
   const month = 30 * 24 * 60;
   const features = p.items.filter((i) => i.kind === "feature").map((i) => i.ref);
   const tasks = p.items.filter((i) => i.kind === "task").map((i) => i.ref);
+  const under = new Map(features.map((f) => [f, p.items.filter((i) => i.parent === f).map((i) => i.ref)]));
   const kinds = ["design", "build", "review", "retro"] as const;
+  // Every 50th is open, on a feature that isn't Done. The n-th session is its feature's j-th, a kind each in turn.
+  const isOpen = (n: number) => n % 50 === 49;
+  const featureOf = (n: number) => features[isOpen(n) ? 20 + (n % 9) : n % features.length]!;
+  const taskOf = (n: number, back = 0) => {
+    const own = under.get(featureOf(n))!;
+    return own[Math.max(0, Math.floor(n / features.length) - back) % own.length]!;
+  };
   p.sessions = Array.from({ length: 300 }, (_, n) => {
     const end = month - n * 140;
+    const review = kinds[n % 4] === "review" && !isOpen(n);
     return {
-      feature: features[n % features.length]!, kind: kinds[n % 4]!, label: String(n), started_at: back(end + 120), ended_at: n % 50 === 49 ? null : back(end),
-      imported: false, need: n % 50 === 49 ? null : ("none" as const), minors_fixed: n % 50 === 49 ? null : 0, summary: n % 50 === 49 ? null : "A summary of up to three hundred characters, as a close has.".repeat(4),
-      handoff_path: null, handoff_text: null, commit_sha: null, closed_by: n % 50 === 49 ? null : "Riker@mbp-1", tasks: [], waits_on: [],
+      feature: featureOf(n), kind: kinds[n % 4]!, label: String(n), started_at: back(end + 120), ended_at: isOpen(n) ? null : back(end),
+      imported: false, need: isOpen(n) ? null : ("none" as const), minors_fixed: isOpen(n) ? null : 0, summary: isOpen(n) ? null : "A summary of up to three hundred characters, as a close has.".repeat(4),
+      handoff_path: null, handoff_text: isOpen(n) ? null : "A handoff's line of some forty characters.\n".repeat(50), commit_sha: null, closed_by: isOpen(n) ? null : "Riker@mbp-1",
+      // A review finds what the build before it did; the feature's next build declares that task again.
+      tasks: review ? [{ item: taskOf(n, 1), role: "major" as const }, ...(n % 3 ? [] : [{ item: taskOf(n, 1), role: "sent_back" as const }])] : [], waits_on: [],
     };
   });
+  for (const s of p.sessions.filter((s) => s.ended_at === null)) {
+    const f = p.items.find((i) => i.ref === s.feature)!;
+    f.open_since = s.started_at;
+    f.session_plan = { sessions: ["A", "B", "C"].flatMap((l) => [{ kind: "build" as const, label: l }, { kind: "review" as const, label: l }]), final: false, by: "Riker@mbp-1", at: s.started_at };
+  }
   const ref = (s: (typeof p.sessions)[number]) => ({ feature: s.feature, kind: s.kind, label: s.label });
   p.runs = Array.from({ length: 1500 }, (_, n) => {
     const s = p.sessions[n % 300]!;
-    const end = month - (n % 300) * 140 - Math.floor(n / 300) * 5;
+    const turn = Math.floor(n / 300);
+    const end = month - (n % 300) * 140 - turn * 5;
+    const agent = ["Bill", "Ann", "Toad", "Daisy", "Riker"][turn]!;
+    // The five runs of a session end five ways, so each role is lost in one session of five.
+    const outcome = (["done", "done", "done", "failed", "lost"] as const)[(n + turn) % 5]!;
     return {
-      id: `w_${n}`, session: ref(s), agent: ["Bill", "Ann", "Toad", "Daisy"][n % 4]!, role: "builder", laptop: "mbp-1", model: null, effort: null,
-      started_at: back(end + 30), ended_at: back(end), resumed: false, input: 1000, output: 2000, cache_read: 50_000, cache_write: 3000, calls: 40, ctx: null, remote_url: null,
-      tasks: [], outcome: (["done", "done", "done", "failed", "lost"] as const)[n % 5], outcome_reason: n % 5 === 3 ? "Bash exited 1" : null,
+      id: `w_${n}`, session: ref(s), agent, role: agent.toLowerCase(), laptop: "mbp-1", model: turn % 2 ? "sonnet" : "opus", effort: ["low", "medium", "high"][n % 3]!,
+      started_at: back(end + 30), ended_at: back(end), resumed: false, input: 1000, output: 2000, cache_read: 50_000, cache_write: 3000, calls: 40, remote_url: null,
+      ctx: Array.from({ length: 40 }, (_, c) => 20_000 + c * 2_000),
+      tasks: turn === 4 ? [] : [...new Set([taskOf(n % 300), taskOf(n % 300, 4)])], outcome, outcome_reason: outcome === "failed" ? "Bash exited 1" : null,
+      ...(outcome === "lost" ? {} : { models: [{ model: "claude-haiku-5-5", input: 100, output: 200, cache_read: 5000, cache_write: 300 }, { model: turn % 2 ? "claude-sonnet-5-5" : "claude-opus-5-5", input: 900, output: 1800, cache_read: 45_000, cache_write: 2700 }] }),
     };
   });
-  p.ci_runs = Array.from({ length: 3000 }, (_, n) => ({
-    source: n % 3 ? "github-actions" : "slot", external_id: `${key}-${n}`, name: n % 3 ? ["test", "lint", "build"][n % 3]! : "land", url: null, repo: null,
-    branch: "main", sha: null, laptop: n % 3 ? null : "mbp-1", status: n % 7 === 0 ? ("failed" as const) : ("passed" as const), started_at: back(month - n * 14 + 5), ended_at: back(month - n * 14),
-    worker: null, session: null, tasks: [],
+  // The first three roles land.
+  const sha = (n: number) => n.toString(16).padStart(40, "0");
+  p.pushes = Array.from({ length: 900 }, (_, n) => ({ repo: `cath42/${key}-app`, branch: "main", sha: sha(n), worker: `w_${n}`, run: `w_${n}`, at: p.runs[n]!.ended_at! }));
+  p.ci_runs = Array.from({ length: 6000 }, (_, n) => ({
+    source: n % 3 ? "github-actions" : "slot", external_id: `${key}-${n}`, name: n % 3 ? `workflow ${n % 38}` : n % 2 ? "land" : "land@ubu1", url: null, repo: n % 3 ? `cath42/${key}-app` : null,
+    branch: n % 3 ? "main" : null, sha: n % 3 ? sha(n % 900) : null, laptop: n % 3 ? null : "mbp-1", status: n % 7 === 0 ? ("failed" as const) : ("passed" as const), started_at: back(month - n * 7.2 + 5), ended_at: back(month - n * 7.2),
+    worker: n % 3 ? null : `w_${n % 1500}`, session: null, tasks: [],
   }));
   p.events = Array.from({ length: 20_000 }, (_, n) => ({
     seq: n + 1, at: back(month - n * 2), actor: { kind: "agent" as const, who: "Riker@mbp-1", role: null, worker: null, session: null }, op: "update", table: "items" as const,
@@ -167,4 +201,31 @@ it("answers the status read across a Helix-sized board with a month of work, and
   expect(h.stuck.settled.some((x) => x.kind === "ci")).toBe(true);
   expect(JSON.stringify(result).length).toBeLessThan(1024 * 1024);
   // Importing 40,000 events is the slow part, not the read.
+}, 60_000);
+
+it("reads the Overview, a project's page and Efficiency under their limit, on a month of sessions, runs, reviews and plans (BOB-370)", async () => {
+  const imported = await board().importBoard({ kind: "laptop", laptop: "mbp-1" }, BoardExportV1.parse(aMonth(helixSized())));
+  expect(imported, JSON.stringify(imported)).toMatchObject({ ok: true });
+
+  const overview = await timed(() => ok({ op: "overview" }));
+  const project = await timed(() => ok({ op: "project", project: "helix" }));
+  const efficiency = await timed(() => ok({ op: "efficiency" }));
+  const reads = { overview, project, efficiency };
+  console.log("A month of work on a Helix-sized board, slowest and fastest of 3 per read (ms):", JSON.stringify(Object.fromEntries(Object.entries(reads).map(([k, r]) => [k, [r.ms, r.best].map(Math.round)]))));
+
+  // The reads had their work to do: tracks with plans, every role's usual, a day's lands, findings and what fixing them took.
+  const row = overview.result.projects[0]!;
+  expect(row.tracks!.length).toBeGreaterThan(3);
+  expect(row.tracks!.every((t) => t.plan !== null && t.sessions.filter((s) => s.state === "planned").length === 6 && t.sessions.some((s) => s.state === "current"))).toBe(true);
+  expect(row.usual).toHaveLength(5 * 4);
+  expect(row.usual!.every((u) => u.tokens === 56_000 && u.sessions > 40)).toBe(true);
+  expect(row.spent!.length).toBeGreaterThan(20);
+  expect(project.result.tracks).toEqual(row.tracks);
+  expect(project.result.lands).toHaveLength(50);
+  const e = efficiency.result;
+  expect(e.reviews).toBe(75);
+  expect(e.total.majors).toBeGreaterThan(50);
+  expect(e.total.fix_sessions).toBeGreaterThan(30);
+  // The fastest: another suite on the machine can hold up any one of them.
+  for (const [name, r] of Object.entries(reads)) expect(r.best, name).toBeLessThan(LIMIT_MS);
 }, 60_000);

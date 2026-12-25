@@ -426,6 +426,44 @@ describe("the project read (ADR 0014 §3, BOB-171)", () => {
     expect(await call({ kind: "agent", name: "Nobody", laptop: "mbp-1", supervisor: false, ctx: null }, { op: "project", project: "helix" })).toMatchObject({ ok: false, code: "forbidden" });
   });
 
+  it("lists the lands of the last 24 hours, newest first: whose, where each ran, its session and how it ended (BOB-370 AC 3)", async () => {
+    await project();
+    const s: SessionRef = { feature: await feature("Roadmap", null), kind: "build", label: "1" };
+    const bill = inSession("w_bill", "bill", s);
+    const ann = inSession("w_ann", "ann", null);
+    await ok(bill, { op: "session_join", project: "helix", session: s });
+    await ok(bill, { op: "run_start", project: "helix", id: "w_bill", started_at: ago(60), session: s });
+    await ok(ann, { op: "run_start", project: "helix", id: "w_ann", started_at: ago(60), session: null });
+    const slot = (who: BoardCaller, id: string, name: string, status: "passed" | "failed" | "cancelled" | "running", end: number | null) =>
+      ok(who, { op: "slot_run", project: "helix", external_id: id, name, status, started_at: ago((end ?? 0) + 5), ended_at: end === null ? null : ago(end) });
+    await slot(bill, "1", "land@ubu1", "failed", 50);
+    await slot(ann, "2", "land", "cancelled", 40);
+    await slot(bill, "3", "land", "passed", 45);
+    // None of these: over a day old, still going, no land, and CI's own.
+    await slot(bill, "4", "land", "passed", 24 * 60 + 5);
+    await slot(bill, "5", "land", "running", null);
+    await slot(bill, "6", "landing page e2e", "passed", 10);
+    await board().reportCi("github-actions", { project: "helix", external_id: "7", name: "land", status: "passed", ended_at: ago(10) });
+    // A worker the board has no run of is named by its id.
+    await slot(inSession("w_gone", "gone", null), "8", "land@ubu1", "passed", 60);
+
+    const page = await ok(owner, { op: "project", project: "helix" });
+    expect(page.lands).toEqual([
+      { agent: "Ann", laptop: "mbp-1", session: null, status: "cancelled", ended_at: expect.any(String) },
+      { agent: "Bill", laptop: "mbp-1", session: s, status: "passed", ended_at: expect.any(String) },
+      { agent: "Bill", laptop: "ubu1", session: s, status: "failed", ended_at: expect.any(String) },
+      { agent: "w_gone", laptop: "ubu1", session: null, status: "passed", ended_at: expect.any(String) },
+    ]);
+    expect(page.more).toEqual({});
+    await project("bobnet");
+    expect((await ok(owner, { op: "project", project: "bobnet" })).lands).toEqual([]);
+
+    for (let n = 0; n < 48; n++) await slot(bill, `m${n}`, "land", "passed", 30 - n / 10);
+    const full = await ok(owner, { op: "project", project: "helix" });
+    expect([full.lands!.length, full.more]).toEqual([50, { lands: 2 }]);
+    expect(full.lands!.every((l, i, all) => i === 0 || l.ended_at <= all[i - 1]!.ended_at)).toBe(true);
+  });
+
   it("cuts sessions and other runs at 50 and says how many more; the backlog's lists are the status read's", async () => {
     await project();
     const f = await feature("Roadmap", null);
