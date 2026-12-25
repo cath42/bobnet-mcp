@@ -81,12 +81,13 @@ function toggleWhole(id) {
 const hashPath = () => location.hash.slice(1).split("?")[0].split("/");
 const hashFilter = (name) => new URLSearchParams(location.hash.split("?")[1] ?? "").get(name);
 
-/** Builds an element; string children become text nodes, never HTML. */
+/** Builds an element; string children become text nodes, never HTML. A style goes through the element's own style: the page's content policy refuses the attribute. */
 function h(tag, attrs, ...children) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs ?? {})) {
     if (v === undefined || v === null || v === false) continue;
     if (k === "class") el.className = v;
+    else if (k === "style") el.style.cssText = v;
     else if (k === "dataset") Object.assign(el.dataset, v);
     else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
     else el.setAttribute(k, v === true ? "" : v);
@@ -97,7 +98,11 @@ function h(tag, attrs, ...children) {
 const NS = "http://www.w3.org/2000/svg";
 function s(tag, attrs, ...children) {
   const el = document.createElementNS(NS, tag);
-  for (const [k, v] of Object.entries(attrs ?? {})) if (v !== undefined && v !== null) el.setAttribute(k, v);
+  for (const [k, v] of Object.entries(attrs ?? {})) {
+    if (v === undefined || v === null) continue;
+    if (k === "style") el.style.cssText = v;
+    else el.setAttribute(k, v);
+  }
   el.append(...children);
   return el;
 }

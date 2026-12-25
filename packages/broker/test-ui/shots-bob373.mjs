@@ -7,6 +7,7 @@ import { createServer } from "node:http";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+import { pageCsp } from "../src/csp.ts";
 
 const here = dirname(fileURLToPath(import.meta.url)), pub = join(here, "../public"), out = join(here, "shots/BOB-373");
 const only = process.argv.includes("--check");
@@ -15,7 +16,8 @@ const server = createServer(async (req, res) => {
   const path = new URL(req.url, "http://x").pathname;
   try {
     const body = await readFile(join(pub, path === "/" ? "index.html" : path));
-    res.writeHead(200, { "content-type": types[extname(path || ".html")] ?? "text/html" }).end(body);
+    // The Worker's own content policy: what it refuses is broken here too.
+    res.writeHead(200, { "content-type": types[extname(path || ".html")] ?? "text/html", "content-security-policy": pageCsp(req.headers.host) }).end(body);
   } catch {
     res.writeHead(404).end();
   }
@@ -115,6 +117,7 @@ for (const [w, height] of Object.entries(WIDTHS)) {
     for (const [where, hash] of [["overview", "#overview"], ["progress", "#project/helix/progress"], ...(state === "now" ? [["progress-bobnet", "#project/bobnet/progress"], ["progress-harbor", "#project/harbor/progress"]] : [])]) {
       const width = Number(w), page = await browser.newPage({ viewport: { width, height }, hasTouch: width < 1200, isMobile: width < 1200, deviceScaleFactor: width === 390 ? 2 : 1, colorScheme: "light" });
       page.on("pageerror", (e) => fail("page error", where, state, w, e.message));
+      page.on("console", (e) => e.type() === "error" && fail("console error", where, state, w, e.text()));
       await page.addInitScript(fakeBroker, state);
       await page.goto(base + hash);
       await page.waitForSelector(where === "overview" ? ".pj" : ".prel :is(.rl, .pj-0)", { timeout: 5000 }).catch(() => fail("not drawn", where, state, w));

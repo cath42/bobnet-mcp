@@ -58,8 +58,15 @@ describe("the week (BOB-374 c1; AC 1, 6, 17)", () => {
     const wk = view().querySelector<HTMLElement>(".wk")!;
     expect([wk.tagName, wk.getAttribute("href"), wk.dataset["tone"]]).toEqual(["A", "#usage", "warn"]);
     // Amber is only what is used past the mark.
-    expect([...wk.querySelectorAll(".wk-bar > *")].map((x) => [x.className, x.getAttribute("style")])).toEqual([["", "width:73.1%"], ["past", "left:73.1%;width:10.9%"], ["", "left:73.1%"]]);
+    expect([...wk.querySelectorAll(".wk-bar > *")].map((x) => [x.className, x.getAttribute("style")])).toEqual([["", "width: 73.1%;"], ["past", "left: 73.1%; width: 10.9%;"], ["", "left: 73.1%;"]]);
     expect(wk.textContent).not.toMatch(/5.?h(our)?\b|\$/i);
+  });
+
+  it("draws its bar through the element's own style: the page's content policy refuses a style attribute, and the bar would be empty", async () => {
+    const set = vi.spyOn(CSSStyleDeclaration.prototype, "cssText", "set");
+    await says(laptop("mbp-1", { weekly: weekly(0.84, 122.667) }));
+    expect(set.mock.calls.map(([v]) => v)).toEqual(expect.arrayContaining(["width:73.1%", "left:73.1%;width:10.9%"]));
+    set.mockRestore();
   });
 
   it("on pace: where it lands and when the reset is", async () => {
@@ -69,7 +76,7 @@ describe("the week (BOB-374 c1; AC 1, 6, 17)", () => {
 
   it("used up: until the reset, the figure as read past 100%, the bar at its end", async () => {
     expect(await says(laptop("mbp-1", { weekly: weekly(1.04, 122.667) }))).toMatch(/^This week Used up until Sat 08:16 104% used 73% of the week gone read 4 min ago$/);
-    expect(view().querySelector(".wk-bar .past")!.getAttribute("style")).toBe("left:73.1%;width:26.9%");
+    expect(view().querySelector(".wk-bar .past")!.getAttribute("style")).toBe("left: 73.1%; width: 26.9%;");
   });
 
   it("in the week's first 12 hours: both percentages and no forecast, in no colour", async () => {
@@ -194,6 +201,12 @@ describe("Needs you (BOB-374 c2; AC 2)", () => {
 });
 
 describe("Problems (BOB-374 c3; AC 3, 6, 17)", () => {
+  it("a check that failed twice on one branch is one problem, its last failure's; on another branch it is another", async () => {
+    stuck = [status("helix", { ci: [ci("test", 10), ci("test", 30), ci("test", 40, { branch: "next" })] })];
+    await open("#overview");
+    expect(problems().map((p) => [p[1], p[2]])).toEqual([["test failed on main", "10 min"], ["test failed on next", "40 min"]]);
+  });
+
   const rosa = worker({ id: "w_r", name: "Rosa", project: "helix", session: "HLX-57 build C", stalled: true, last_event_at: iso(42, NOW) });
 
   it("with none there is no heading either, and green or running CI never shows", async () => {

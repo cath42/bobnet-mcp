@@ -171,7 +171,8 @@ export function overviewPage(app) {
         return { kind: "quiet", what: "Laptop quiet", where: on.length > 2 ? plural(on.length, "project") : on.join(", "), at: l.at, href: "#laptops",
           text: `${l.laptop} stopped reporting${n ? `; ${plural(n, "request")} for you wait${n === 1 ? "s" : ""} until it does` : ""}` }; }),
       ...(day.reply?.projects ?? []).flatMap((row) => [
-        ...row.stuck.ci.filter((c) => inDay(c.ended_at)).map((c) => { const x = stuckCi(c), land = x.label === "Land failed"; return { kind: land ? "land" : "ci", what: x.label, key: row.project, text: x.text, at: x.at, ...progress(row.project, land ? "plands" : "pci") }; }),
+        // A check that failed twice on one branch is one problem, its last failure's.
+        ...row.stuck.ci.filter((c, i, all) => inDay(c.ended_at) && all.findIndex((d) => d.source === c.source && d.name === c.name && d.branch === c.branch) === i).map((c) => { const x = stuckCi(c), land = x.label === "Land failed"; return { kind: land ? "land" : "ci", what: x.label, key: row.project, text: x.text, at: x.at, ...progress(row.project, land ? "plands" : "pci") }; }),
         ...row.stuck.runs.filter((r) => inDay(r.ended_at)).map((r) => { const x = stuckRun(r); return { kind: "run", what: x.label, key: row.project, text: x.text, title: x.meta, at: x.at, ...(r.session ? onSession(row.project, r.session) : progress(row.project, "plate")) }; }),
         ...held(row),
       ]),

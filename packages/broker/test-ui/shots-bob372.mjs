@@ -7,6 +7,7 @@ import { createServer } from "node:http";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+import { pageCsp } from "../src/csp.ts";
 
 const here = dirname(fileURLToPath(import.meta.url)), pub = join(here, "../public"), out = join(here, "shots/BOB-372");
 const only = process.argv.includes("--check");
@@ -15,7 +16,8 @@ const server = createServer(async (req, res) => {
   const path = new URL(req.url, "http://x").pathname;
   try {
     const body = await readFile(join(pub, path === "/" ? "index.html" : path));
-    res.writeHead(200, { "content-type": types[extname(path || ".html")] ?? "text/html" }).end(body);
+    // The Worker's own content policy: what it refuses is broken here too.
+    res.writeHead(200, { "content-type": types[extname(path || ".html")] ?? "text/html", "content-security-policy": pageCsp(req.headers.host) }).end(body);
   } catch {
     res.writeHead(404).end();
   }
@@ -140,6 +142,7 @@ for (const [w, [width, height]] of Object.entries(SIZE)) {
   for (const [name, hash, state, keep] of SCREENS) {
     const page = await browser.newPage({ viewport: { width, height }, hasTouch: width < 1200, isMobile: width < 1200, deviceScaleFactor: width === 390 ? 2 : 1 });
     page.on("pageerror", (e) => fail("page error", name, w, e.message));
+    page.on("console", (e) => e.type() === "error" && fail("console error", name, w, e.text()));
     await page.addInitScript(fakeBroker, state);
     await page.goto(base + hash);
     // Drawn once its reads have come: a tab's second read goes out after the first is drawn.

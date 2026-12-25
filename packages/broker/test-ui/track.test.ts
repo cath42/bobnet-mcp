@@ -73,7 +73,7 @@ describe("the release's figures (BOB-373 c1; AC 5)", () => {
     expect(pj().querySelector(".rt-flag.on")).toBeNull();
     expect([text(".of-n", pj()), text(".of-x", pj()), text(".pj-n", pj())]).toEqual(["17th", "HLX-57 Import a year of history in one go", "NextHLX-61 Compare two periods side by side"]);
     // The point stands at the middle of the 17th of 27.
-    expect(pj().querySelector(".of.at")!.getAttribute("style")).toBe("--at:0.6111");
+    expect(pj().querySelector(".of.at")!.getAttribute("style")).toBe("--at: 0.6111;");
   });
 
   it("is rounded, and never 100% until every feature is done", async () => {

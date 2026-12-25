@@ -8,6 +8,7 @@ import { createServer } from "node:http";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+import { pageCsp } from "../src/csp.ts";
 
 const here = dirname(fileURLToPath(import.meta.url)), pub = join(here, "../public"), out = join(here, "shots/BOB-374");
 const only = process.argv.includes("--check");
@@ -16,7 +17,8 @@ const server = createServer(async (req, res) => {
   const path = new URL(req.url, "http://x").pathname;
   try {
     const body = await readFile(join(pub, path === "/" ? "index.html" : path));
-    res.writeHead(200, { "content-type": types[extname(path || ".html")] ?? "text/html" }).end(body);
+    // The Worker's own content policy: what it refuses is broken here too.
+    res.writeHead(200, { "content-type": types[extname(path || ".html")] ?? "text/html", "content-security-policy": pageCsp(req.headers.host) }).end(body);
   } catch {
     res.writeHead(404).end();
   }
@@ -133,6 +135,7 @@ const PHONE = ["wk", "ov-needs", "ov-prob", "ov-agents", "ov-proj", "ov-done"];
 const open = async (w, height, state, hash, scheme = "light") => {
   const width = Number(w), page = await browser.newPage({ viewport: { width, height }, hasTouch: width < 1200, isMobile: width < 1200, deviceScaleFactor: width === 390 ? 2 : 1, colorScheme: scheme });
   page.on("pageerror", (e) => fail("page error", state, hash, w, e.message));
+  page.on("console", (e) => e.type() === "error" && fail("console error", state, hash, w, e.text()));
   await page.clock.setFixedTime(NOW);
   await page.addInitScript(fakeBroker, state);
   await page.goto(base + hash);

@@ -2279,7 +2279,7 @@ describe("the steps view: a feature's sessions, outcomes and tasks (BOB-4)", () 
     const withTasks = [...view().querySelectorAll(".hist .seg button")].find((b) => b.textContent === "With its tasks (57)") as HTMLButtonElement;
     withTasks.click();
     await settle();
-    expect(view().querySelector(".events.with-tasks")!.getAttribute("style")).toBe("--idw:6ch");
+    expect(view().querySelector(".events.with-tasks")!.getAttribute("style")).toBe("--idw: 6ch;");
     const task = lines().find((li) => li.querySelector(".ev-h a.id"))!;
     expect(task.querySelector(".ev-task a.id")!.textContent).toBe("BOB-41");
     expect(task.querySelector(".ev-what")!.textContent).toBe("status Ready → Done");

@@ -147,7 +147,7 @@ describe("a project's page (BOB-182)", () => {
     expect(card("prel").querySelector(".warn-t a")!.getAttribute("href")).toBe("#project/bobnet/roadmap");
     expect([text(".rel-line"), text(".prel .rl-n")]).toEqual(["R2 Start a session from the UI", "0 of 1 features done0%"]);
     expect(texts(".flist li")).toEqual(["BOB-6Start a session from the UIdraft · no criteria yet"]);
-    expect(text(".prog-unready")).toBe("Nothing in R2 is ReadyIts next feature needs criteria before a session can start. That is PoBOB's.");
+    expect(text(".prog-unready")).toBe("Nothing in R2 is ReadyNo session can start on its next feature until PoBOB makes it Ready.");
     world.laptops = helixRuns();
     report("mbp-1", helixRuns()[0]!.snapshot);
     await go("#project/helix");

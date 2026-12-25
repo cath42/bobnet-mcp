@@ -7,8 +7,8 @@ import { releaseIn } from "./track.js";
 
 /** How far back the page looks: its sessions, what settled, its usage. */
 export const PAGE_DAYS = 14;
-/** How many sessions, lands and settled problems show before Show all. */
-const FIRST = { sessions: 8, lands: 6, settled: 6 };
+/** How many sessions, checks, lands and settled problems show before Show all. */
+const FIRST = { sessions: 8, checks: 6, lands: 6, settled: 6 };
 
 /** On the dashboard's own helpers and state; `tabs` draws Roadmap, Features and Triage, each from the project's record. */
 export function projectPages(app) {
@@ -130,7 +130,7 @@ export function projectPages(app) {
   /** Its next feature can't start: the PO's to act on, so it is said here and not only on Triage. */
   function nothingReady(p, page) {
     const rel = page?.backlog.release;
-    return rel && rel.ready === 0 && rel.todo > 0 ? h("div", { class: "banner prog-unready" }, h("b", null, `Nothing in ${rel.ref} is Ready`), h("span", null, `Its next feature needs criteria before a session can start. That is ${poOf(p)}'s.`)) : null;
+    return rel && rel.ready === 0 && rel.todo > 0 ? h("div", { class: "banner prog-unready" }, h("b", null, `Nothing in ${rel.ref} is Ready`), h("span", null, `No session can start on its next feature until ${poOf(p)} makes it Ready.`)) : null;
   }
 
   function needsCard(key) {
@@ -213,8 +213,10 @@ export function projectPages(app) {
 
   function checksCard(key) {
     const row = ov.rows?.find((o) => o.project.key === key), ci = row?.ci?.filter((wf) => wf.runs.length);
+    // What failed last comes first: some projects have a check per commit, and only the first few show.
+    const [shown, more] = firstOf(`checks/${key}`, [...(ci ?? [])].sort((a, b) => (b.runs[0].status === "failed") - (a.runs[0].status === "failed")), FIRST.checks, "checks");
     return card("pci", "Checks", null, null,
-      ci?.length ? h("ul", { class: "ci-list" }, ci.map((wf) => ciRow(wf))) : ci && !ov.error ? muted("No check has run yet.") : null,
+      ci?.length ? [h("ul", { class: "ci-list" }, shown.map((wf) => ciRow(wf))), more] : ci && !ov.error ? muted("No check has run yet.") : null,
       ov.error ? muted(ci ? `Its checks couldn't be read again. This is from ${clock(new Date(ov.at).toISOString())}.` : "Its checks couldn't be read.")
         : ci ? null : muted(ov.rows ? "Its checks aren't known: this BobNet doesn't send them." : "Reading the board…"));
   }
