@@ -3482,7 +3482,8 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
 
     it("says each workflow's latest run in words, its mark and tone, a passed one too, from the board's CI and no laptop's", async () => {
       const tones = () => [...view().querySelector(".pci")!.querySelectorAll("li")].map((li) => [li.querySelector(".ci-wf b")!.textContent, li.querySelector(".ci-mark")!.textContent, li.dataset["tone"]]);
-      expect(tones()).toEqual([["ci", "◔", "run"], ["e2e", "✓", "ok"], ["lint", "◔", "run"], ["nightly", "●", "idle"], ["pages", "○", "idle"], ["waiting", "○", "idle"]]);
+      // Those not ended first, then the one that ended last.
+      expect(tones()).toEqual([["ci", "◔", "run"], ["lint", "◔", "run"], ["pages", "○", "idle"], ["waiting", "○", "idle"], ["nightly", "●", "idle"], ["e2e", "✓", "ok"]]);
       expect(["ci", "e2e", "lint", "nightly", "pages", "waiting"].map(words)).toEqual(["running 4m · usually 9 min", "passed 52m ago", "running 2m", "cancelled 20m ago", "queued", "queued 3m"]);
       await go("#project/bobnet/progress");
       expect([tones(), words("test"), row("test").querySelector(".ci-wf")!.textContent]).toEqual([[["test", "✕", "bad"]], "failed 2h 5m ago", "✕test on v2"]);

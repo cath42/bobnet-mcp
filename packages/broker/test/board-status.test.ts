@@ -144,6 +144,9 @@ describe("the status read (BOB-37)", () => {
     await ok(owner, { op: "create", project: "helix", kind: "feature", type: "increment", title: "Later", release: r2, status: "Ready", criteria: [{ text: "Works" }] });
     const triaged = (await ok(owner, { op: "create", project: "helix", kind: "backlog", type: "chore", title: "Tidy" })).ref!;
     await ok(owner, { op: "create", project: "helix", kind: "backlog", type: "task", title: "More" });
+    // One that is Done waits for no triage.
+    const tidied = (await ok(owner, { op: "create", project: "helix", kind: "backlog", type: "task", title: "Tidied" })).ref!;
+    await ok(owner, { op: "update", project: "helix", ref: tidied, set: { status: "Done" } });
     // R1 opens with a session on f1; f2 goes In Progress with nobody on it; f3's session closed with it In Progress.
     const s = await session(f1, "1");
     await ok(owner, { op: "update", project: "helix", ref: f2, set: { status: "In Progress" } });

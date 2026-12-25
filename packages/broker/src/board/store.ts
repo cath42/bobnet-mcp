@@ -1654,7 +1654,7 @@ export class BoardStore {
       ? { ref: current.ref, todo: current.features.total - current.features.done, ready: ready.filter((f) => f.release_ref === current.ref).length }
       : null;
     const triage = this.sql
-      .exec<{ pk: number; created_at: string }>("SELECT pk, created_at FROM items WHERE project = ? AND kind = 'backlog' AND archived_at IS NULL ORDER BY created_at, pk", p.pk)
+      .exec<{ pk: number; created_at: string }>("SELECT pk, created_at FROM items WHERE project = ? AND kind = 'backlog' AND archived_at IS NULL AND status <> 'Done' ORDER BY created_at, pk", p.pk)
       .toArray();
     return {
       ready: cap(

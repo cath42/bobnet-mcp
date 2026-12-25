@@ -236,12 +236,12 @@ describe("Progress (c4; AC 17)", () => {
       "No open release", "Nothing here needs you.", "Nobody is running.", "Nobody ran in the last 14 days.", "No check has run yet.", "No land in the last 24 hours.", "No problem settled in the last 14 days."]);
   });
 
-  it("shows six checks, what failed first, and the rest on Show all", async () => {
+  it("shows six checks, the one that ran last first, and the rest on Show all", async () => {
     const overview = world.reads["overview"]!;
-    const check = (n: number) => ({ name: `deploy ${n}`, runs: [{ name: `deploy ${n}`, branch: "main", status: n === 8 ? "failed" : "passed", sha: "4be01c77aa", url: null, started_at: iso(9), ended_at: iso(5), agent: null }] });
+    const check = (n: number) => ({ name: `deploy ${n}`, runs: [{ name: `deploy ${n}`, branch: "main", status: "passed", sha: "4be01c77aa", url: null, started_at: iso(200), ended_at: n === 7 ? null : iso(n === 8 ? 5 : 90), agent: null }] });
     world.reads["overview"] = (op) => ({ projects: (overview(op) as { projects: object[] }).projects.map((row) => ({ ...row, ci: Array.from({ length: 9 }, (_, i) => check(i)) })) });
     await open("#project/helix/progress");
-    expect(texts(".pci .ci-name b")).toEqual(["deploy 8", "deploy 0", "deploy 1", "deploy 2", "deploy 3", "deploy 4"]);
+    expect(texts(".pci .ci-name b")).toEqual(["deploy 7", "deploy 8", "deploy 0", "deploy 1", "deploy 2", "deploy 3"]);
     const more = [...card("pci").querySelectorAll("button")].find((b) => b.textContent === "Show all 9 checks")!;
     await click(more);
     expect(texts(".pci .ci-name b")).toHaveLength(9);

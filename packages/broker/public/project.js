@@ -213,8 +213,9 @@ export function projectPages(app) {
 
   function checksCard(key) {
     const row = ov.rows?.find((o) => o.project.key === key), ci = row?.ci?.filter((wf) => wf.runs.length);
-    // What failed last comes first: some projects have a check per commit, and only the first few show.
-    const [shown, more] = firstOf(`checks/${key}`, [...(ci ?? [])].sort((a, b) => (b.runs[0].status === "failed") - (a.runs[0].status === "failed")), FIRST.checks, "checks");
+    // The one that ran last comes first, one going on now before it: some projects have a check per commit, and only the first few show.
+    const ran = (wf) => (wf.runs[0].ended_at ? Date.parse(wf.runs[0].ended_at) : Infinity), newer = (a, b) => (ran(a) === ran(b) ? 0 : ran(b) - ran(a));
+    const [shown, more] = firstOf(`checks/${key}`, [...(ci ?? [])].sort(newer), FIRST.checks, "checks");
     return card("pci", "Checks", null, null,
       ci?.length ? [h("ul", { class: "ci-list" }, shown.map((wf) => ciRow(wf))), more] : ci && !ov.error ? muted("No check has run yet.") : null,
       ov.error ? muted(ci ? `Its checks couldn't be read again. This is from ${clock(new Date(ov.at).toISOString())}.` : "Its checks couldn't be read.")
