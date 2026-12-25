@@ -93,9 +93,24 @@ export function trackDrawing({ h, s, state, featureHref, needsHref }) {
   /** A release with every feature done and not closed: his to approve. */
   const doneBox = (key, ref, ask) => h("a", { class: "pj-w", href: ask ? needsHref(ask.project ?? key, ask.ref) : tabHref(key, "roadmap") }, h("b", null, `${ref ? `${ref} all` : "All"} done.`), ` Waits for your approval${ask ? `, ${ask.ref}` : ""}`);
 
+  /**
+   * What is next for the release shown (BOB-391). `next_ready` is the first Ready feature of the whole project, by release
+   * order, those in no release last: so one of another release is a later one's, and it is next only when nothing is left to
+   * start in this one. A feature in no release never is.
+   */
+  function nextUp(o) {
+    const key = o.project.key, r = o.release, next = o.next_ready, line = (href, attrs, ...kids) => h("a", { class: "pj-n", href, ...attrs }, h("span", { class: "pj-k" }, "Next"), ...kids);
+    const feature = (of) => line(featureHref(key, next.ref), {}, h("span", { class: "pj-x" }, of ? [h("span", { class: "pj-of" }, of), " "] : null, h("b", null, next.ref), " ", next.title));
+    const none = (...text) => line(tabHref(key, "roadmap"), {}, h("span", { class: "pj-x muted" }, ...text));
+    if (r && next?.release === r.ref) return feature(null);
+    const open = (o.tracks?.map((t) => t.feature) ?? o.open?.map((f) => f.ref) ?? []).filter((ref) => releaseIn(o, ref) === r?.ref).length;
+    if (r && r.features.total - r.features.done > open) return none("Nothing Ready in ", h("span", { class: "nb" }, r.ref));
+    return r && next?.release ? feature(next.release) : none("Nothing Ready yet");
+  }
+
   /** A project's row on the Overview: its name and release, how far it is, what's next. `waits`: where "Waits on you" goes, or null. */
   function row(o, { asks, waits }) {
-    const p = o.project, r = o.release, next = o.next_ready, road = tabHref(p.key, "roadmap");
+    const p = o.project, r = o.release, road = tabHref(p.key, "roadmap");
     // The name's link covers the row (style.css); a tap between its other links opens the project too.
     return h("div", { class: "card pj", dataset: { project: p.key }, onclick: (e) => { if (!e.target.closest("a, button")) location.hash = projectHref(p.key); } },
       h("div", { class: "pj-h" }, h("h3", null, h("a", { href: projectHref(p.key) }, p.name)),
@@ -103,8 +118,7 @@ export function trackDrawing({ h, s, state, featureHref, needsHref }) {
         waits ? h("a", { class: "pj-ask", href: waits, onclick: () => (state.waitsProject = p.key) }, "Waits on you") : null),
       (o.done_unclosed ?? []).map((x) => doneBox(p.key, x.ref, null)),
       progress(p.key, { release: r, tracks: o.tracks, open: o.open, releaseOf: (ref) => releaseIn(o, ref), asks }),
-      h("a", { class: "pj-n", href: next ? featureHref(p.key, next.ref) : road }, h("span", { class: "pj-k" }, "Next"),
-        next ? h("span", { class: "pj-x" }, h("b", null, next.ref), " ", next.title) : h("span", { class: "pj-x muted" }, "Nothing Ready yet")));
+      nextUp(o));
   }
 
   return { row, progress };

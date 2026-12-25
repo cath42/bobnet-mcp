@@ -89,7 +89,7 @@ describe("the release's figures (BOB-373 c1; AC 5)", () => {
     expect(pj().querySelector(".of")).toBeNull();
     row["next_ready"] = null;
     await show("#overview");
-    expect([text(".pj-n", pj()), hrefs(".pj-n")]).toEqual(["NextNothing Ready yet", ["#project/helix/roadmap"]]);
+    expect([text(".pj-n", pj()), hrefs(".pj-n")]).toEqual(["NextNothing Ready in R13", ["#project/helix/roadmap"]]);
   });
 
   it("a release all done: 100%, the flag filled, and it waits for his approval, by its ask or on the Roadmap", async () => {
@@ -223,6 +223,32 @@ describe("where it goes, and Progress (BOB-373 c3; AC 6, 13)", () => {
     waits = [wait("Q-3", { since: iso(30), feature: "HLX-57" }), wait("Q-2", { since: iso(90) })];
     await show("#overview");
     expect([text(".pj-ask", pj()), hrefs(".pj-ask"), pj().querySelector(".of.held")!.getAttribute("data-feature")]).toEqual(["Waits on you", ["#needs/Q-2"], "HLX-57"]);
+  });
+
+  it.each([
+    ["one of this release: the feature", 16, "R13", "NextHLX-61 Compare two periods side by side", "#feature/helix/HLX-61"],
+    ["one in no release, and this one has features neither done nor open", 16, null, "NextNothing Ready in R13", "#project/helix/roadmap"],
+    ["one of a later release, and this one has some left", 16, "R14", "NextNothing Ready in R13", "#project/helix/roadmap"],
+    ["one of a later release, and only the open one is left here", 26, "R14", "NextR14 HLX-61 Compare two periods side by side", "#feature/helix/HLX-61"],
+    ["one of a later release, and this one all done", 27, "R14", "NextR14 HLX-61 Compare two periods side by side", "#feature/helix/HLX-61"],
+    ["one in no release, and nothing left to start here", 26, null, "NextNothing Ready yet", "#project/helix/roadmap"],
+    ["none at all, and nothing left to start here", 26, undefined, "NextNothing Ready yet", "#project/helix/roadmap"],
+  ])("what's next, with the first Ready feature %s (BOB-391)", async (_, done, rel, says, to) => {
+    Object.assign(row, { release: release("R13", "One model for every report", done, 27), next_ready: rel === undefined ? null : feat("HLX-61", "Compare two periods side by side", { status: "Ready", open_since: null, release: rel }) });
+    if (done === 27) Object.assign(row, { open: [], tracks: [] });
+    await show();
+    expect([text(".pj-n", pj()), hrefs(".pj-n")]).toEqual([says, [to]]);
+    expect(pj().querySelector(".pj-x.muted") !== null).toBe(says.startsWith("NextNothing"));
+  });
+
+  it("what's next leaves out what only an open feature of another release would fill; with no open release, nothing is", async () => {
+    // One left in R13, and what is open is R4's: so that one could start, and isn't Ready.
+    Object.assign(row, { release: release("R13", "One model for every report", 26, 27), open: [feat("HLX-9", "An old one", { release: "R4" })], tracks: [track("HLX-9", "An old one", "build A*", null)], next_ready: null });
+    await show();
+    expect(text(".pj-n", pj())).toBe("NextNothing Ready in R13");
+    Object.assign(row, { release: null, open: [], tracks: [], next_ready: feat("HLX-61", "Later", { status: "Ready", open_since: null, release: null }) });
+    await show();
+    expect([text(".pj-n", pj()), hrefs(".pj-n")]).toEqual(["NextNothing Ready yet", ["#project/helix/roadmap"]]);
   });
 
   it("the same drawing is on the project's Progress", async () => {
