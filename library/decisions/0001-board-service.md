@@ -666,6 +666,13 @@ is `running` or `queued`. This is derived, not a worker state.
   night, or a failed push, sends one message to the laptop's orchestrator (BOB-379). A full backup needs a `'*'` project `read` row for
   an agent on the backing-up laptop (mbp-1); without one the backup holds only what that laptop's
   rules cover, and its log names the projects it got.
+  *Amended 2026-12-25 (BOB-384), from the supervisor release that carries it:* the export is written as
+  files of 4 MB, one row per line, in `board/<project>/`, since GitHub refuses a file over 100 MiB.
+  `board.json` is the list of them, each with its checksum, and holds what isn't a table's rows; it is
+  committed with them. `bobnet-supervisor board-restore` puts a commit's files back into the document
+  the import takes, or refuses if one is missing or changed; it also reads the older commits, whose
+  `board.json` is the whole document. The export's format and both routes are as they were
+  (`architecture/bob384-backup-files.md`).
 - **`POST /v1/board/import`** takes the same shape and imports into projects that don't exist yet. It
   refuses a project that does exist, so it can rebuild an empty service and it can bring a project
   in, never merge. The history it brings is kept, plus one event: "imported from …". Rules and events
