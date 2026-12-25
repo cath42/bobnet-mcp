@@ -214,7 +214,7 @@ export function projectPages(app) {
   function checksCard(key) {
     const row = ov.rows?.find((o) => o.project.key === key), ci = row?.ci?.filter((wf) => wf.runs.length);
     return card("pci", "Checks", null, null,
-      ci?.length ? h("ul", { class: "ci-list" }, ci.map((wf) => ciRow(wf, null))) : ci && !ov.error ? muted("No check has run yet.") : null,
+      ci?.length ? h("ul", { class: "ci-list" }, ci.map((wf) => ciRow(wf))) : ci && !ov.error ? muted("No check has run yet.") : null,
       ov.error ? muted(ci ? `Its checks couldn't be read again. This is from ${clock(new Date(ov.at).toISOString())}.` : "Its checks couldn't be read.")
         : ci ? null : muted(ov.rows ? "Its checks aren't known: this BobNet doesn't send them." : "Reading the board…"));
   }

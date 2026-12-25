@@ -312,17 +312,64 @@ dialog .note.refused { color: var(--bad); font-size: 13px; }
 .dest { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .dest li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; font-size: 14px; padding: 6px 0; border-top: 1px solid var(--line); }
 .dest select { font: inherit; font-size: 14px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); max-width: 50vw; }
-/* Overview: needs you and working now side by side, then one full-width row per project (spec: Overview; notes 31-34) */
-.ov { display: grid; gap: 22px; }
-@media (min-width: 900px) { .ov { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); } .ov-proj { grid-column: 1 / -1; } }
-.ov-side { display: grid; gap: 22px; align-content: start; min-width: 0; }
-.ov h2 { margin-bottom: 8px; }
+/* ---------- The Overview (BOB-374; design/BOB-359/spec.md): one column in the order that matters; from 960 px the week and Problems across the top, then what needs him, who runs and what was done beside the wider projects ---------- */
+.ov { display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr); }
+.ov h2 { margin: 0 2px 8px; }
+@media (min-width: 960px) {
+  .ov { grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); grid-template-rows: auto auto auto auto 1fr; grid-template-areas: "wk wk" "pb pb" "nd pj" "ag pj" "dn pj"; gap: 24px 28px; }
+  .ov:not(:has(.ov-prob)) { grid-template-areas: "wk wk" "nd pj" "ag pj" "dn pj"; grid-template-rows: auto auto auto 1fr; }
+  .ov > .wk { grid-area: wk; } .ov-prob { grid-area: pb; } .ov-needs { grid-area: nd; } .ov-agents { grid-area: ag; } .ov-proj { grid-area: pj; } .ov-done { grid-area: dn; }
+}
+.box { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.ov-say, .ov-say.st-empty { margin: 0; padding: 12px 16px; font-size: 14px; } .box > .fresh { margin: 0; padding: 12px 16px 0; }
+.ov-say button { margin-left: 4px; }
+@media (max-width: 600px) { .ov-say button { min-height: 44px; } }
+.ov-rows { list-style: none; margin: 0; padding: 0; }
+.ov-rows > li + li, .ov-rows ~ :is(.ov-foot, .ov-say, .ov-all) { border-top: 1px solid var(--line); }
+.ov-rows a:focus-visible, .ov-foot:focus-visible, .pb a:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; border-radius: 8px; }
+.ov button.ov-all { min-height: 44px; padding: 0 16px; } .box > .ov-all { width: 100%; text-align: left; border-radius: 0; }
+.ov-agents .card { gap: 0; padding: 4px 14px 10px; }
+.ov-agents .now-list .l-path { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+/* The week: the verdict, then used against how much of the week is gone, the black mark */
+.wk { display: grid; gap: 10px 32px; align-items: center; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); text-decoration: none; transition: border-color .15s; --c: var(--text); }
+a.wk:hover { border-color: var(--accent); } a.wk:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wk[data-tone="ok"] { --c: var(--ok); } .wk[data-tone="warn"] { --c: var(--warn); } .wk[data-tone="bad"] { --c: var(--bad); }
+.wk-say { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; }
+.wk-t { font-size: 13px; color: var(--muted); } .wk-say > b { font-size: 18px; color: var(--c); } .wk-more { font-size: 14px; }
+.wk-d { display: grid; gap: 6px; }
+.wk-bar { position: relative; display: block; height: 12px; border-radius: 6px; background: color-mix(in srgb, var(--line) 75%, transparent); }
+.wk-bar i { position: absolute; inset: 0 auto 0 0; background: var(--accent); border-radius: 6px 0 0 6px; } .wk-bar i.past { background: var(--c); border-radius: 0 6px 6px 0; }
+.wk-bar u { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1.5px; background: var(--text); border-radius: 2px; box-shadow: 0 0 0 2px var(--surface); }
+.wk-l { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; } .wk-l b { color: var(--text); font-weight: 600; }
+.wk-g i { display: inline-block; width: 3px; height: 11px; border-radius: 2px; background: var(--text); margin-right: 6px; vertical-align: -1px; }
+.wk-age { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+@media (min-width: 960px) { .wk:not(.none) { grid-template-columns: auto minmax(240px, 1fr) auto; padding: 14px 18px; } }
+@media (max-width: 959px) { .wk { position: relative; } .wk-age { position: absolute; right: 16px; top: 18px; } .wk-more { flex: 1 0 100%; } }
+/* Needs you: a bar on the left for what holds work, red, or is urgent, amber; what was done has the same rows */
+.nd { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 14px; padding: 11px 16px; color: var(--text); text-decoration: none; transition: background .12s; }
+.nd:hover, .ov-foot:hover { background: color-mix(in srgb, var(--accent) 5%, var(--surface)); }
+.nd::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; } [data-tier="hold"] > .nd::before { background: var(--bad); } [data-tier="urgent"] > .nd::before { background: var(--warn); }
+.nd-t { font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.nd-t code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; font-weight: 400; }
+.nd-age { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; line-height: 1.55; white-space: nowrap; }
+.nd-m { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 12px; font-size: 13px; color: var(--muted); } .nd-m > * { min-width: 0; overflow-wrap: anywhere; }
+.nd-h { color: var(--bad); font-weight: 500; } .nd-u { color: var(--warn); font-weight: 600; }
+.dn .nd-t { font-weight: 400; } .dn .nd-t b { font-weight: 600; color: var(--accent); white-space: nowrap; }
+.ov-foot { display: flex; justify-content: space-between; align-items: center; min-height: 44px; padding: 0 16px; color: var(--muted); font-size: 13.5px; text-decoration: none; }
+.ov-foot b { color: var(--text); font-weight: 600; } .ov-foot > :last-child { color: var(--accent); }
+/* Problems: only there when there are some, or when that isn't known */
+.ov-prob[data-any="true"] h2 { color: var(--bad); } .ov-prob > .ov-say { padding: 8px 2px 0; } .ov-prob[data-any="false"] > .ov-say { padding-top: 0; }
+.pb { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; border: 1px solid color-mix(in srgb, var(--bad) 35%, var(--line)); border-radius: var(--radius); overflow: hidden; background: color-mix(in srgb, var(--bad) 18%, var(--line)); }
+.pb li { display: grid; min-width: 0; }
+.pb a { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px; align-content: start; padding: 10px 14px; color: var(--text); text-decoration: none; font-size: 13.5px; background: color-mix(in srgb, var(--bad) 5%, var(--surface)); transition: background .12s; }
+.pb a:hover { background: color-mix(in srgb, var(--bad) 10%, var(--surface)); }
+.pb b { color: var(--bad); font-weight: 600; } .pb-a { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.pb-t { overflow-wrap: anywhere; } .pb-w { color: var(--muted); font-size: 12.5px; text-align: right; } .nb { white-space: nowrap; }
+@media (min-width: 960px) { .pb { display: flex; flex-wrap: wrap; } .pb li { flex: 1 1 180px; } .pb-t, .pb-w { grid-column: 1 / -1; text-align: left; } }
 /* CI: a line per workflow, its last run in words, the runs before it as dots (BOB-121 spec 2.4) */
 .ci-list { list-style: none; margin: 0; padding: 0; display: grid; }
-.ci-row { display: grid; grid-template-columns: 5.5em fit-content(45%) minmax(0, 1fr) auto 3.1em; gap: 2px 12px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
-.ci-row:not(:has(.ci-p)) { grid-template-columns: fit-content(45%) minmax(0, 1fr) auto 3.1em; }
+.ci-row { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr) auto 3.1em; gap: 2px 12px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
 .ci-list > .ci-row:first-child { border-top: 0; }
-.ci-p { font-weight: 600; overflow-wrap: anywhere; }
 .ci-wf { min-width: 0; overflow-wrap: anywhere; }
 .ci-wf b { font-weight: 600; }
 .ci-wf > * { min-width: 0; }
@@ -345,15 +392,11 @@ a.ci-wf:hover b { text-decoration: underline; }
 .ci-link { font-size: 13px; color: var(--accent); white-space: nowrap; }
 @media (prefers-reduced-motion: no-preference) { .ci-mark.spin { animation: spin 1.6s linear infinite; } }
 @media (max-width: 1099px) {
-  .ci-row { grid-template-columns: 5em minmax(0, 1fr) auto; }
-  .ci-row .ci-st { grid-column: 2 / -1; grid-row: 2; }
-  .ci-row .ci-hist { grid-row: 1; grid-column: 3; }
-  .ci-row:not(:has(.ci-p)) { grid-template-columns: minmax(0, 1fr) auto; }
-  .ci-row:not(:has(.ci-p)) .ci-st { grid-column: 1 / -1; }
-  .ci-row:not(:has(.ci-p)) .ci-hist { grid-column: 2; }
+  .ci-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .ci-row .ci-st { grid-column: 1 / -1; grid-row: 2; }
+  .ci-row .ci-hist { grid-row: 1; grid-column: 2; }
   .ci-row .ci-link { display: none; }
 }
-.ov .card { gap: 0; padding: 4px 14px 10px; }
 .badge[data-state="question"], .badge[data-state="action"], .badge[data-state="review"], .badge[data-state="permission"] { color: var(--warn); }
 .lines { list-style: none; margin: 0; padding: 0; display: grid; }
 .lines li { display: grid; gap: 2px 10px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; min-width: 0; }
@@ -363,7 +406,10 @@ a.ci-wf:hover b { text-decoration: underline; }
 .ngrp { display: grid; padding-top: 10px; }
 .ngrp + .ngrp { border-top: 1px solid var(--line); margin-top: 6px; }
 .ngrp h3 { margin: 0 0 2px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; font-weight: 600; color: var(--muted); }
+/* What holds work, then what is marked urgent (ADR 0022 §4) */
 .ngrp[data-tone="bad"] h3 { color: var(--bad); }
+.ngrp[data-tone="warn"] h3, li.need .urgent { color: var(--warn); }
+.named-ask { margin: 0; } .named-ask .top { justify-content: flex-start; } .named-ask .age { margin-left: auto; font-size: 13px; } .named-ask .q { white-space: pre-line; overflow-wrap: anywhere; } .named-ask blockquote { margin: 0; }
 .card.needs-page { padding: 0 14px 12px; gap: 0; }
 .lines li.need { grid-template-columns: 8.5em minmax(0, 1fr) auto; gap: 3px 10px; align-items: baseline; scroll-margin-top: 72px; }
 li.need .n-b { grid-row: span 2; align-self: start; display: grid; gap: 3px; justify-items: start; }
@@ -410,7 +456,7 @@ a.more-t { text-decoration: none; justify-self: start; padding: 0; min-height: 0
   a.conn, a.more-t, .ask-h a { min-height: 44px; display: inline-flex; align-items: center; }
   a.conn { min-width: 44px; justify-content: flex-end; }
   .ci-row { position: relative; padding-top: 0; }
-  .ci-row .ci-p, .ci-row .ci-hist { align-self: center; }
+  .ci-row .ci-hist { align-self: center; }
   .ci-wf { min-height: 44px; display: flex; align-items: center; align-self: center; gap: 0 4px; }
   a.ci-wf::after { content: ""; position: absolute; inset: 0 0 auto; height: 44px; }
 }
@@ -418,7 +464,6 @@ a.more-t { text-decoration: none; justify-self: start; padding: 0; min-height: 0
 .whole { display: grid; gap: 6px; font-size: 13.5px; min-width: 0; padding: 2px 0; }
 .whole .rec b { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
 .whole .rec { color: var(--text); white-space: pre-line; overflow-wrap: anywhere; }
-.ov .more { margin: 0; font-size: 13px; color: var(--muted); padding-top: 8px; border-top: 1px solid var(--line); }
 .now-list .a-btn { display: grid; gap: 2px 10px; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; }
 .now-list .l-path { grid-column: 1 / -1; grid-row: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 14px; }
 .now-list .l-path .id { margin-right: 4px; }
@@ -445,8 +490,6 @@ a.more-t { text-decoration: none; justify-self: start; padding: 0; min-height: 0
   li.need .acts { grid-column: 2; grid-row: 1; align-self: end; }
   li.need .acts .answer-btn { min-height: 44px; }
 }
-.ov a.more { display: block; color: var(--accent); text-decoration: none; }
-.ov a.more:hover { text-decoration: underline; }
 /* Answering inside an item, and what was answered from here today (notes 40-43) */
 .waits li { display: grid; gap: 4px; }
 .waits li .top { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
@@ -724,208 +767,12 @@ pre.handoff { margin: 0; max-height: 360px; overflow: auto; white-space: pre-wra
   .tasks li .t-more { grid-row: 4; }
 }
 
-/* ---------- Status: catch up after hours away (BOB-33, design/BOB-33/spec.md) ---------- */
-
-.st { display: grid; gap: 18px; }
-main.wide .st { max-width: 1320px; }
-
-
-/* The span: what the page looks back over, the chips that widen it, I'm caught up. */
-.span-bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; }
-.span-bar .when { display: grid; margin-right: auto; min-width: 0; }
-.span-bar .when b { font-size: 16px; }
-.span-bar .when span { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.span-bar .seg button { min-height: 36px; white-space: nowrap; }
-.span-bar .caught { min-height: 36px; }
-.span-note { flex-basis: 100%; margin: 0; font-size: 12.5px; color: var(--muted); }
-
-/* The two answers. */
-.answers { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
-.ans { display: grid; gap: 1px; align-content: start; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--ok); border-radius: var(--radius); padding: 10px 14px; color: inherit; text-decoration: none; min-width: 0; }
-.ans:hover { border-color: var(--muted); }
-.ans .lab { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
-.ans b { font-size: 24px; line-height: 1.2; font-variant-numeric: tabular-nums; color: var(--ok); }
-.ans .sub { font-size: 13px; color: var(--muted); }
-.ans[data-tone="warn"] { border-left-color: var(--warn); } .ans[data-tone="warn"] b { color: var(--warn); }
-.ans[data-tone="bad"] { border-left-color: var(--bad); } .ans[data-tone="bad"] b { color: var(--bad); }
-
-/* All projects: one card per project. */
-.pcards { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
-.pcard { color: inherit; text-decoration: none; gap: 10px; border-left: 4px solid var(--ok); }
-.pcard[data-tone="warn"] { border-left-color: var(--warn); }
-.pcard[data-tone="bad"] { border-left-color: var(--bad); }
-.pcard:hover { border-color: var(--muted); }
-.pcard .top { justify-content: flex-start; }
-.pcard .name { font-size: 17px; }
-.pcard .chev { margin-left: auto; font-size: 22px; line-height: 1; color: var(--muted); }
-.pnote { margin: 0; font-size: 13.5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.pnote b { font-weight: 600; }
-.pnote[data-old="true"] b { color: var(--warn); }
-.pstats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
-.pstat { display: grid; gap: 0; min-width: 0; }
-.pstat .lab { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; white-space: nowrap; }
-.pstat b { font-size: 20px; font-variant-numeric: tabular-nums; }
-.pstat .s { font-size: 12px; color: var(--muted); }
-.pstat[data-tone="bad"] b { color: var(--bad); }
-.pstat[data-tone="warn"] b { color: var(--warn); }
-.pflags { display: flex; flex-wrap: wrap; gap: 6px; }
-.pflags:empty { display: none; }
-
-/* Needs you lines: as the Overview's, compact. */
-.st-card { padding: 4px 14px 10px; }
-.before { margin-left: 8px; font-size: 11.5px; color: var(--muted); border: 1px dashed var(--line); border-radius: 999px; padding: 0 7px; white-space: nowrap; }
-.caught-foot { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-size: 13px; color: var(--muted); padding-top: 4px; }
-
-/* One project's page. */
-.p-head { display: grid; gap: 4px; }
-.back { color: var(--accent); text-decoration: none; font-size: 14px; }
-.p-name { margin: 0; font-size: 22px; text-transform: none; letter-spacing: 0; color: var(--text); }
-.p-name .muted { font-size: 13px; font-weight: 400; }
-.p-head .p-link { justify-self: start; }
-
-/* The lead's note, above the facts; old when newer facts follow it. */
-.lead-note { border-left: 3px solid var(--accent); gap: 4px; }
-.lead-note .ln-h { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; font-size: 13px; color: var(--muted); }
-.lead-note .ln-h b { color: var(--text); font-size: 14px; }
-.lead-note .old { color: var(--warn); font-weight: 600; }
-.lead-note p { margin: 0; font-size: 15px; line-height: 1.5; }
-.lead-note[data-old="true"] { border-left-color: var(--warn); }
-.lead-note[data-old="true"] p { color: var(--muted); }
-
-/* The six sections: a headline you can read folded, the facts when open. */
-.secs { display: grid; gap: 10px; }
-@media (min-width: 1100px) { .secs { display: block; columns: 2; column-gap: 14px; } .secs .sec { break-inside: avoid; margin-bottom: 14px; } }
-.sec { padding: 0; gap: 0; border-left: 4px solid var(--line); }
-.sec[data-tone="bad"] { border-left-color: var(--bad); }
-.sec[data-tone="warn"] { border-left-color: var(--warn); }
-.sec[data-tone="ok"] { border-left-color: var(--ok); }
-.sec-h { list-style: none; margin: 0; padding: 12px 14px; display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 2px 10px; align-items: baseline; color: var(--text); font-size: 14px; min-height: 44px; }
-.sec-h::-webkit-details-marker { display: none; }
-.sec-h .t { font-weight: 600; font-size: 15px; }
-.sec-h .t::before { content: "\203a"; display: inline-block; width: 1em; color: var(--muted); transition: transform .15s; }
-.sec[open] > .sec-h .t::before { transform: rotate(90deg); }
-.sec-h .n { font-weight: 600; font-variant-numeric: tabular-nums; }
-.sec-h .n[data-tone="bad"] { color: var(--bad); } .sec-h .n[data-tone="warn"] { color: var(--warn); } .sec-h .n[data-tone="ok"] { color: var(--ok); }
-.sec-h .scope { justify-self: end; text-align: right; font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
-.sec-h .hl { grid-column: 1 / -1; padding-left: 1em; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
-.sec[open] > .sec-h { border-bottom: 1px solid var(--line); }
-.sec-b { padding: 4px 14px 12px; display: grid; gap: 10px; min-width: 0; }
-.sec-b .counts-line { margin: 6px 0 0; }
-.sec-b .grp { display: grid; gap: 4px; min-width: 0; }
-.sec-b h3 { margin: 6px 0 0; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
-.sec-b .note { margin: 0; }
-.sec-link { justify-self: start; padding-left: 0; }
 .st-empty { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
 .st-empty.ok { color: var(--ok); }
-
-/* Rows: a mark, what, when. */
-.rows { list-style: none; margin: 0; padding: 0; display: grid; }
-.rows > li, .rows .rest > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 10px; align-items: baseline; padding: 7px 0; border-top: 1px solid var(--line); font-size: 14px; min-width: 0; }
-.rows > li:first-child { border-top: 0; }
-.rows .rest { display: contents; }
-.rows .rest[hidden] { display: none; }
-.rows time { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
-.rows time .before { display: block; margin: 2px 0 0; }
-.rows .what { display: grid; gap: 2px; min-width: 0; }
-.rows .m { font-size: 12.5px; color: var(--muted); display: block; }
-.rows .m.warn { color: var(--warn); }
-.rows .more-t { justify-self: start; padding-left: 0; }
-.rows code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: var(--muted); }
-.rows.stuck > li[data-sev="bad"] .what > span:first-child { font-weight: 600; }
-
-/* A closed session: its kind in its colour, outcome, summary. */
-.srow .kind { min-width: 4.2em; }
-.srow .outcome { gap: 2px 10px; font-size: 12.5px; color: var(--muted); }
-.srow .outcome .need[data-need="none"] { color: var(--muted); font-weight: 400; }
-.srow .tk.heavy { color: var(--warn); font-weight: 600; }
-.srow .sum { font-size: 13.5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-
-/* Recurring problems. */
-.rows.rec > li { grid-template-columns: minmax(4.5em, auto) minmax(0, 1fr); }
-.theme { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 6px; background: color-mix(in srgb, var(--warn) 12%, transparent); color: var(--warn); white-space: nowrap; justify-self: start; }
-.times { font-size: 18px; font-weight: 600; color: var(--warn); font-variant-numeric: tabular-nums; }
-.back-tag { font-size: 11.5px; font-weight: 600; color: var(--warn); white-space: nowrap; }
-.hits { list-style: none; margin: 2px 0 0; padding: 0; display: grid; gap: 2px; font-size: 13px; color: var(--muted); }
-.hits .id { font-size: 12.5px; }
-
-/* Backlog health. */
-.thin { margin: 6px 0 0; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--warn) 10%, var(--surface)); color: var(--warn); font-weight: 600; font-size: 14px; }
-.rows.health > li { grid-template-columns: 9.5em minmax(0, 1fr); }
-.rows.health .k { color: var(--muted); font-size: 13px; }
-.rows.health li[data-warn="true"] .k { color: var(--warn); font-weight: 600; }
-
-/* Usage. */
-.rows.usage > li { grid-template-columns: 9em minmax(40px, 1fr) minmax(4.5em, auto); align-items: center; }
-.rows.usage .who-u { display: grid; }
-.rows.usage .who-u .m { font-size: 12px; }
-.rows.usage .meter { max-width: none; }
-
-/* Stuck items settled in the span. */
-.settled summary { margin: 4px 0 0; font-size: 13px; }
-.settled .rows li { color: var(--muted); }
-
-/* The Overview's one line. */
-.st-line { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; color: var(--text); text-decoration: none; font-size: 14px; grid-column: 1 / -1; border-left-color: var(--ok); }
-.st-line[data-tone="warn"] { border-left-color: var(--warn); }
-.st-line[data-tone="bad"] { border-left-color: var(--bad); }
-/* A phone's second row of the Status line's card: one card, two rows. */
-.st-two { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr); }
-.st-two > * { margin: 0; }
-.st-now { padding: 0 12px; display: flex; flex-wrap: wrap; align-items: center; border-left-color: var(--ok); }
-.st-now[data-tone="warn"] { border-left-color: var(--warn); }
-.st-now[data-tone="bad"] { border-left-color: var(--bad); }
-.st-two > .st-line + .st-now { border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; }
-.st-two > .st-line { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
-.st-now button { border: 0; background: transparent; padding: 0; min-height: 44px; font-size: 14px; font-weight: 600; }
-.st-now .muted { white-space: pre; }
-.run-t { color: var(--accent); } .ok-t { color: var(--ok); }
-.st-line .go { margin-left: auto; color: var(--accent); font-weight: 600; white-space: nowrap; }
-
-/* A toast that stays (I'm caught up's Undo) closes with ×. */
+/* A toast that stays closes with ×. */
 .toast .close-t { margin-left: auto; border: 0; background: transparent; min-height: 28px; padding: 0 6px; color: var(--muted); font-size: 18px; }
-
-@media (max-width: 760px) {
-  .st { gap: 14px; }
-  .span-bar { padding: 10px 12px; }
-  .span-bar .when { flex-basis: 100%; }
-  .span-bar .seg { flex: 1 1 auto; }
-  .span-bar .seg button { flex: 1; min-height: 40px; }
-  .span-bar .caught { display: none; } /* On a phone it sits at the end of the digest, after reading. */
-  .caught-foot button { width: 100%; min-height: 48px; font-size: 16px; }
-  .caught-foot span { width: 100%; text-align: center; }
-  .ans { padding: 10px 12px; }
-  .ans b { font-size: 21px; }
-  .pstats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .pstat b { font-size: 18px; }
-  .pstat .lab { font-size: 10.5px; }
-  .rows.health > li { grid-template-columns: minmax(0, 1fr); }
-  .rows.usage > li { grid-template-columns: 7.5em minmax(30px, 1fr) minmax(4em, auto); }
-  .rows > li.srow { grid-template-columns: minmax(0, 1fr) auto; }
-  .srow .kind { grid-column: 1; }
-  .srow time { grid-column: 2; grid-row: 1; }
-  .srow .what { grid-column: 1 / -1; }
-}
-
-/* ADR 0005: untagged findings, lost runs' unknown tokens, runs still going (from the snapshots). */
-.rows.rec > li[data-untagged="true"] .theme { background: color-mix(in srgb, var(--muted) 14%, transparent); color: var(--muted); }
-.rows.usage .num { display: grid; justify-items: end; }
-.rows.usage .unk { font-size: 11.5px; color: var(--warn); white-space: nowrap; }
-.rows.running > li { grid-template-columns: auto 1fr auto; align-items: center; }
-.rows.running .num { font-variant-numeric: tabular-nums; color: var(--muted); }
-.lead-note .ln-more { display: none; justify-self: start; }
-@media (max-width: 699px) {
-  .lead-note:not(.full) .ln-t { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
-  .lead-note .ln-more { display: inline; }
-}
-
-/* As built: the loading answers, a cut list's line, I'm caught up at the end only on a phone. */
-.ans[data-tone="none"] { border-left-color: var(--line); } .ans[data-tone="none"] b { color: var(--muted); }
+/* A cut list's line. */
 .note.cut { margin: 4px 0 0; font-size: 12.5px; }
-.rows > li.show-all { display: block; }
-.caught-foot { display: none; }
-@media (max-width: 760px) { .caught-foot { display: flex; } }
-.ov > .st-line { margin: 0; }
-.rows .m a { color: var(--accent); }
 
 /* BOB-44: a worker's laptop, after its name. Full name in the title and the detail row. */
 .who-at { white-space: nowrap; }
@@ -1292,7 +1139,7 @@ button.sp-row:hover { background: color-mix(in srgb, var(--k) 8%, var(--surface)
   .unticked > summary { padding: 12px 0; }
   .runs li:is([data-outcome="done"], [data-outcome="running"]) { grid-template-columns: auto minmax(0, 1fr) auto auto; }
   .runs li:is([data-outcome="done"], [data-outcome="running"]) .r-out { grid-column: auto; grid-row: auto; }
-  .lately .more-t, .card-l, .p-who a, .h-ready a, .p-title .back, .ci-p a, .lately + .more-t { min-height: 44px; display: inline-flex; align-items: center; }
+  .lately .more-t, .card-l, .p-who a, .h-ready a, .p-title .back, .lately + .more-t { min-height: 44px; display: inline-flex; align-items: center; }
   .prog .more-t, .puse .seg button, .u-bar .seg button, .find { min-height: 44px; }
   .others > summary, .msgs > summary { padding: 13px 0; }
   /* In running text a link keeps the text's line; its tap grows around it (review D, m2). */
@@ -1307,8 +1154,6 @@ button.sp-row:hover { background: color-mix(in srgb, var(--k) 8%, var(--surface)
 .others > summary { cursor: pointer; font-size: 13.5px; color: var(--accent); width: fit-content; }
 .others[open] > summary { margin-bottom: 6px; }
 .more-t.all { justify-self: start; padding-left: 0; }
-.ci-p a { color: inherit; text-decoration: none; }
-.ci-p a:hover { text-decoration: underline; }
 /* On a project's page a CI row has its status on its own row at every width. */
 .prog .ci-row { grid-template-columns: minmax(0, 1fr) auto; }
 .prog .ci-row .ci-st { grid-column: 1 / -1; grid-row: 2; }
@@ -1332,8 +1177,7 @@ button.sp-row:hover { background: color-mix(in srgb, var(--k) 8%, var(--surface)
 .now-p .grp-h a:hover { text-decoration: underline; }
 .now-p .grp-h .muted { font-size: 12px; text-transform: none; letter-spacing: 0; font-weight: 400; }
 .now-p .nobody { padding: 6px 0 8px; font-size: 13.5px; }
-.ov .now-p .more.queued { border-top: 0; padding: 2px 0 8px; }
-.pmini { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; font-size: 13px; margin-top: 2px; }
+.now-p .more.queued { margin: 0; padding: 2px 0 8px; font-size: 13px; }
 @media (max-width: 600px) { .now-p .grp-h a { min-height: 44px; display: inline-flex; align-items: center; } .now-p .grp-h:has(a) { align-items: center; padding-top: 0; } }
 /* An opened item's links, last; "couldn't be read" stands clear of the link under it. */
 li.need > .n-links { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 2px 16px; min-width: 0; }
@@ -1341,10 +1185,10 @@ li.need > .n-links { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 2
 @media (max-width: 520px) { li.need > .n-links { grid-column: 1 / -1; } }
 .ngrp + .st-empty { margin-bottom: 8px; }
 .a-detail .actions > .ctx-btn { align-items: center; }
-@media (max-width: 600px) { .now-list .a-btn, .ov .st-line { min-height: 44px; align-content: center; } .ov a.more { min-height: 44px; display: flex; align-items: center; } }
+@media (max-width: 600px) { .now-list .a-btn { min-height: 44px; align-content: center; } }
 /* Phone taps are 44 px; Features' filters keep one row (Daisy, review E m3, m22). */
 @media (max-width: 520px) {
-  .seg.projects button, .seg.filters button, .gates-btn, tr.fold button, .hist-btn, .span-bar .seg button { min-height: 44px; }
+  .seg.projects button, .seg.filters button, .gates-btn, tr.fold button, .hist-btn { min-height: 44px; }
   .seg.filters { display: flex; flex-wrap: nowrap; width: 100%; }
   .seg.filters button { flex: 1 1 auto; padding: 4px 8px; }
   .rel-h .gate button, .on-now .a-btn { min-height: 44px; }

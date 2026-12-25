@@ -191,7 +191,7 @@ describe("the Usage page (BOB-180)", () => {
     expect(sent("usage")).toHaveLength(4);
     reply(sent("usage").at(-1)!, usage);
     world.reads["usage"] = usage;
-    await go("#status");
+    await go("#overview");
     changed("bobnet");
     await settle();
     expect(sent("usage")).toHaveLength(4);

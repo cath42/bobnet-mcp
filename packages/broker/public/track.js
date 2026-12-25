@@ -32,7 +32,7 @@ export function sayTrack(t) {
 }
 
 /** On the dashboard's own helpers. */
-export function trackDrawing({ h, s, state, featureHref }) {
+export function trackDrawing({ h, s, state, featureHref, needsHref }) {
   const mark = (d) => (d ? s("svg", { viewBox: "0 0 24 24" }, s("path", { d })) : null);
   const cap = (text) => text[0].toUpperCase() + text.slice(1);
 
@@ -89,7 +89,7 @@ export function trackDrawing({ h, s, state, featureHref }) {
     ];
   }
   /** A release with every feature done and not closed: his to approve. */
-  const doneBox = (key, ref, ask) => h("a", { class: "pj-w", href: ask ? `#needs/${ask.ref}` : tabHref(key, "roadmap") }, h("b", null, `${ref ? `${ref} all` : "All"} done.`), ` Waits for your approval${ask ? `, ${ask.ref}` : ""}`);
+  const doneBox = (key, ref, ask) => h("a", { class: "pj-w", href: ask ? needsHref(ask.project ?? key, ask.ref) : tabHref(key, "roadmap") }, h("b", null, `${ref ? `${ref} all` : "All"} done.`), ` Waits for your approval${ask ? `, ${ask.ref}` : ""}`);
 
   /** A project's row on the Overview: its name and release, how far it is, what's next. `waits`: where "Waits on you" goes, or null. */
   function row(o, { asks, waits }) {

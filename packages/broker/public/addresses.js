@@ -28,6 +28,8 @@ export function oldLink(hash, { projects, last }) {
   if (v === "now" || v === "projects") return to("#overview");
   if (v === "sessions") return { ...to("#overview"), toast: SESSIONS_MOVED };
   if (v === "waits" || (v === "status" && a === "needs")) return to("#needs");
+  // A project's Status had its sections as a third part: its Progress has them all.
+  if (v === "status") return to(a ? tabHref(a, "progress") : "#overview");
   if (v === "ask") return to(a ? `#needs/${a}` : "#needs");
   if (v === "rules") return to("#laptops");
   if (v === "roadmap" || v === "features" || v === "triage") return tab(a || last, v, b === "edit");

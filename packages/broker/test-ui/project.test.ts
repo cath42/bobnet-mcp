@@ -207,9 +207,8 @@ describe("a project's page (BOB-182)", () => {
     expect(text(".pci p")).toBe("No check has run yet.");
   });
 
-  it("is where the CI card's and the Overview's project names go (c10)", async () => {
+  it("is where the Overview's and Usage's project names go (c10)", async () => {
     await open("#overview");
-    expect($("ci").querySelector(".ci-p a")!.getAttribute("href")).toBe("#project/bobnet/progress");
     expect([...view().querySelectorAll(".pj")].map((r) => r.querySelector('a[href^="#project/"]')?.getAttribute("href"))).toEqual(["#project/bobnet/progress", "#project/helix/progress"]);
     await go("#usage");
     expect([...view().querySelectorAll(".u-name")].map((a) => a.getAttribute("href"))).toEqual(["#project/bobnet/progress", "#project/helix/progress"]);

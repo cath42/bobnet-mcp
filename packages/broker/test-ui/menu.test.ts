@@ -75,10 +75,9 @@ describe("the menu (c1; AC 15)", () => {
 });
 
 describe("links, old and new (c2; AC 15)", () => {
-  // Status itself and status/<project> stay until BOB-374.
   const LINKS: Array<[string, string]> = [
     ["#now", "#overview"], ["#projects", "#overview"], ["#sessions", "#overview"], ["#sessions/helix", "#overview"], ["#sessions/%E0%A4%A", "#overview"],
-    ["#status/needs", "#needs"], ["#waits", "#needs"], ["#ask", "#needs"], ["#ask/Q-7", "#needs/Q-7"],
+    ["#status", "#overview"], ["#status/helix", "#project/helix/progress"], ["#status/helix/stuck", "#project/helix/progress"], ["#status/needs", "#needs"], ["#waits", "#needs"], ["#ask", "#needs"], ["#ask/Q-7", "#needs/Q-7"],
     ["#roadmap/helix", "#project/helix/roadmap"], ["#roadmap/helix/edit", "#project/helix/roadmap/edit"],
     ["#features/helix", "#project/helix/features"], ["#triage/helix", "#project/helix/triage"], ["#triage/helix/edit", "#project/helix/triage/edit"],
     ["#project/helix", "#project/helix/progress"], ["#project/helix?weigh=1", "#project/helix/progress?weigh=1"], ["#project/helix/nonsense", "#project/helix/progress"],
@@ -87,7 +86,7 @@ describe("links, old and new (c2; AC 15)", () => {
     ["#feature/LAND-50", "#feature/helix/LAND-50"], ["#feature/BOB-4", "#feature/bobnet/BOB-4"], ["#feature/helix", "#project/helix/features"],
     ["#rules", "#laptops"],
   ];
-  const STAND = ["#overview", "#agents", "#needs", "#needs/Q-7", "#usage", "#usage/helix", "#project/helix/progress", "#project/helix/roadmap", "#project/helix/roadmap/edit", "#project/helix/features", "#project/helix/triage", "#project/helix/triage/edit", "#library/helix", "#library/helix/decisions", "#feature/helix/LAND-50", "#laptops", "#status", "#status/helix"];
+  const STAND = ["#overview", "#agents", "#needs", "#needs/Q-7", "#usage", "#usage/helix", "#project/helix/progress", "#project/helix/roadmap", "#project/helix/roadmap/edit", "#project/helix/features", "#project/helix/triage", "#project/helix/triage/edit", "#library/helix", "#library/helix/decisions", "#feature/helix/LAND-50", "#laptops"];
 
   it.each(LINKS)("%s goes to %s", async (from, to) => {
     await open(from);

@@ -6,6 +6,7 @@
 import { libHref, oldLink as oldLinkOf, projectHref, tabHref } from "./addresses.js";
 import { libraryPages } from "./library.js";
 import { PAGE_DAYS, projectPages } from "./project.js";
+import { overviewPage } from "./overview.js";
 import { trackDrawing } from "./track.js";
 
 const state = {
@@ -954,7 +955,6 @@ async function loadProjects() {
   usageDayChanged();
   readsChanged();
   // The Status tab's dot and the Overview's line read from the start, on every view.
-  loadStatus();
   scheduleRender();
 }
 
@@ -1396,6 +1396,8 @@ function waitingText(w) {
   return p ? (p.tier === "human" ? "waiting on you" : `waiting on ${waitsOnName(w)}`) : w.state === "waiting-answer" ? "waiting on an answer" : "waiting on a permission";
 }
 
+/** On the Overview, a kind in a word. */
+const WAIT_NAME = { question: "Question", action: "Action", review_gate: "Review", bug: "Bug" };
 const WAIT_KIND = { question: ["question", "question"], action: ["action", "action"], review_gate: ["review", "review gate"], bug: ["bug", "bug · blocks use"] };
 /** A wait's badge: a bug whose fix landed no longer blocks use (BOB-49 spec a). */
 const waitKind = (w) => (w.kind === "bug" && w.fix ? ["fixed", "bug · fix landed"] : WAIT_KIND[w.kind]);
@@ -1408,7 +1410,7 @@ const heldAgent = (w) => h("span", { class: "who-live" }, h("i", { class: `dot $
 /** Agents in a session, each with its dot, then the step: "● Howard, ● Marvin (Fixes)". */
 const heldIn = (ws, step) => [ws.map((w, i) => [i ? ", " : null, heldAgent(w)]), step ? ` (${step})` : null];
 
-/** What a wait holds up (spec, BOB-3 gap 5; BOB-121 spec 2.2): a session by who is in it, its own feature's first, then items; a feature and its own session count once; two, then "+N more". */
+/** What a wait holds up (spec, BOB-3 gap 5; BOB-121 spec 2.2): a session by who is in it, its own feature's first, then items, then releases; a feature and its own session count once; two, then "+N more". */
 function heldParts(w) {
   const sessions = [...new Map([...w.holds.sessions, ...w.waiting_sessions].map((ss) => [`${ss.feature} ${ss.kind} ${ss.label}`, ss])).values()]
     .sort((a, b) => (b.feature === w.feature) - (a.feature === w.feature));
@@ -1420,46 +1422,18 @@ function heldParts(w) {
       return who.length ? heldIn(who, step) : step;
     }),
     ...items,
+    ...(w.holds.releases ?? []).map((ref) => `release ${ref}`),
   ];
   if (!parts.length) parts.push(w.feature ?? projectName(w.project));
   return [parts.slice(0, 2).map((x, i) => [i ? ", " : null, x]), parts.length > 2 ? ` +${parts.length - 2} more` : null];
-}
-
-/** On a phone Needs you can fill the first screen: under the Status line, who runs and CI, each opening its section (BOB-121 AC3; Peach, review D). */
-function statusCard(n) {
-  const line = statusLine();
-  if (window.innerWidth > 600) return line;
-  const at = (s) => (ov.rows ?? []).filter((o) => ciWorst(o.ci) === s).map((o) => o.project.name), failed = at("failed"), busy = [...at("running"), ...at("queued")];
-  const ci = failed.length ? `CI failed on ${failed.join(", ")}` : busy.length ? `CI running on ${busy.join(", ")}` : (ov.rows ?? []).some((o) => ciWorst(o.ci)) ? "CI passed" : null;
-  const to = (sel, cls, words) => h("button", { type: "button", class: cls, "data-fk": `now/${sel}`, onclick: () => underHeader($("view").querySelector(sel)) }, words);
-  return h("div", { class: "st-two" }, line, h("div", { class: "banner st-now", dataset: { tone: line?.dataset.tone ?? null } }, to(".ov-now", n ? "on-t" : "muted", n ? `${n} running` : "nobody running"),
-    ci ? [h("span", { class: "muted", "aria-hidden": "true" }, " · "), to(".ov-ci", failed.length ? "bad-t" : busy.length ? "run-t" : "ok-t", ci)] : null));
-}
-
-function viewOverview() {
-  if (svc.projects && !ov.rows && !ov.loading && !ov.error) loadOverview();
-  const now = running();
-  const down = boardError();
-  return [
-    down ? boardDown(down) : null,
-    staleBanners(),
-    h("div", { class: "ov" },
-      statusCard(now.length),
-      h("section", { class: "ov-needs" }, h("h2", null, "Needs you ", h("span", { class: "count", id: "needs-count" }, waitCount() || "")),
-        h("div", { class: "card" }, needsBody(needsItems(), true))),
-      h("div", { class: "ov-side" }, h("section", { class: "ov-now" }, h("h2", null, "Working now ", h("span", { class: "count" }, now.length || "")),
-        workingNow()),
-        ciCard()),
-      h("section", { class: "ov-proj" }, h("h2", null, "Projects"),
-        h("div", { class: "plist", id: "plist" },
-          ov.rows?.length ? ov.rows.map(projectRow) : h("div", { class: "empty-card" }, ov.rows && !down ? "No project's board yet." : down ? "The board's projects couldn't be read." : "Reading the board…")))),
-  ];
 }
 
 /** Working now: a group per project, in project order, with nobody running too; then a group for agents of a project the service doesn't have. */
 function workingNow() {
   const on = running(), queued = workers().filter((w) => w.state === "queued");
   const keys = [...new Set([...knownProjects().map((p) => p.key), ...on.map((w) => w.project), ...queued.map((w) => w.project)])];
+  // Who runs is the laptops' to say: before they have, nobody is said to run.
+  if (state.refreshed === null && !on.length) return h("div", { class: "empty-card" }, "Reading who runs…");
   if (!keys.length) return h("div", { class: "empty-card" }, "No agent is working.");
   return h("div", { class: "card", id: "working" }, keys.map((key) => {
     const here = [...new Set(on.filter((w) => w.project === key).map((w) => w.laptop))];
@@ -1472,7 +1446,7 @@ function workingNow() {
 /** The laptops that stopped reporting within a day, oldest report first. */
 const quietLaptops = () => [...state.laptops.values()].filter((l) => staleReport(l) && brokerNow() - Date.parse(l.at) < REQUEST_MAX_AGE_MS).sort((a, b) => a.at.localeCompare(b.at));
 /**
- * A laptop that stopped reporting, at the top of Overview and Needs you (design/BOB-48/spec.md §1): one banner each, oldest
+ * A laptop that stopped reporting, at the top of Needs you and a project's page; the Overview has it under Problems (design/BOB-48/spec.md §1): one banner each, oldest
  * report first, or one for three or more. Only for a report under a day old, and never while this page itself is cut off.
  */
 function staleBanners() {
@@ -1504,13 +1478,12 @@ function ciWords(wf) {
   if (r.status === "queued") return at ? ["queued ", ago(at)] : "queued";
   return at ? [`${r.status} `, ago(at), " ago"] : r.status;
 }
-/** One workflow: its latest run, then the runs before it as dots, newest first. `project`: its name, "" for a later row of the same one, null to leave the cell out. */
-function ciRow(wf, project) {
+/** One workflow: its latest run, then the runs before it as dots, newest first. */
+function ciRow(wf) {
   const r = wf.runs[0], [mark, tone] = CI_MARK[r.status];
   const link = (cls, ...kids) => h("a", { class: cls, href: r.url, target: "_blank", rel: "noopener" }, ...kids);
   const name = [h("span", { class: `ci-mark${r.status === "running" ? " spin" : ""}`, "aria-hidden": "true" }, mark), h("span", { class: "ci-name" }, h("b", null, wf.name), r.branch ? h("span", { class: "muted" }, ` on ${r.branch}`) : null)];
   return h("li", { class: "ci-row", dataset: { tone, status: r.status } },
-    project === null ? null : h("span", { class: "ci-p" }, project),
     r.url ? link("ci-wf", ...name) : h("span", { class: "ci-wf" }, ...name),
     h("span", { class: "ci-st" }, h("span", { class: "ci-word" }, ciWords(wf)),
       h("span", { class: "muted" }, r.sha ? ` · ${r.sha.slice(0, 7)}` : "", r.agent ? ` · ${shortName(r.agent)}'s land` : "")),
@@ -1520,12 +1493,6 @@ function ciRow(wf, project) {
     })),
     r.url ? link("ci-link", "Run ↗") : null);
 }
-/** Every project's workflows from the board (`OverviewRow.ci`); a project with none has no row, and with none at all there is no card. */
-function ciCard() {
-  const rows = (ov.rows ?? []).flatMap((o) => (o.ci ?? []).filter((wf) => wf.runs.length).map((wf, i) => ciRow(wf, i ? "" : h("a", { href: projectHref(o.project.key) }, o.project.name))));
-  return rows.length ? h("section", { class: "ov-ci" }, h("h2", null, "CI"), h("div", { class: "card" }, h("ul", { class: "ci-list", id: "ci" }, rows))) : null;
-}
-
 /** "2 queued: Luigi, Toad" (spec, BOB-3 gap 2). */
 const queuedLine = (key = null) => { const q = workers().filter((w) => w.state === "queued" && (key === null || w.project === key)); return q.length ? h("p", { class: "more queued" }, `${q.length} queued: `, whoNames(q)) : null; };
 
@@ -1536,9 +1503,14 @@ const humanPerms = () => pendingAll().filter((p) => p.tier === "human");
 /** What the tab and Needs you count: the board's waits and his permissions. */
 const waitCount = () => humanPerms().length + (ov.waits?.length ?? 0);
 const waitId = (w) => `${w.project}/${w.ref}`;
-/** Permissions and the board's waits in one list, oldest first in each group, as { p } or { w }. */
-const needsItems = () => [...humanPerms().map((p) => ({ p, project: permProject(p), since: p.created_at, blocking: true })), ...(ov.waits ?? []).map((w) => ({ w, project: w.project, since: w.since, blocking: w.blocking }))]
-  .sort((a, b) => a.since.localeCompare(b.since));
+/** What holds work comes first, what holds it and is urgent before the rest of it, then what is only urgent, then what can wait (ADR 0022 §4). */
+const tierOf = (x) => (x.blocking ? "hold" : x.urgent ? "urgent" : "rest");
+const TIER_ORDER = { hold: 0, urgent: 1, rest: 2 };
+/** Permissions and the board's waits in one list, in that order, oldest first in each group, as { p } or { w }. */
+const needsItems = () => [...humanPerms().map((p) => ({ p, project: permProject(p), since: p.created_at, blocking: true, urgent: false })), ...(ov.waits ?? []).map((w) => ({ w, project: w.project, since: w.since, blocking: w.blocking, urgent: !!w.urgent }))]
+  .sort((a, b) => TIER_ORDER[tierOf(a)] - TIER_ORDER[tierOf(b)] || b.urgent - a.urgent || a.since.localeCompare(b.since));
+/** An ask's address, `#needs/<ref>`; with its project when another's has the same ref. */
+const needsHref = (key, ref) => `#needs/${ref}${(ov.waits ?? []).some((w) => w.ref === ref && w.project !== key) ? `?project=${key}` : ""}`;
 const permId = (p) => `perm/${p.laptop}/${p.id}`;
 /** "Howard wants Bash: " and its command in monospace, or "Howard asks: " and its question. The whole ask when the laptop sends it, else its preview. */
 const permText = (p) => (p.kind === "question" ? [`${p.name} asks: `, p.ask?.text ?? p.preview] : [`${p.name} wants ${p.tool}: `, h("code", null, p.ask?.text ?? p.preview)]);
@@ -1864,9 +1836,9 @@ function staleSpan(w) {
 /**
  * One thing that needs him (spec 2.2), the same wherever it is listed: badge, text, age, where it is and what it holds
  * up, and its one action. `compact`: no button, opened in place; `page`: the Needs you page, where its context opens
- * too; `before`: the start of Status's span; `project` false leaves its name out.
+ * too; `project` false leaves its name out.
  */
-function needItem(x, { compact = false, page = false, project = true, before = null } = {}) {
+function needItem(x, { compact = false, page = false, project = true } = {}) {
   const { p, w } = x;
   const id = p ? permId(p) : waitId(w), since = p ? p.created_at : w.since;
   const open = state.whole.has(id), answering = !compact && state.answering?.id === id;
@@ -1883,7 +1855,8 @@ function needItem(x, { compact = false, page = false, project = true, before = n
   const holds = p?.orphan ? null : p ? ["holds up ", worker ? heldIn([worker], ss ? declaredStep(worker) : null) : p.name] : w.kind === "bug" ? "blocks use" : ["holds up ", heldParts(w)];
   const meta = [
     where.length ? where.map((y, i) => [i ? " › " : null, y]) : null,
-    p?.orphan ? h("span", { class: "stopped" }, "stopped by a restart ", ago(p.orphan.ended_at), " ago") : x.blocking ? h("span", { class: "holds" }, holds) : before ? "when you have time" : null,
+    p?.orphan ? h("span", { class: "stopped" }, "stopped by a restart ", ago(p.orphan.ended_at), " ago") : x.blocking ? h("span", { class: "holds" }, holds) : null,
+    x.urgent ? h("span", { class: "urgent" }, "urgent") : null,
     w?.asked_by ? `from ${askedBy(w.asked_by)}` : null,
     w ? neededBefore(w) : null,
     p ? `on ${p.laptop}` : null,
@@ -1891,7 +1864,6 @@ function needItem(x, { compact = false, page = false, project = true, before = n
     compact && !open && w?.stale ? ["unchanged ", waitAge(w.stale.changed_at)] : null,
     closed.length ? `${upTo2(closed)} closed on it (need: casper)` : null,
   ].filter(Boolean);
-  const old = before && since < before ? h("span", { class: "before" }, `from before ${stClock(before)}`) : null;
   const whole = open ? [
     p?.ask?.questions.length ? askBlock(p, true) : p?.ask?.cut ? h("span", { class: "cutnote" }, "Cut at the laptop: too long to send whole.") : null,
     w?.recommended ? h("div", { class: "rec" }, h("b", null, "Recommended "), w.recommended.text) : null,
@@ -1915,7 +1887,7 @@ function needItem(x, { compact = false, page = false, project = true, before = n
     h("span", { class: "age", title: `${p ? "asked" : "since"} ${stamp(since)}` }, waitAge(since)),
     w ? fixLine(w) : null,
     whole.length ? h("div", { class: "whole" }, whole) : null,
-    h("div", { class: "m-row" }, h("span", { class: "l-m" }, meta.map((y, i) => [i ? " · " : null, y]), old),
+    h("div", { class: "m-row" }, h("span", { class: "l-m" }, meta.map((y, i) => [i ? " · " : null, y])),
       unchanged || act ? h("span", { class: "m-r" }, unchanged, act ? h("span", { class: "acts" }, act) : null) : null),
     links.length ? h("div", { class: "n-links" }, links) : null,
     page && w ? contextRow(w, id) : null,
@@ -1924,21 +1896,19 @@ function needItem(x, { compact = false, page = false, project = true, before = n
 /** Several names: at most two, then "+N more". */
 const upTo2 = (names) => (names.length > 2 ? `${names.slice(0, 2).join(", ")} +${names.length - 2} more` : names.join(", "));
 
-/** Needs you's two groups and what they are up to date with (spec 2.2). On the Overview what can wait is three, compact. */
-function needsBody(items, overview = false) {
+const COULDNT_WAITS = "What waits on you couldn't be read.";
+/** Needs you's groups and what they are up to date with (spec 2.2; BOB-374): the urgent one only when it has any. */
+function needsBody(items) {
   const unreadWaits = !ov.waits;
-  const couldnt = "What waits on you couldn't be read.";
-  if (unreadWaits && !items.length) return [h("p", { class: "muted", style: "margin:8px 0" }, boardError() ? couldnt : "Reading the board…")];
-  const blocking = items.filter((x) => x.blocking), rest = items.filter((x) => !x.blocking);
+  if (unreadWaits && !items.length) return [h("p", { class: "muted", style: "margin:8px 0" }, boardError() ? COULDNT_WAITS : "Reading the board…")];
   if (!items.length) return [h("p", { class: "st-empty ok" }, "Nothing needs you. Anything new shows here within a minute."), freshLine()];
-  const shown = overview ? rest.slice(0, 3) : rest;
-  const group = (id, tone, name, list, n, opts, none) => h("div", { class: "ngrp", id: `needs-${id}`, dataset: { tone } }, h("h3", null, name, " ", h("span", { class: "count" }, n || "")),
-    list.length ? h("ul", { class: "lines", id: id === "holding" ? "needs" : null }, list.map((x) => needItem(x, opts))) : h("p", { class: "st-empty" }, none));
+  const of = (tier) => items.filter((x) => tierOf(x) === tier), urgent = of("urgent");
+  const group = (id, tone, name, list, none) => h("div", { class: "ngrp", id: `needs-${id}`, dataset: { tone } }, h("h3", null, name, " ", h("span", { class: "count" }, list.length || "")),
+    list.length ? h("ul", { class: "lines", id: id === "holding" ? "needs" : null }, list.map((x) => needItem(x, { page: true }))) : h("p", { class: "st-empty" }, none));
   return [
-    group("holding", "bad", "Holds work up", blocking, blocking.length, { page: !overview }, "Nothing is held up by you."),
-    unreadWaits ? h("p", { class: "st-empty" }, boardError() ? couldnt : "Reading the board…")
-      : group("rest", "", "When you have time", shown, rest.length, { page: !overview, compact: overview }, "Nothing else waits on you."),
-    overview ? h("a", { class: "more", href: "#needs" }, rest.length > 3 ? `${rest.length - 3} more when you have time, and today's answers, on Needs you →` : "Needs you, with today's answers →") : null,
+    group("holding", "bad", "Holds work up", of("hold"), "Nothing is held up by you."),
+    urgent.length ? group("urgent", "warn", "Urgent", urgent) : null,
+    unreadWaits ? h("p", { class: "st-empty" }, boardError() ? COULDNT_WAITS : "Reading the board…") : group("rest", "", "When you have time", of("rest"), "Nothing else waits on you."),
     freshLine(),
   ];
 }
@@ -2019,24 +1989,40 @@ function viewNeeds() {
     staleBanners(),
     h("div", { class: "bar-row" },
       keys.length > 1 ? h("span", { class: "seg filters" }, seg("all", "All projects"), keys.map((k) => seg(k, projectName(k)))) : null,
-      ov.waits ? h("span", { class: "muted" }, `${plural(shown.length, "item")}, oldest first`) : null),
+      ov.waits ? h("span", { class: "muted" }, plural(shown.length, "item")) : null),
+    namedAsk(),
     h("section", { class: "card needs-page" }, needsBody(shown)),
     today.length ? h("section", { id: "needs-answered" }, h("h2", null, "Answered from here today ", h("span", { class: "count" }, today.length)),
       h("ul", { class: "list waits" }, today.map((x) => x.el()))) : null,
-    h("p", { class: "note" }, "Oldest first in each group. Answer here or in the project's conversation: your answer is kept on the item word for word, and the project's lead gets a message. A permission request shows for a day at most, until its worker stops for good; a quiet laptop's requests wait under its banner. A review and a bug open where they are looked at."),
+    h("p", { class: "note" }, "In each group what is urgent first, then the oldest. Answer here or in the project's conversation: your answer is kept on the item word for word, and the project's lead gets a message. A permission request shows for a day at most, until its worker stops for good; a quiet laptop's requests wait under its banner. A review and a bug open where they are looked at."),
   ];
 }
 
-/** `#needs/<ref>` names an ask: whatever project was picked, it is listed, and scrolled to once. */
+/** `#needs/<ref>[?project=<key>]` names an ask: whatever project was picked, it is listed, and scrolled to once. */
 function needsAddress() {
   state.needsScroll = viewName() === "needs" ? hashPath()[1] || null : null;
   if (state.needsScroll) state.waitsProject = "all";
 }
 function needsScroll() {
-  const el = state.needsScroll && [...$("view").querySelectorAll("li.need")].find((li) => li.dataset.ref === state.needsScroll);
+  if (!state.needsScroll) return;
+  const all = [...$("view").querySelectorAll("li.need, .named-ask")].filter((el) => el.dataset.ref === state.needsScroll), key = hashFilter("project");
+  const el = all.find((x) => x.dataset.id === `${key}/${state.needsScroll}`) ?? all[0];
   if (!el) return;
   state.needsScroll = null;
   underHeader(el);
+}
+/** An ask the address names with its project and that no longer waits: what it was and what he said. A held feature's problem leads here (BOB-374). */
+function namedAsk() {
+  const ref = hashPath()[1], key = hashFilter("project");
+  if (!ref || !key || !ov.waits || ov.waits.some((w) => w.project === key && w.ref === ref)) return null;
+  const id = `${key}/${ref}`;
+  if (!questions.has(id)) loadQuestion(key, ref);
+  const q = questions.get(id), a = q?.answer;
+  const option = a?.key ? q.options?.find((o) => o.key === a.key)?.text ?? a.key : null;
+  return h("section", { class: "card waits named-ask", dataset: { ref, id } }, h("div", { class: "top" }, h("b", { class: "id" }, ref), h("span", { class: "muted" }, projectName(key)),
+    q && !q.error && q.state !== "open" ? badge("done", q.state) : null, a ? h("span", { class: "age" }, stAgo(a.at)) : null),
+    !q ? h("p", { class: "muted" }, "Reading the board…") : q.error ? h("p", { class: "muted" }, `${ref} couldn't be read: ${q.error}`)
+      : [h("div", { class: "q" }, q.text), option ? h("div", null, h("span", { class: "muted" }, "You picked "), option) : null, a?.words ? h("blockquote", null, `“${a.words}”`) : null]);
 }
 
 /** An agent working now: who, its state, tokens, then project › feature › session › tasks; it opens its detail row (spec, BOB-3 gap 2). */
@@ -2057,92 +2043,18 @@ function nowLine(w, named = true) {
     ss && svc.projects?.some((p) => p.key === w.project) ? () => openCtx(w.project, ss.feature, w.session, w.name) : null);
 }
 
-/** A project's CI as one word: its worst workflow's, failed, then running or queued, then passed. A cancelled run ranks nothing; with only those it is idle. */
-function ciWorst(ci) {
-  const st = (ci ?? []).filter((wf) => wf.runs.length).map((wf) => wf.runs[0].status);
-  return ["failed", "running", "queued", "passed", "cancelled"].find((x) => st.includes(x)) ?? null;
-}
 /** The asks of a project that hold work up, the oldest first; none while they aren't known. */
 const holdingAsks = (key) => (ov.waits ?? []).filter((w) => w.project === key && w.blocking).sort((a, b) => a.since.localeCompare(b.since));
 /** Where "Waits on you" goes on a project's row: the oldest ask that holds work up, else Needs you for a permission; null when nothing waits. */
 function waitsHref(key, o) {
   const ref = ov.waits ? holdingAsks(key)[0]?.ref : o.waits_on_you;
-  return ref ? `#needs/${ref}` : humanPerms().some((p) => permProject(p) === key) ? "#needs" : null;
+  return ref ? needsHref(key, ref) : humanPerms().some((p) => permProject(p) === key) ? "#needs" : null;
 }
 /** How far a project is, drawn: on its row here, and on its Progress (track.js). */
-const drawing = trackDrawing({ h, s, state, featureHref });
+const drawing = trackDrawing({ h, s, state, featureHref, needsHref });
 const projectRow = (o) => drawing.row(o, { asks: holdingAsks(o.project.key), waits: waitsHref(o.project.key, o) });
 
-// ---------- Status: catch up after hours away (BOB-33; design/BOB-33/spec.md, ADR 0005) ----------
-
-/** This device's last visit, the broker's `at` when Casper said he was caught up: one for every project (ADR 0005 §1). */
-const STATUS_MARK = "bobnet.status.lastVisit";
-/** Sections he opened or folded, per project and section, for the tab's life. */
-const STATUS_OPEN = "bobnet.status.open";
-const SPAN_MS = { "24h": 86_400_000, week: 7 * 86_400_000 };
-/** The read on the marker (`base`: the dot, the Overview's line, the visit span) and, while a chip is pressed, its span's. */
-const stv = { base: null, baseFor: null, wide: null, error: null, errorAt: null, loading: false, again: false, last: 0, timer: null, span: null, showAll: new Set(), scrollFor: null };
-let connDownAt = null;
-
-const markOf = () => { try { return localStorage.getItem(STATUS_MARK); } catch { return null; } };
-function setMark(at) {
-  try { at ? localStorage.setItem(STATUS_MARK, at) : localStorage.removeItem(STATUS_MARK); } catch {}
-}
-const stOpen = () => { try { return JSON.parse(sessionStorage.getItem(STATUS_OPEN) ?? "{}"); } catch { return {}; } };
-function setStOpen(key, open) {
-  const all = stOpen();
-  all[key] = open;
-  try { sessionStorage.setItem(STATUS_OPEN, JSON.stringify(all)); } catch {}
-}
-/** The span pressed: since the visit, 24 h or a week. With no marker, the visit is the last 24 hours. */
-function stSpan() {
-  const span = stv.span ?? "visit";
-  return span === "visit" && !markOf() ? "24h" : span;
-}
-/** Whether the span is the marker read's: the visit, or a first visit's 24 hours. */
-const onBase = () => stSpan() === "visit" || (stSpan() === "24h" && !markOf());
-function stReply() {
-  if (onBase()) return stv.base;
-  return stv.wide?.span === stSpan() ? stv.wide.reply : null;
-}
-
-/** One read for the whole tab, two while a chip is pressed (ADR 0005 §2); what shows stays until the reply. */
-async function loadStatus() {
-  if (stv.loading) return void (stv.again = true);
-  stv.loading = true;
-  stv.last = Date.now();
-  const mark = markOf(), span = stSpan();
-  try {
-    const read = async (since) => {
-      const r = await boardOp({ op: "status", since: new Date(since).toISOString() });
-      if (!Array.isArray(r?.projects)) throw new Error("The board's answer has no status in it.");
-      return r;
-    };
-    const base = await read(mark ?? brokerNow() - SPAN_MS["24h"]);
-    // Kept before the wider read, which may fail alone (a week of every project): the visit and the dot stay true.
-    Object.assign(stv, { base, baseFor: mark });
-    const wide = span === "visit" || onBase() ? null : await read(Date.parse(base.at) - SPAN_MS[span]);
-    Object.assign(stv, { wide: wide ? { span, reply: wide } : null, error: null });
-  } catch (err) {
-    Object.assign(stv, { error: err.message, errorAt: new Date(brokerNow()).toISOString() });
-  } finally {
-    stv.loading = false;
-  }
-  scheduleRender();
-  if (stv.again) {
-    stv.again = false;
-    await loadStatus();
-  }
-}
-/** On board_changed: at most once per 5 s while Status or the Overview shows; otherwise the minute's tick keeps the dot. */
-function statusChanged() {
-  const v = viewName();
-  if (v !== "status" && v !== "overview") return;
-  clearTimeout(stv.timer);
-  const wait = stv.last + 5000 - Date.now();
-  if (wait <= 0) loadStatus();
-  else stv.timer = setTimeout(loadStatus, wait);
-}
+// ---------- What is stuck and what settled, as the Overview and a project's Progress say them (BOB-33; ADR 0005) ----------
 
 /** Times as the page says them: "23:10" today, "Sun 23:10" this week, "Mon 9 Nov" before. */
 const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -2168,21 +2080,9 @@ const stAgo = (iso) => (stAge(iso) === "just now" ? "just now" : `${stAge(iso)} 
 /** A list's whole length: what came and what the board left out past 100. */
 const whole = (row, path, list) => list.length + (row.more?.[path] ?? 0);
 const sessName = (ss) => `${ss.feature} ${stepName(ss)}`;
-const workerName = (id) => workers().find((w) => w.id === id)?.name ?? id;
 const permProject = (p) => workers().find((w) => w.id === p.worker_id)?.project ?? null;
 
-/** What's stuck in a row, as the page lists it: bad first, then newest (spec: What's stuck). */
-function stuckOf(row) {
-  const s = row.stuck;
-  const items = [
-    ...s.runs.map((r) => stuckRun(r)),
-    ...s.ci.map((c) => stuckCi(c)),
-    ...s.idle_sessions.map((x) => ({ tone: "warn", label: "Nobody on it", ref: x.session.feature, text: `${sessName(x.session)} is open with no agent for ${stAge(x.since)}`, meta: null, at: x.since })),
-    ...s.idle_features.map((x) => ({ tone: "warn", label: "No run", ref: x.ref, text: `${x.ref} is In Progress with no open run for ${stAge(x.since)}`, meta: x.title, at: x.since })),
-    ...s.answered_holding.map((x) => stuckAnswered(x)),
-  ];
-  return items.sort((a, b) => (a.tone === b.tone ? b.at.localeCompare(a.at) : a.tone === "bad" ? -1 : 1));
-}
+/** A stuck thing in words: its label, the feature it is on, what happened and since when. */
 function stuckRun(r) {
   const on = r.session ? sessName(r.session) : "other work";
   const said = { failed: ["Run failed", "bad", "failed"], stopped: ["Run stopped", "warn", "was stopped"], lost: ["Run lost", "warn", "was lost"] }[r.outcome];
@@ -2191,343 +2091,19 @@ function stuckRun(r) {
     meta: [r.laptop ? `on ${r.laptop}` : null, r.outcome === "lost" ? "Running when its supervisor restarted; nobody has started it again." : r.reason].filter(Boolean).join(" · ") || null, at: r.ended_at };
 }
 function stuckCi(c) {
-  const land = c.source === "slot" && c.name === "land";
+  // Placed on another laptop it is named for it, "land@ubu1" (ADR 0020).
+  const land = c.source === "slot" ? /^land(?:@(.+))?$/.exec(c.name) : null;
   const sha = c.sha ? (c.url ? h("a", { href: c.url, target: "_blank", rel: "noopener" }, c.sha.slice(0, 8)) : c.sha.slice(0, 8)) : null;
-  const who = c.worker ? workerName(c.worker) : null;
+  const who = c.worker ? workers().find((w) => w.id === c.worker)?.name ?? null : null;
   return land
-    ? { tone: "bad", label: "Land failed", ref: c.session?.feature ?? null, text: `${who ?? "A"}'s land failed`, meta: [[c.name, c.branch].filter(Boolean).join(" · "), sha ? [" · ", sha] : null], at: c.ended_at }
+    ? { tone: "bad", label: "Land failed", ref: c.session?.feature ?? null, text: `${who ? `${who}'s land` : "A land"}${land[1] ? ` on ${land[1]}` : ""} failed`, meta: [[c.name, c.branch].filter(Boolean).join(" · "), sha ? [" · ", sha] : null], at: c.ended_at }
     : { tone: "bad", label: "CI red", ref: c.session?.feature ?? null, text: `${c.name} failed${c.branch ? ` on ${c.branch}` : ""}`, meta: [who, sha ? [who ? " · " : "", sha] : null], at: c.ended_at, ci: true };
 }
 const stuckAnswered = (x) => ({ tone: "warn", label: "Answered, still holding", ref: x.feature, text: `${x.ref} was answered ${stAgo(x.answered_at)}; nothing has started${x.feature ? ` on ${x.feature}` : ""}`, meta: null, at: x.answered_at });
 const settledOf = (x) => (x.kind === "runs" ? stuckRun(x.entry) : x.kind === "ci" ? stuckCi(x.entry) : stuckAnswered(x.entry));
-/** How many are stuck, whole. */
-const stuckCount = (row) => ["runs", "ci", "idle_sessions", "idle_features", "answered_holding"].reduce((n, k) => n + whole(row, `stuck.${k}`, row.stuck[k]), 0);
-
-/** Needs you: the board's waits and his permissions from the snapshots, oldest first; a permission holds work up. */
-function needsOf(rows, all) {
-  const keys = new Set(rows.map((r) => r.project));
-  const waits = rows.flatMap((r) => r.waits.map((w) => ({ w, since: w.since, blocking: w.blocking })));
-  const perms = humanPerms().filter((p) => all || keys.has(permProject(p))).map((p) => ({ p, since: p.created_at, blocking: true }));
-  const list = [...waits, ...perms].sort((a, b) => a.since.localeCompare(b.since));
-  const more = rows.reduce((n, r) => n + (r.more?.waits ?? 0), 0);
-  return { list, count: list.length + more, more, blocking: list.filter((x) => x.blocking).length };
-}
-function verdict(rows) {
-  const stuck = rows.flatMap(stuckOf);
-  const count = rows.reduce((n, r) => n + stuckCount(r), 0);
-  const tone = stuck.some((x) => x.tone === "bad") ? "bad" : count ? "warn" : "ok";
-  const ci = rows.filter((r) => stuckOf(r).some((x) => x.ci)).map((r) => r.name);
-  const done = rows.reduce((n, r) => n + r.done.counts.sessions, 0);
-  const sub = [ci.length ? `CI red${rows.length > 1 ? ` on ${ci.join(", ")}` : ""}` : null, count ? `${count} stuck` : null, `${done} done`].filter(Boolean).join(" · ");
-  return { tone, word: { bad: "Needs a look", warn: "Mostly OK", ok: "Going OK" }[tone], sub, done, stuck: count, ci };
-}
-function caughtUp() {
-  const reply = stReply() ?? stv.base;
-  if (!reply) return;
-  const before = { mark: markOf(), span: stv.span };
-  setMark(reply.at);
-  stv.span = "visit";
-  toast(`Caught up at ${stClock(reply.at)}. This device's next visit starts from here.`, true, () => {
-    setMark(before.mark);
-    stv.span = before.span;
-    loadStatus();
-    render();
-  }, true);
-  loadStatus();
-  render();
-  window.scrollTo(0, 0);
-}
-
-function spanBar(reply, caught) {
-  const mark = markOf(), span = stSpan();
-  const since = reply?.since ?? (mark && span === "visit" ? mark : new Date(brokerNow() - SPAN_MS[span === "visit" ? "24h" : span]).toISOString());
-  const fresh = mark && brokerNow() - Date.parse(mark) < 60_000;
-  const [head, sub] = span === "visit" ? ["Since your last visit", fresh ? `${stClock(mark)}, just now` : `${stClock(mark)}, ${stAgo(mark)}`]
-    : [span === "week" ? "The last week" : "The last 24 hours", `since ${stClock(since)}`];
-  const chipBtn = (key, text) => h("button", { type: "button", "aria-pressed": String(span === key), "data-fk": `status-span/${key}`, onclick: () => { stv.span = key; stv.showAll.clear(); render(); if (!onBase()) loadStatus(); } }, text);
-  const asked = mark && span === "visit" ? Date.parse(mark) : null;
-  const clamped = reply && asked !== null && Date.parse(reply.since) > asked + 60_000;
-  return h("div", { class: "span-bar" },
-    h("div", { class: "when" }, h("b", null, head), h("span", null, sub)),
-    h("div", { class: "seg span-chips", role: "group", "aria-label": "Look back over" },
-      mark ? chipBtn("visit", fresh ? "Since now" : `Since ${stClock(mark)}`) : null, chipBtn("24h", "24 h"), chipBtn("week", "A week")),
-    caught ? h("button", { type: "button", class: "primary caught", "data-fk": "caught", disabled: !(stReply() ?? stv.base) || null, onclick: caughtUp }, "I'm caught up") : null,
-    clamped ? h("p", { class: "span-note" }, `Your last visit was ${stAge(mark)} ago; this shows the last 31 days.`)
-      : !mark ? h("p", { class: "span-note" }, "First visit on this device, so the last 24 hours. From now on it starts at your last “I'm caught up”.")
-      : span !== "visit" ? h("p", { class: "span-note" }, `Widened. Your last visit stays at ${stClock(mark)}.`)
-      : caught ? h("p", { class: "span-note" }, "Opening this page doesn't move it; only I'm caught up does.") : null);
-}
-
-function answers(rows, needsHref, okHref, all) {
-  if (!rows) {
-    const [mark, sub] = stv.error && !stv.loading ? ["–", "The board couldn't be read"] : ["…", "Reading the board…"];
-    return h("div", { class: "answers" }, ["Needs you", "Is it going OK?"].map((lab) =>
-      h("div", { class: "ans", dataset: { tone: "none" } }, h("span", { class: "lab" }, lab), h("b", null, mark), h("span", { class: "sub" }, sub))));
-  }
-  const n = needsOf(rows, all), v = verdict(rows);
-  const ntone = n.blocking ? "bad" : n.count ? "warn" : "ok";
-  return h("div", { class: "answers" },
-    h("a", { class: "ans", href: needsHref, dataset: { tone: ntone } },
-      h("span", { class: "lab" }, "Needs you"),
-      h("b", null, n.count ? String(n.count) : "Nothing"),
-      h("span", { class: "sub" }, n.count ? `${n.blocking} hold${n.blocking === 1 ? "s" : ""} work up · oldest ${stAge(n.list[0]?.since ?? new Date().toISOString())}` : "Nothing waits on you")),
-    h("a", { class: "ans", href: okHref, dataset: { tone: v.tone },
-      onclick: all ? (e) => { e.preventDefault(); document.querySelector(".pcards")?.scrollIntoView({ behavior: "smooth" }); } : null },
-      h("span", { class: "lab" }, "Is it going OK?"),
-      h("b", null, v.word),
-      h("span", { class: "sub" }, v.sub)));
-}
-
 const cutLine = (n, newer, link) => h("p", { class: "note cut" }, `and ${n} more, ${newer ? "newer" : "older"}. The board lists ${newer ? "the oldest" : "the newest"} 100.`, link ? [" ", link] : null);
 
-function statusBanners(reply) {
-  if ($("conn").dataset.state === "down") {
-    return h("div", { class: "banner down" }, `Can't reach the broker since ${stClock(connDownAt ?? new Date().toISOString())}. This is what this device read then; I'm caught up still works.`);
-  }
-  if (!stv.error) return null;
-  return h("div", { class: "banner down" }, h("b", null, "Board unavailable"), h("span", null, reply ? `Showing what it said at ${stClock(reply.at)}.` : stv.error),
-    button("Retry", "", () => { loadStatus(); render(); }));
-}
-/** No reply to draw: it is being read, or it couldn't be and the banner says why. */
-const stUnread = () => h("div", { class: "empty-card" }, stv.error && !stv.loading ? "The board couldn't be read. It is tried again each minute." : "Reading the board…");
-
-function viewStatus() {
-  if (svc.projects && !stv.base && !stv.loading && !stv.error) loadStatus();
-  const [, k, sec] = hashPath();
-  const reply = stReply();
-  if (k && k !== "needs") return statusProject(k, sec, reply);
-  const rows = reply?.projects ?? null;
-  const n = rows ? needsOf(rows, true) : null;
-  return [
-    statusBanners(reply),
-    h("div", { class: "st" },
-      spanBar(reply, true),
-      answers(rows, "#status/needs", "#status", true),
-      !rows ? stUnread()
-        : [
-          h("section", null, h("h2", null, "Projects ", h("span", { class: "count" }, String(rows.length))),
-            rows.length ? h("div", { class: "pcards" }, rows.map(pcard)) : h("div", { class: "empty-card" }, "No project's board on BobNet yet.")),
-          h("section", { id: "status-needs" }, h("h2", null, "Needs you ", h("span", { class: "count" }, String(n.count))),
-            n.count ? h("div", { class: "card st-card" }, h("ul", { class: "lines st-needs" }, n.list.map((x) => needItem(x, { compact: true, before: reply.since }))),
-              n.more ? cutLine(n.more, true, h("a", { href: "#needs" }, "on Needs you")) : null,
-              h("a", { class: "more-t sec-link", href: "#needs" }, "Answer them on Needs you →"))
-              : h("div", { class: "empty-card" }, "Nothing waits on you.")),
-        ],
-      h("div", { class: "caught-foot" },
-        h("button", { type: "button", class: "primary", disabled: !reply || null, onclick: caughtUp }, "I'm caught up"),
-        reply ? h("span", null, `Next time, this page starts at ${stClock(reply.at)}.`) : null)),
-  ];
-}
-
-function pcard(row) {
-  const v = verdict([row]), n = needsOf([row], false), stuck = stuckOf(row), u = row.usage, b = row.backlog;
-  const stat = (lab, val, tone, sub) => h("div", { class: "pstat", dataset: { tone } }, h("span", { class: "lab" }, lab), h("b", null, String(val)), sub ? h("span", { class: "s" }, sub) : null);
-  return h("a", { class: "pcard card", href: `#status/${row.project}`, dataset: { tone: v.tone, project: row.project } },
-    h("div", { class: "top" }, h("span", { class: "name" }, row.name), badge(v.tone === "ok" ? "running" : v.tone === "warn" ? "waiting" : "failed", v.word), h("span", { class: "chev", "aria-hidden": "true" }, "›")),
-    h("div", { class: "pstats" },
-      stat("Needs you", n.count, n.blocking ? "bad" : n.count ? "warn" : null),
-      stat("Done", row.done.counts.sessions, null, row.done.counts.features ? plural(row.done.counts.features, "feature") : null),
-      stat("Stuck", v.stuck, stuck.some((x) => x.tone === "bad") ? "bad" : v.stuck ? "warn" : null),
-      stat("Tokens", fmtTokens(totalTokens(u.tokens)), null, u.lost ? `+ ${u.lost} unknown` : null)),
-    h("div", { class: "pflags" },
-      stuck.filter((x) => x.tone === "bad").map((x) => badge("failed", x.label)),
-      b.thin ? badge("waiting", "backlog thin") : null,
-      b.release && b.release.ready === 0 && b.release.todo > 0 ? badge("ready", `${b.release.ref} has nothing Ready`) : null));
-}
-
-const SECTIONS = ["needs", "done", "stuck", "recurring", "backlog", "usage"];
-function statusProject(k, focus, reply) {
-  const back = h("a", { class: "back", href: "#status" }, "‹ All projects");
-  const row = reply?.projects.find((r) => r.project === k);
-  if (reply && !row) {
-    return [statusBanners(reply), h("div", { class: "st" }, h("div", { class: "p-head" }, back, h("h2", { class: "p-name" }, k)),
-      h("div", { class: "empty-card" }, `No project ${k} on BobNet, or you can't read its board.`))];
-  }
-  const p = svc.projects?.find((x) => x.key === k);
-  const who = [p?.lead ? `lead ${shortName(p.lead)}` : null, p?.po ? `PO ${shortName(p.po)}` : null].filter(Boolean).join(" · ");
-  const wide = window.matchMedia?.("(min-width: 700px)").matches ?? true;
-  const opened = stOpen();
-  return [
-    statusBanners(reply),
-    h("div", { class: "st" },
-      h("div", { class: "p-head" }, back, h("h2", { class: "p-name" }, row?.name ?? p?.name ?? k, who ? [" ", h("span", { class: "muted" }, who)] : null),
-        h("a", { class: "more-t p-link", href: projectHref(k) }, `${row?.name ?? p?.name ?? k}'s page →`)),
-      spanBar(reply, false),
-      answers(row ? [row] : null, `#status/${k}/needs`, `#status/${k}/stuck`, false),
-      row ? h("div", { class: "secs" }, SECTIONS.map((s) => statusSection(k, s, SECTION[s](row, reply), opened[`${k}/${s}`], focus === s || wide)))
-        : stUnread(),
-      h("p", { class: "note foot-note" }, "I'm caught up is on ", h("a", { href: "#status" }, "All projects"), ": this device keeps one last visit for every project.")),
-  ];
-}
-
-/** A section's card: open as he left it, else by width (open from 700 px) or because the route names it. */
-function statusSection(k, sec, body, kept, dflt) {
-  const d = h("details", { class: "sec card", id: `sec-${sec}`, open: (kept ?? dflt) || null, dataset: { sec, tone: body.tone ?? null } },
-    h("summary", { class: "sec-h", "data-fk": `sec/${k}/${sec}` },
-      h("span", { class: "t" }, body.title),
-      h("span", { class: "n", dataset: { tone: body.tone ?? null } }, body.count),
-      h("span", { class: "scope" }, body.scope),
-      h("span", { class: "hl" }, body.headline)),
-    h("div", { class: "sec-b" }, body.el));
-  // Kept only where he went against the default, so a phone turned to a tablet still opens the rest.
-  d.addEventListener("toggle", () => setStOpen(`${k}/${sec}`, d.open === dflt ? undefined : d.open));
-  return d;
-}
-
-const stEmpty = (text, ok) => h("p", { class: `st-empty${ok ? " ok" : ""}` }, text);
 const featLink = (k, ref, label = ref) => h("a", { class: "id", href: featureHref(k, ref) }, label);
-/** A session opens on its feature's page, at its step. */
-const sessLink = (k, ss) => h("a", { class: "id", href: featureHref(k, ss.feature), onclick: () => (scrollAfter = stepId(ss)) }, ss.feature);
-
-const SECTION = {
-  needs(row, reply) {
-    const n = needsOf([row], false);
-    return {
-      title: "Needs you", count: String(n.count), scope: "open now", tone: n.blocking ? "bad" : n.count ? "warn" : "ok",
-      headline: n.count ? `${n.blocking} hold${n.blocking === 1 ? "s" : ""} work up · oldest ${stAge(n.list[0].since)}` : "Nothing waits on you",
-      el: n.count ? [h("ul", { class: "lines st-needs" }, n.list.map((x) => needItem(x, { compact: true, before: reply.since, project: false }))),
-        n.more ? cutLine(n.more, true, h("a", { href: "#needs" }, "on Needs you")) : null,
-        h("a", { class: "more-t sec-link", href: "#needs" }, "Answer them on Needs you →")] : stEmpty("Nothing waits on you.", true),
-    };
-  },
-  done(row, reply) {
-    const k = row.project, d = row.done, c = d.counts, from = stClock(reply.since);
-    const parts = [c.features && `${plural(c.features, "feature")} Done`, `${plural(c.sessions, "session")} closed`, c.lands && plural(c.lands, "land"), c.releases && `${plural(c.releases, "release")} closed`].filter(Boolean);
-    const nothing = !c.sessions && !c.lands && !c.features && !c.releases;
-    const heavy = new Set(row.usage.heavy.map((x) => sessionKey(x.session)));
-    const all = stv.showAll.has(`${k}/sessions`);
-    const sessions = all ? d.sessions : d.sessions.slice(0, 5);
-    return {
-      title: "What got done", count: String(c.sessions), scope: `since ${from}`, tone: null,
-      headline: nothing ? `Nothing closed since ${from}` : parts.join(" · "),
-      el: nothing ? stEmpty(`Nothing closed or landed since ${from}.`) : [
-        d.features.length || d.releases.length ? h("div", { class: "grp" }, h("h3", null, "Moved to Done"),
-          h("ul", { class: "rows" },
-            d.releases.map((r) => h("li", null, badge("done", "release"), h("span", null, h("a", { class: "id", href: tabHref(k, "roadmap") }, r.ref), r.title.replace(/^R\d+ /, "")), h("time", null, stClock(r.closed_at)))),
-            d.features.map((f) => h("li", null, badge(f.type === "bug" ? "bug" : "done", f.type === "bug" ? "bug fixed" : "Done"), h("span", null, featLink(k, f.ref), f.title), h("time", null, stClock(f.at))))),
-          whole(row, "done.features", d.features) > d.features.length ? cutLine(row.more["done.features"], false, h("a", { href: tabHref(k, "roadmap") }, "on the Roadmap")) : null) : null,
-        d.sessions.length ? h("div", { class: "grp" }, h("h3", null, "Sessions closed"),
-          h("ul", { class: "rows sess" }, sessions.map((s) => sessionRow(k, s, heavy.has(sessionKey(s.session)))),
-            d.sessions.length > 5 ? h("li", { class: "show-all" }, h("button", { type: "button", class: "more-t", onclick: () => { all ? stv.showAll.delete(`${k}/sessions`) : stv.showAll.add(`${k}/sessions`); render(); } },
-              all ? "Show fewer" : `Show all ${whole(row, "done.sessions", d.sessions)} sessions`)) : null),
-          all && row.more?.["done.sessions"] ? cutLine(row.more["done.sessions"], false, h("a", { href: featureHref(k, d.sessions.at(-1).session.feature) }, "on its feature's page")) : null) : null,
-      ],
-    };
-  },
-  stuck(row, reply) {
-    const s = stuckOf(row), n = stuckCount(row), from = stClock(reply.since);
-    const settled = row.stuck.settled;
-    const cut = n - s.length;
-    return {
-      title: "What's stuck", count: String(n), scope: "open now", tone: s.some((x) => x.tone === "bad") ? "bad" : n ? "warn" : "ok",
-      headline: n ? [...new Set(s.map((x) => x.label))].join(" · ") : "Nothing stuck",
-      el: [
-        s.length ? h("ul", { class: "rows stuck" }, s.map((x) => h("li", { dataset: { sev: x.tone } },
-          badge(x.tone === "bad" ? "failed" : "waiting", x.label),
-          h("span", { class: "what" }, h("span", null, x.ref ? featLink(row.project, x.ref) : null, x.text), x.meta ? h("span", { class: "m" }, x.meta) : null),
-          h("time", null, `since ${stClock(x.at)}`, x.at < reply.since ? h("span", { class: "before" }, `before ${from}`) : null)))) : stEmpty("Nothing stuck.", true),
-        cut > 0 ? cutLine(cut, false, null) : null,
-        // Kept as he left it: a live report redraws the page every few seconds, and shut it under him.
-        settled.length ? details(`settled:${row.project}`, { class: "settled" }, h("summary", null, `Settled since ${from}: ${whole(row, "stuck.settled", settled)}`),
-          h("ul", { class: "rows" }, settled.map((x) => { const e = settledOf(x); return h("li", null, badge("done", "settled"), h("span", null, e.ref ? featLink(row.project, e.ref) : null, e.text), h("time", null, stClock(x.settled_at))); })),
-          row.more?.["stuck.settled"] ? cutLine(row.more["stuck.settled"], false, null) : null) : null,
-      ],
-    };
-  },
-  // BOB-35 fills row.recurring; until then the section shows and says so (Casper, 2026-11-15).
-  recurring() {
-    return { title: "Recurring problems", count: "–", scope: "", tone: null, headline: "Comes with theme tags (BOB-35)",
-      el: stEmpty("Review findings get a theme when their session closes, from BOB-35 on. Until then this section has nothing to group.") };
-  },
-  backlog(row) {
-    const k = row.project, b = row.backlog, rel = b.release;
-    const ready = whole(row, "backlog.ready", b.ready), none = whole(row, "backlog.no_criteria", b.no_criteria);
-    const about = b.sessions_estimate === null ? "" : `, about ${plural(b.sessions_estimate, "session")}`;
-    const nothingReady = rel && rel.ready === 0 && rel.todo > 0;
-    return {
-      title: "Backlog health", count: b.thin ? "thin" : "OK", scope: "now", tone: b.thin || nothingReady ? "warn" : "ok",
-      headline: `${plural(ready, "Ready feature")} with criteria${about} · ${b.triage.count} in triage`,
-      el: [
-        b.thin ? h("p", { class: "thin" }, `Thin: fewer than 2 Ready features with criteria, and ${rel.ref} has ${rel.todo} more to do.`) : null,
-        h("ul", { class: "rows health" },
-          h("li", null, h("span", { class: "k" }, "Ready, with criteria"), h("span", null, `${plural(ready, "feature")}${b.sessions_estimate === null ? "" : `, about ${plural(b.sessions_estimate, "session")} of work`}`,
-            b.ready.length ? h("span", { class: "m" }, b.ready.map((f, i) => [i ? ", " : "", featLink(k, f.ref), `${f.criteria} criteria`])) : null,
-            row.more?.["backlog.ready"] ? cutLine(row.more["backlog.ready"], false, h("a", { href: tabHref(k, "roadmap") }, "on the Roadmap")) : null)),
-          h("li", null, h("span", { class: "k" }, "No criteria yet"),
-            none ? h("span", null, plural(none, "feature"), h("span", { class: "m" }, b.no_criteria.map((f, i) => [i ? " · " : "", featLink(k, f.ref), f.title])),
-              row.more?.["backlog.no_criteria"] ? cutLine(row.more["backlog.no_criteria"], false, h("a", { href: tabHref(k, "roadmap") }, "on the Roadmap")) : null) : h("span", null, "None")),
-          h("li", null, h("span", { class: "k" }, "In triage"), h("span", null, b.triage.count
-            ? [`${plural(b.triage.count, "item")}, the oldest ${stAge(b.triage.oldest.at)} `, h("a", { class: "id", href: tabHref(k, "triage") }, b.triage.oldest.ref)] : "Nothing to triage")),
-          h("li", { dataset: { warn: String(Boolean(nothingReady)) } }, h("span", { class: "k" }, "Open release"), rel
-            ? h("span", null, h("a", { class: "id", href: tabHref(k, "roadmap") }, rel.ref), `${plural(rel.todo, "feature")} to do`, nothingReady ? ", nothing Ready" : "")
-            : h("span", null, "No open release"))),
-      ],
-    };
-  },
-  usage(row, reply) {
-    const u = row.usage, from = stClock(reply.since), total = totalTokens(u.tokens);
-    const max = Math.max(1, ...u.by_agent.map((a) => totalTokens(a.tokens)));
-    const unknown = (n) => (n === 1 ? "1 run's tokens unknown" : `${n} runs' tokens unknown`);
-    const live = running().filter((w) => w.project === row.project).sort((a, b) => workerTokens(b) - workerTokens(a));
-    const kindOf = (ss) => ss.kind;
-    return {
-      title: "Usage", count: fmtTokens(total), scope: `since ${from}`, tone: u.heavy.length ? "warn" : null,
-      headline: [`${fmtTokens(total)} tokens`, u.lost ? unknown(u.lost) : null, u.heavy.length ? plural(u.heavy.length, "heavy session") : null].filter(Boolean).join(" · "),
-      el: [
-        u.by_agent.length ? h("ul", { class: "rows usage" }, u.by_agent.map((a) => {
-          const n = totalTokens(a.tokens);
-          return h("li", null,
-            h("span", { class: "who-u" }, h("b", null, a.agent), h("span", { class: "m" }, a.role)),
-            h("span", { class: "meter" }, n ? h("i", { style: `width:${Math.max(2, (n / max) * 100)}%` }) : null),
-            h("span", { class: "num" }, n ? fmtTokens(n) : null, a.lost ? h("span", { class: "unk" }, `${n ? "+ " : ""}${plural(a.lost, "run")} unknown`) : null));
-        })) : stEmpty(`No runs ended since ${from}.`),
-        u.lost ? h("p", { class: "note" }, `${unknown(u.lost)}: ${u.lost === 1 ? "it was" : "they were"} running when the supervisor restarted, so ${u.lost === 1 ? "its" : "their"} use was never reported. Not counted as zero.`) : null,
-        u.heavy.length ? h("div", { class: "grp" }, h("h3", null, "Heavier than usual"),
-          h("ul", { class: "rows" }, u.heavy.map((x) => h("li", { dataset: { sev: "warn" } }, badge("waiting", `${(totalTokens(x.tokens) / Math.max(1, totalTokens(x.usual))).toFixed(1)}×`),
-            h("span", null, sessLink(row.project, x.session), `${stepName(x.session)}: ${fmtTokens(totalTokens(x.tokens))} tokens, a ${kindOf(x.session)}'s usual is ${fmtTokens(totalTokens(x.usual))}`))))) : null,
-        live.length ? h("div", { class: "grp" }, h("h3", null, "Running now"), h("p", { class: "note" }, "From the laptops. Counted above when each run ends."),
-          h("ul", { class: "rows running" }, live.map((w) => h("li", null, h("span", { class: "dot on" }), h("span", null, whoName(w), ` ${w.role}`), h("span", { class: "num" }, `${fmtTokens(workerTokens(w))} so far`))))) : null,
-      ],
-    };
-  },
-};
-
-function sessionRow(k, s, heavy) {
-  const c = s.counts;
-  const finds = [c.blockers && plural(c.blockers, "blocker"), c.majors && plural(c.majors, "major"), c.sent_back && `${c.sent_back} sent back`].filter(Boolean);
-  return h("li", { class: "srow", style: `--k: var(--k-${s.session.kind})` },
-    h("span", { class: "kind" }, s.session.kind),
-    h("span", { class: "what" },
-      h("span", null, sessLink(k, s.session), h("b", null, stepName(s.session)), s.closed_by ? ` · ${askedBy(s.closed_by)}` : ""),
-      h("span", { class: "outcome" }, h("span", { class: "need", dataset: { need: s.need } }, s.need === "casper" ? "needs you" : s.need === "answer" ? "waited on an answer" : "need none"),
-        finds.length ? h("span", null, finds.join(", ")) : null,
-        h("span", { class: `tk${heavy ? " heavy" : ""}` }, `${fmtTokens(totalTokens(s.tokens))} tokens`),
-        s.lost ? h("span", { class: "tk heavy" }, `+ ${plural(s.lost, "run")} unknown`) : null),
-      s.summary ? h("span", { class: "sum" }, s.summary) : null),
-    h("time", null, stClock(s.ended_at)));
-}
-
-/** The Overview's one line (BOB-40): the marker read's done and stuck, linking to Status; not drawn while loading or on an error. */
-function statusLine() {
-  const r = stv.base;
-  if (!r || stv.error) return null;
-  const mark = markOf();
-  const v = verdict(r.projects);
-  return h("a", { class: "st-line banner", href: "#status", dataset: { tone: v.tone } },
-    h("span", null, h("b", null, mark ? "Since your last visit" : `Since ${stClock(r.since)}`), mark ? ` (${stAgo(mark)})` : "", ": ",
-      `${v.done} done, ${v.stuck} stuck`, v.ci.length ? `, CI red on ${v.ci.join(", ")}` : ""),
-    h("span", { class: "go" }, "Status →"));
-}
-
-/** After a draw: #status/needs and #status/<project>/<section> land on what they name, once per route. */
-function statusScroll() {
-  if (viewName() !== "status" || stv.scrollFor === location.hash || !stReply()) return;
-  stv.scrollFor = location.hash;
-  const [, k, sec] = hashPath();
-  const el = k === "needs" ? $("status-needs") : sec ? $(`sec-${sec}`) : null;
-  el?.scrollIntoView({ block: "start" });
-}
-
 // ---------- Triage: a project's backlog items, bugs first (capture 4, 5; spec: Triage) ----------
 
 /** "<project>" → { items, releases, error }: the whole triage list, read once and refetched on board_changed. */
@@ -3747,11 +3323,13 @@ function usageCard(reply, p, W) {
 
 function viewUsage() {
   // A first read waits for the socket; a list that failed doesn't hold it back.
-  if (!svc.projects && !svc.error) return [unread()];
+  if (!svc.projects && !svc.error) return [overview.week(), unread()];
   const r = usageRead(null, state.span), weights = r.reply?.weights;
   const retry = () => button("Retry", "", () => { usageRead(null, state.span, true); render(); });
   return [
     svc.projects ? null : boardDown(svc.error),
+    // Where the Overview's week line leads (BOB-359 AC 17).
+    overview.week(),
     h("div", { class: "bar-row u-bar" }, h("span", { class: "u-lab" }, "Weigh by model"), weighSwitch(),
       h("span", { class: "seg", role: "group", "aria-label": "Span" }, SPANS.map((n) => h("button", { type: "button", "aria-pressed": String(state.span === n), "data-fk": `span/${n}`, onclick: () => setSpan(n) }, `${n} days`)))),
     r.error ? h("div", { class: "banner down" }, h("b", null, "Usage couldn't be read"), h("span", null, r.reply ? `${r.error} What shows is from ${clock(new Date(r.read).toISOString())}.` : r.error), retry()) : null,
@@ -4038,12 +3616,29 @@ function rulesSections() {
   ];
 }
 
+// ---------- The Overview (overview.js), and where a problem on it leads ----------
+
+/** A card of a project's Progress to bring into view: the page above it is still being read, so for a few seconds, until he scrolls. */
+let place = null;
+const goPlace = (cls, agent = null) => () => { place = { cls, until: Date.now() + 4000 }; if (agent) state.agentOpen = agent; };
+for (const type of ["wheel", "touchmove", "keydown"]) window.addEventListener(type, () => { place = null; }, { passive: true });
+function placeScroll() {
+  if (!place || screen() !== "progress") return;
+  if (Date.now() > place.until) return void (place = null);
+  underHeader($("view").querySelector(`.prog .${place.cls}`));
+}
+const overview = overviewPage({
+  h, button, state, svc, ov, boardOp, boardDown, boardError, loadOverview, scheduleRender, render, brokerNow, pageLate, freshLine, projectName, knownProjects, plural, clock, WD,
+  running, workingNow, projectRow, quietLaptops, livePending, laptopsOf, needsItems, tierOf, needsHref, permText, permId, waitId, waitKindName: (w) => WAIT_NAME[w.kind], sessionOf, declaredStep, heldParts, stAge, stAgo, sessName, stepId,
+  stuckRun, stuckCi, featureHref, humanPerms, saveWhole, goPlace, scrollTo: (id) => (scrollAfter = id), couldntWaits: COULDNT_WAITS, viewName: () => viewName(),
+});
+
 // ---------- Views ----------
 
 /** Every address that draws, with the menu's item it is under. A link from before them is followed first (addresses.js). */
 const VIEWS = {
-  overview: [viewOverview, "overview"], agents: [viewLaptops, "agents"], needs: [viewNeeds, "needs"], usage: [viewUsage, "usage"],
-  project: [pages.view, "overview"], library: [pages.viewLibrary, "overview"], feature: [viewFeature, "overview"], status: [viewStatus, "overview"], laptops: [viewLaptops, "agents"],
+  overview: [overview.view, "overview"], agents: [viewLaptops, "agents"], needs: [viewNeeds, "needs"], usage: [viewUsage, "usage"],
+  project: [pages.view, "overview"], library: [pages.viewLibrary, "overview"], feature: [viewFeature, "overview"], laptops: [viewLaptops, "agents"],
   // Of the project last looked at, once the projects are read and say which.
   roadmap: [() => [noProjects()], "overview"], features: [() => [noProjects()], "overview"], triage: [() => [noProjects()], "overview"],
 };
@@ -4063,7 +3658,7 @@ function render() {
   drawConn();
   // Capture always has a project (Casper, 2026-11-13): only once the service has one.
   $("capture-open").hidden = !svc.projects?.length;
-  $("view").classList.toggle("wide", ["overview", "feature", "status", "usage", "project", "library"].includes(v));
+  $("view").classList.toggle("wide", ["overview", "feature", "usage", "project", "library"].includes(v));
   // The find box keeps its place and caret while he types and while the laptops report: what it finds is drawn under it.
   const find = document.activeElement;
   if (screen() === "features" && find?.id === "find") {
@@ -4077,9 +3672,9 @@ function render() {
   const fk = document.activeElement?.getAttribute?.("data-fk");
   drawView(draw().filter(Boolean));
   measureAsks();
-  statusScroll();
   usageScroll();
   needsScroll();
+  placeScroll();
   if (box) {
     const again = $("view").querySelector("form.answer textarea");
     again?.focus();
@@ -4134,20 +3729,18 @@ window.addEventListener("hashchange", (e) => {
   followOldLink();
   hashFilters();
   needsAddress();
-  // A toast that stays (I'm caught up's) goes with the tab it was made on.
+  // A toast that stays goes with the tab it was made on.
   if (viewName() !== lastView && $("toast").dataset.keep === "true") $("toast").hidden = true;
   lastView = viewName();
-  stv.scrollFor = null;
   render();
   // Back or Forward between two views of one diagram moves the frame, not the page.
   if (!library.inPlace(e.oldURL ?? "", location.href)) window.scrollTo(0, 0);
-  stv.scrollFor = null;
-  statusScroll();
   if (viewName() === "usage" && hashPath()[1]) state.usageScroll = hashPath()[1];
   usageScroll();
   if (viewName() === "needs") { needsAddress(); needsScroll(); }
   if (scrollAfter) $(scrollAfter)?.closest("li")?.scrollIntoView({ block: "start" });
   scrollAfter = null;
+  placeScroll();
 });
 let lastWidth = window.innerWidth;
 window.addEventListener("resize", () => {
@@ -4164,14 +3757,13 @@ setInterval(() => {
   // An answer's Undo goes once the board no longer takes it back.
   if ([...undoable].filter(([id, u]) => Date.now() >= u.until && undoable.delete(id)).length) scheduleRender();
   // The page itself gone late, with no frame to say so (a phone that slept): Needs you says it.
-  const fresh = document.querySelector(".fresh[data-late]");
+  const fresh = document.querySelector(".fresh[data-late], .ov[data-late]");
   if (fresh && renderTimer === null && fresh.dataset.late !== String(pageLate())) scheduleRender();
 }, 1000);
 
 // ---------- Socket ----------
 
 function setConn(st) {
-  if (st === "down" && $("conn").dataset.state !== "down") connDownAt = new Date().toISOString();
   // Leaving live hides the stale banners (design/BOB-48/spec.md §1): every laptop looks stale to a page cut off.
   if ($("conn").dataset.state === "live" && st !== "live") scheduleRender();
   $("conn").dataset.state = st;
@@ -4297,7 +3889,7 @@ function connect() {
         // One during the first read too: it is read again when that ends (Toad, review C minor 5).
         if (ov.rows || ov.error || ov.loading) loadOverview();
         if (rules.rows) loadRules();
-        statusChanged();
+        overview.changed();
         break;
       case "traffic":
         state.traffic = [f.item, ...state.traffic].slice(0, TRAFFIC_MAX);
@@ -4334,8 +3926,8 @@ connect();
 // Keepalive, and a full refresh every minute for the 24-hour counts.
 setInterval(() => ws?.readyState === WebSocket.OPEN && ws.send('{"t":"ping"}'), 30_000);
 setInterval(() => ws?.readyState === WebSocket.OPEN && (dashboardRid = request("dashboard")), 60_000);
-// The Status tab's dot, on any view (ADR 0005 §2: every 60 s when Status and the Overview aren't showing).
-setInterval(() => ws?.readyState === WebSocket.OPEN && (svc.projects ? (loadStatus(), ov.error ? loadOverview() : null) : loadProjects()), 60_000);
+// A list of projects or an overview that couldn't be read is tried again each minute.
+setInterval(() => ws?.readyState === WebSocket.OPEN && (svc.projects ? (ov.error ? loadOverview() : null) : loadProjects()), 60_000);
 // A kept read that failed is tried again while a page shows it.
 setInterval(() => { for (const e of reads.values()) if (e.error && e.shown() && !e.loading && ws?.readyState === WebSocket.OPEN) void readKept(e); }, 60_000);
 // Waits, hourly: a row goes stale and is flagged with no change on the board to say so (ADR 0011 §2; review A m3).
