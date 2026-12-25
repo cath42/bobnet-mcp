@@ -1,17 +1,25 @@
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { BoardExportV1, type BoardImportReply } from "@bobnet/protocol";
 import type { Logger } from "@bobnet/client/log";
+import { type BoardFile, type BoardFilesV1, splitBoard } from "./board-files.ts";
 
-// The board's nightly backup (ADR 0001 §11): the board's export, written to board.json in a git
-// repository, committed and pushed to its remote. A backup and an exit route, never a second store:
-// nothing reads it back but an import. A night when only exported_at would change commits nothing,
-// but still pushes, so a commit whose push failed goes out without waiting for the board to change.
+// The board's nightly backup (ADR 0001 §11): the board's export, written to a git repository as files of
+// 4 MB in board/ and their list, board.json (BOB-384), committed and pushed to its remote. A backup and an
+// exit route, never a second store: nothing reads it back but board-restore, and that reads a commit, never
+// the folder. A night when only exported_at would change commits nothing, but still pushes, so a commit
+// whose push failed goes out without waiting for the board to change.
 // A night that fails tells the laptop's orchestrator, once: seven nights failed with only the log to say so (BOB-379).
 
 const FILE = "board.json";
-const GIT_TIMEOUT_MS = 30_000;
+const FOLDER = "board";
+/** The list, the files, and those that are gone; unlike naming the folder, it also works when there is none. */
+const ALL = "board*";
+/** A push of the first night's files is about 6 MB. */
+const GIT_TIMEOUT_MS = 120_000;
+/** Reading the last commit's board.json: whole boards from before BOB-384 are 75 MB. */
+const GIT_MAX_BUFFER = 1024 ** 3;
 /** A fetch that hangs would never settle, and no later night would be scheduled. */
 const FETCH_TIMEOUT_MS = 60_000;
 
@@ -30,7 +38,7 @@ export interface BoardBackupOptions {
 
 const git = (args: string[], cwd: string) =>
   new Promise<string>((resolve, reject) =>
-    execFile("git", args, { cwd, encoding: "utf8", timeout: GIT_TIMEOUT_MS }, (err, out, stderr) => (err ? reject(new Error(stderr.trim() || err.message)) : resolve(out))),
+    execFile("git", args, { cwd, encoding: "utf8", timeout: GIT_TIMEOUT_MS, maxBuffer: GIT_MAX_BUFFER }, (err, out, stderr) => (err ? reject(new Error(stderr.trim() || err.message)) : resolve(out))),
   );
 
 /** The next time it is `at` (HH:MM) after `now`, local time. */
@@ -71,18 +79,21 @@ export class BoardBackup {
   async run(): Promise<string | null> {
     const { repo, log } = this.opts;
     try {
-      const parsed = BoardExportV1.safeParse(await this.opts.fetchExport());
+      const fetched = await this.opts.fetchExport();
+      const parsed = BoardExportV1.safeParse(fetched);
       if (!parsed.success) throw new Error(`the export isn't a v1 board export: ${parsed.error.issues[0]?.message ?? "invalid"}`);
       const doc = parsed.data;
-      const path = join(repo, FILE);
-      if (existsSync(path) && sameBoard(readFileSync(path, "utf8"), doc)) {
+      // Split as it came, not as parsed: a newer broker's table that this release doesn't know is backed up too.
+      const { list, files } = splitBoard(fetched as BoardExportV1);
+      if (await this.isCommitted(list)) {
         log.info("board backup: unchanged", { repo, projects: doc.projects.length });
         await this.push();
         return null;
       }
-      writeFileSync(path, `${JSON.stringify(doc, null, 2)}\n`);
-      await this.git(["add", FILE], repo);
-      await this.git(["commit", "--quiet", "-m", `board backup: ${doc.projects.length} projects through event ${doc.last_event_seq}`, "--", FILE], repo);
+      this.write(list, files);
+      // -f: a file that some ignore rule matched would be left out without a word, and the backup not whole.
+      await this.git(["add", "-A", "-f", "--", ALL], repo);
+      await this.git(["commit", "--quiet", "-m", `board backup: ${doc.projects.length} projects through event ${doc.last_event_seq}`, "--", ALL], repo);
       const sha = (await this.git(["rev-parse", "HEAD"], repo)).trim();
       // A laptop's export holds only what its read rules cover, so a partial backup shows here.
       log.info("board backup: committed", { repo, sha, projects: doc.projects.map((p) => p.key), last_event_seq: doc.last_event_seq });
@@ -94,6 +105,33 @@ export class BoardBackup {
       this.tell(`Tonight's board backup failed: ${reason(err)}. ${last ? `The last good one is of ${last}` : "No earlier one was found"}, in ${repo}.`);
       return null;
     }
+  }
+
+  /**
+   * Whether the last commit holds this board, apart from when it was exported: the list has every file's checksum.
+   * The commit, not the folder, so a night whose commit failed is tried again. A whole board.json from before
+   * BOB-384, or one that can't be read, isn't this board.
+   */
+  private async isCommitted(list: BoardFilesV1): Promise<boolean> {
+    const timeless = (l: BoardFilesV1) => JSON.stringify({ ...l, document: { ...l.document, exported_at: "" } });
+    try {
+      return timeless(JSON.parse(await this.git(["show", `HEAD:${FILE}`], this.opts.repo)) as BoardFilesV1) === timeless(list);
+    } catch {
+      return false;
+    }
+  }
+
+  /** The files in place of the last night's. */
+  private write(list: BoardFilesV1, files: BoardFile[]): void {
+    const { repo } = this.opts;
+    rmSync(join(repo, FOLDER), { recursive: true, force: true });
+    // Not recursive: a repository that isn't there is an error, never a new folder.
+    if (files.length > 0) mkdirSync(join(repo, FOLDER));
+    for (const { file, text } of files) {
+      mkdirSync(dirname(join(repo, file)), { recursive: true });
+      writeFileSync(join(repo, file), text);
+    }
+    writeFileSync(join(repo, FILE), `${JSON.stringify(list, null, 2)}\n`);
   }
 
   /** The day of the last backup committed at `ref`; null when git has none to show. */
@@ -132,16 +170,6 @@ function reason(err: unknown): string {
   const { message, cause } = err as Error;
   const line = `${message}${cause instanceof Error && cause.message ? ` (${cause.message})` : ""}`.replace(/\/\/[^/@\s]+@/g, "//").replace(/\s+/g, " ").trim();
   return line.length > 300 ? `${line.slice(0, 299)}…` : line;
-}
-
-/** Whether a committed board.json holds this board, apart from when it was exported. */
-function sameBoard(committed: string, doc: BoardExportV1): boolean {
-  try {
-    const old = JSON.parse(committed) as BoardExportV1;
-    return JSON.stringify({ ...old, exported_at: "" }) === JSON.stringify({ ...doc, exported_at: "" });
-  } catch {
-    return false;
-  }
 }
 
 /** GET /v1/board/export with this laptop's Access service token; `url` is the broker's socket URL. */

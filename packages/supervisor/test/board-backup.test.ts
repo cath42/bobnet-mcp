@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -7,7 +7,9 @@ import { join } from "node:path";
 import type { BoardExportV1 } from "@bobnet/protocol";
 import { describe, expect, it, vi } from "vitest";
 import { BoardBackup, exportFetcher, nextRun } from "../src/board-backup.ts";
+import { joinBoard } from "../src/board-files.ts";
 import { parseSupervisorConfig } from "../src/config.ts";
+import { event, fullBoard, project } from "./board-sample.ts";
 import { quiet } from "./fakes.ts";
 
 // The board's nightly backup (ADR 0001 §11).
@@ -70,7 +72,7 @@ describe("the board's nightly backup", () => {
     let next: unknown = doc(5);
     const backup = new BoardBackup({ repo: dir, at: "03:00", notify: silent, fetchExport: async () => next, log: quiet });
     expect(await backup.run()).toMatch(/^[0-9a-f]{40}$/);
-    expect(JSON.parse(readFileSync(join(dir, "board.json"), "utf8"))).toEqual(doc(5));
+    expect(JSON.parse(readFileSync(join(dir, "board.json"), "utf8"))).toEqual({ format: "bobnet-board-files", version: 1, document: doc(5) });
     next = doc(5, "2026-11-15T03:00:00.000Z");
     expect(await backup.run()).toBeNull();
     next = doc(9, "2026-11-16T03:00:00.000Z");
@@ -112,7 +114,7 @@ describe("the board's nightly backup", () => {
     next = doc(5, "2026-11-15T03:00:00.000Z");
     calls.length = 0;
     expect(await backup.run()).toBeNull();
-    expect(calls).toEqual([["push", "--quiet"]]);
+    expect(calls).toEqual([["show", "HEAD:board.json"], ["push", "--quiet"]]);
     expect(log(dir)).toEqual(["board backup: 0 projects through event 5", "start"]);
     expect(execFileSync("git", ["rev-parse", "HEAD"], { cwd: remote, encoding: "utf8" }).trim()).toBe(sha);
   });
@@ -142,6 +144,90 @@ describe("the board's nightly backup", () => {
     expect(await backup.run()).toMatch(/^[0-9a-f]{40}$/);
     expect(log(dir)).toEqual(["board backup: 0 projects through event 5", "start"]);
     expect(warned).toHaveLength(1);
+  });
+});
+
+describe("the night's files (BOB-384)", () => {
+  const night = async (dir: string, board: unknown) => {
+    const told: string[] = [];
+    const sha = await new BoardBackup({ repo: dir, at: "03:00", fetchExport: async () => board, notify: (body) => told.push(body), log: quiet }).run();
+    return { sha, told };
+  };
+  /** What a commit holds, each file with its size. */
+  const committed = (dir: string, ref = "HEAD") =>
+    new Map(execFileSync("git", ["ls-tree", "-r", "-l", ref], { cwd: dir, encoding: "utf8" }).trim().split("\n").map((l) => [l.split("\t")[1]!, Number(l.split("\t")[0]!.split(/ +/)[3])]));
+  /** The board in a repository's last commit. */
+  const readBack = (dir: string) => {
+    const show = (file: string) => execFileSync("git", ["show", `HEAD:${file}`], { cwd: dir, maxBuffer: 1024 ** 3 });
+    return joinBoard(JSON.parse(show("board.json").toString("utf8")), show).document;
+  };
+  /** To the byte; not toBe on the text, which would print the whole board. */
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+  it("commits and pushes a board past GitHub's 100 MiB a file, in files under 5 MB, and it comes back whole", { timeout: 180_000 }, async () => {
+    const dir = repo();
+    const remote = withRemote(dir);
+    // Few events with long texts, each its own, so that git can't make them one.
+    const long = (n: number) => `${n} `.repeat(900_000).slice(0, 900_000);
+    const board = { ...fullBoard(), projects: [project("demo", "DEMO", { events: Array.from({ length: 120 }, (_, i) => event(i + 1, long(i))) })] };
+    expect(Buffer.byteLength(JSON.stringify(board))).toBeGreaterThan(104_857_600);
+    const { sha, told } = await night(dir, board);
+    expect(told).toEqual([]);
+    expect(execFileSync("git", ["rev-parse", "HEAD"], { cwd: remote, encoding: "utf8" }).trim()).toBe(sha);
+    const files = committed(remote);
+    expect(files.size).toBeGreaterThan(20);
+    expect(Math.max(...files.values())).toBeLessThan(5_000_000);
+    expect(same(readBack(remote), board)).toBe(true);
+  });
+
+  it("commits the new form the first night on a repository whose board.json is the whole board, unchanged or not", async () => {
+    const dir = repo();
+    const board = fullBoard();
+    writeFileSync(join(dir, "board.json"), `${JSON.stringify(board, null, 2)}\n`);
+    execFileSync("git", ["add", "board.json"], { cwd: dir });
+    execFileSync("git", ["commit", "-q", "-m", "board backup: the old form"], { cwd: dir });
+    expect((await night(dir, board)).sha).toMatch(/^[0-9a-f]{40}$/);
+    expect(JSON.parse(readFileSync(join(dir, "board.json"), "utf8")).format).toBe("bobnet-board-files");
+    expect([...committed(dir).keys()]).toEqual(expect.arrayContaining(["board.json", "board/_all/grants-0001.jsonl", "board/demo/events-0001.jsonl"]));
+    expect(same(readBack(dir), board)).toBe(true);
+    expect((await night(dir, { ...board, exported_at: "2026-12-02T10:00:00.000Z" })).sha).toBeNull();
+  });
+
+  it("takes the files of a table that shrinks or empties out of the commit", async () => {
+    const dir = repo();
+    const board = (events: number) => ({ ...doc(5), projects: [project("demo", "DEMO", { events: Array.from({ length: events }, (_, i) => event(i + 1, "x".repeat(900_000))) })] });
+    const files = async (b: unknown) => (await night(dir, b), [...committed(dir).keys()]);
+    expect(await files(board(12))).toEqual(["board.json", "board/demo/events-0001.jsonl", "board/demo/events-0002.jsonl", "board/demo/events-0003.jsonl"]);
+    expect(await files(board(3))).toEqual(["board.json", "board/demo/events-0001.jsonl"]);
+    expect(await files(board(0))).toEqual(["board.json"]);
+    expect(existsSync(join(dir, "board"))).toBe(false);
+    expect(execFileSync("git", ["status", "--porcelain"], { cwd: dir, encoding: "utf8" })).toBe("");
+  });
+
+  it("commits the same board the next night after a commit that failed", async () => {
+    const dir = repo();
+    const lock = join(dir, ".git", "index.lock");
+    writeFileSync(lock, "");
+    expect(await night(dir, fullBoard())).toEqual({ sha: null, told: [expect.stringContaining("Tonight's board backup failed")] });
+    rmSync(lock);
+    expect((await night(dir, fullBoard())).sha).toMatch(/^[0-9a-f]{40}$/);
+    expect(same(readBack(dir), fullBoard())).toBe(true);
+  });
+
+  it("leaves nothing out: a table this release doesn't know, and files an ignore rule names", async () => {
+    const dir = repo();
+    writeFileSync(join(dir, ".git", "info", "exclude"), "*.jsonl\n");
+    const board = fullBoard();
+    Object.assign(board.projects[0]!, { later: [{ a: 1 }] });
+    await night(dir, board);
+    expect([...committed(dir).keys()]).toContain("board/demo/later-0001.jsonl");
+    expect(same(readBack(dir), board)).toBe(true);
+  });
+
+  it("says so when the repository isn't there, and makes no folder in its place", async () => {
+    const gone = join(mkdtempSync(join(tmpdir(), "backup-")), "gone");
+    expect((await night(gone, fullBoard())).told).toEqual([expect.stringMatching(/^Tonight's board backup failed: ENOENT/)]);
+    expect(existsSync(gone)).toBe(false);
   });
 });
 

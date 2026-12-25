@@ -310,7 +310,8 @@ export const SupervisorFile = z.object({
     .optional(),
   /**
    * The board's nightly backup (ADR 0001 §11): at `at` (HH:MM, this laptop's time) the board's export
-   * is written to `board.json` in the git repository `repo` and committed. Never read back but by an import.
+   * is written to the git repository `repo`, as `board.json` and the files it lists, and committed. Never read
+   * back but by `board-restore`.
    */
   board_backup: z
     .object({
