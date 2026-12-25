@@ -155,7 +155,7 @@ describe("links, old and new (c2; AC 15)", () => {
 describe("a project's page (c3; AC 6, 13)", () => {
   it("opens from its row on the Overview, with its name, lead, Library and four tabs, the way back on top", async () => {
     await open("#overview");
-    await go(view().querySelector('.prow[data-project="helix"] .pname a')!.getAttribute("href")!);
+    await go(view().querySelector('.pj[data-project="helix"] h3 a')!.getAttribute("href")!);
     expect([text(".p-h"), text(".p-who"), view().querySelector(".p-who a")!.getAttribute("href")]).toEqual(["Helix", "Lead LeadLAND, on mbp-1. Product owner PoLAND", "#laptops"]);
     expect([text(".p-top .back"), view().querySelector(".p-top .back")!.getAttribute("href")]).toEqual(["‹ Overview", "#overview"]);
     expect([text(".p-lib"), view().querySelector(".p-lib")!.getAttribute("href")]).toEqual(["Library", "#library/helix"]);
@@ -234,17 +234,17 @@ describe("Progress (c4; AC 17)", () => {
     page = { ...page, release: null };
     await open("#project/helix/progress");
     expect(["prel", "pwaits", "prun", "plate", "pci", "plands", "psettled"].map((c) => text(`.${c} > p`))).toEqual([
-      "No open release.", "Nothing here needs you.", "Nobody is running.", "Nobody ran in the last 14 days.", "No check has run yet.", "No land in the last 24 hours.", "No problem settled in the last 14 days."]);
+      "No open release", "Nothing here needs you.", "Nobody is running.", "Nobody ran in the last 14 days.", "No check has run yet.", "No land in the last 24 hours.", "No problem settled in the last 14 days."]);
   });
 
   it("an older broker without lands, plans or checks: each isn't known, never none", async () => {
     delete page["lands"];
     delete page["tracks"];
     const overview = world.reads["overview"]!;
-    world.reads["overview"] = (op) => ({ projects: (overview(op) as { projects: Array<Record<string, unknown>> }).projects.map(({ ci: _, ...row }) => row) });
+    world.reads["overview"] = (op) => ({ projects: (overview(op) as { projects: Array<Record<string, unknown>> }).projects.map(({ ci: _, ...row }) => ({ ...row, open: [feat("LAND-50", "In Progress", "Edit a tract", { open_since: iso(300) })] })) });
     await open("#project/helix/progress");
     expect(text(".plands p")).toBe("Its lands aren't known: this BobNet doesn't send them yet.");
-    expect(text(".prog-plan")).toBe("Its planned sessions aren't known: this BobNet doesn't send them yet.");
+    expect(text(".prel .of-s")).toBe("Its sessions aren't known: this BobNet doesn't send them yet.");
     expect(text(".pci p")).toBe("Its checks aren't known: this BobNet doesn't send them.");
   });
 

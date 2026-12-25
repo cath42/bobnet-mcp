@@ -38,8 +38,6 @@ beforeEach(() => {
   });
 });
 const group = (k: string) => view().querySelector(`.now-p[data-project="${k}"]`)!;
-const row = (k: string) => view().querySelector(`.prow[data-project="${k}"]`)!;
-const cells = (k: string) => texts(".pc", row(k));
 const helixLive = () => snapshot([worker({ id: "w_p", name: "Picard", role: "lead", project: "helix", session: "LAND-50 build Fixes" }), worker({ id: "w_h", name: "Howard", role: "builder", project: "helix", session: "LAND-50 build Fixes", state: "waiting-approval" }), worker({ id: "w_m", name: "Marvin", role: "qa", project: "helix", session: "LAND-50 build Fixes" })]);
 
 describe("the Overview (BOB-179)", () => {
@@ -83,36 +81,6 @@ describe("the Overview (BOB-179)", () => {
     report("mbp-1", snapshot([worker({ id: "w_s", name: "Writer", project: "sandbox" })]));
     await settle();
     expect(group("sandbox").querySelector(".a-detail")).not.toBeNull();
-  });
-
-  it("Projects: the current release and its own count, what waits for his close, who is on what; the whole row opens its page (c3; AC5)", async () => {
-    world.laptops = [{ laptop: "mbp-1", at: iso(0), snapshot: helixLive() }];
-    waits = [wait("Q-261", { blocking: true }), wait("DRAFT-118", { kind: "bug", blocking: true, since: iso(50) }), wait("Q-1")];
-    await open("#overview");
-    expect(cells("helix")).toEqual([
-      "Helix ›mbp-1 · lead LeadLAND · PO PoLANDCI running3 running",
-      "ReleaseR2 Edit and audit1 of 6 features doneR1 all done: waiting for your close",
-      "Open nowLAND-50Edit a tractPicard, Howard, Marvin on itand 1 more open",
-      "NextWaits on you: Q-261, DRAFT-118none Ready yet",
-      "Backlog9 items3 bugs · oldest 14 days",
-    ]);
-    expect(cells("bobnet").slice(0, 4)).toEqual([
-      "BobNet ›lead LeadBOB · PO PoBOBCI failednobody running",
-      "ReleaseR2 Start a session from the UI0 of 1 feature doneR1 all done: waiting for your close",
-      "Open nowBOB-121Dashboard redesignnobody on it now",
-      "NextReady: BOB-52Stop or reset",
-    ]);
-    expect(cells("vitals")[1]).toBe("Releaseno open release");
-    expect(row("helix").querySelector("a.warn-t")!.getAttribute("href")).toBe("#project/helix/roadmap");
-    // The row's own link, and a tap between its cells' links.
-    expect(row("helix").querySelector(".pname a")!.getAttribute("href")).toBe("#project/helix/progress");
-    expect(readFileSync(join(import.meta.dirname, "../public/style.css"), "utf8")).toContain('.prow .pname a::after { content: ""; position: absolute; inset: 0;');
-    await click(row("helix").querySelector(".meter"));
-    expect(location.hash).toBe("#project/helix/progress");
-    await go("#overview");
-    await click(row("helix").querySelector("a.warn-t.v"));
-    await go("#needs");
-    expect(view().querySelector('.seg.filters [aria-pressed="true"]')!.textContent).toBe("Helix 3");
   });
 
   it("has who runs and CI per project, the quiet laptop's banner and the Status line (c4; AC3)", async () => {
@@ -172,22 +140,26 @@ describe("the Overview (BOB-179)", () => {
   });
 
   it("a project's CI is its worst workflow's: failed, then running or queued, then passed; a cancelled run ranks nothing (c6)", async () => {
-    await open("#overview");
-    const pill = async (...statuses: string[]) => {
-      rows["bobnet"]!["ci"] = ciOf(...statuses);
-      changed("bobnet");
-      await settle();
-      const p = row("bobnet").querySelector<HTMLElement>(".ci-pill");
-      return p && [p.textContent, p.dataset["tone"]];
-    };
-    expect(await pill("running", "failed", "passed")).toEqual(["CI failed", "bad"]);
-    expect(await pill("passed", "running")).toEqual(["CI running", "run"]);
-    expect(await pill("queued")).toEqual(["CI queued", "idle"]);
-    expect(await pill("passed", "queued")).toEqual(["CI queued", "idle"]);
-    expect(await pill("cancelled", "passed")).toEqual(["CI passed", "ok"]);
-    expect(await pill("cancelled", "failed")).toEqual(["CI failed", "bad"]);
-    expect(await pill("cancelled")).toEqual(["CI cancelled", "idle"]);
-    expect(await pill()).toBeNull();
+    const width = window.innerWidth, at = (n: number) => Object.defineProperty(window, "innerWidth", { value: n, configurable: true, writable: true });
+    rows["helix"]!["ci"] = [];
+    try {
+      at(390);
+      await open("#overview");
+      const said = async (...statuses: string[]) => {
+        rows["bobnet"]!["ci"] = ciOf(...statuses);
+        changed("bobnet");
+        await settle();
+        return text(".st-now")!.replace("nobody running", "").replace(" · ", "");
+      };
+      expect(await said("running", "failed", "passed")).toBe("CI failed on BobNet");
+      expect(await said("passed", "running")).toBe("CI running on BobNet");
+      expect(await said("passed", "queued")).toBe("CI running on BobNet");
+      expect(await said("cancelled", "passed")).toBe("CI passed");
+      expect(await said("cancelled", "failed")).toBe("CI failed on BobNet");
+      expect(await said()).toBe("");
+    } finally {
+      at(width);
+    }
   });
 
   it("says how long an item is unchanged as its age reads, once when it is opened, its links last (c7; Daisy m6)", async () => {

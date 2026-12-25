@@ -6,6 +6,7 @@
 import { libHref, oldLink as oldLinkOf, projectHref, tabHref } from "./addresses.js";
 import { libraryPages } from "./library.js";
 import { PAGE_DAYS, projectPages } from "./project.js";
+import { trackDrawing } from "./track.js";
 
 const state = {
   peers: [],
@@ -2056,47 +2057,21 @@ function nowLine(w, named = true) {
     ss && svc.projects?.some((p) => p.key === w.project) ? () => openCtx(w.project, ss.feature, w.session, w.name) : null);
 }
 
-const cell = (label, ...kids) => h("div", { class: "pc" }, h("span", { class: "lab" }, label), ...kids);
-
 /** A project's CI as one word: its worst workflow's, failed, then running or queued, then passed. A cancelled run ranks nothing; with only those it is idle. */
 function ciWorst(ci) {
   const st = (ci ?? []).filter((wf) => wf.runs.length).map((wf) => wf.runs[0].status);
   return ["failed", "running", "queued", "passed", "cancelled"].find((x) => st.includes(x)) ?? null;
 }
-/** What of a project's waits holds work up: the board's refs, then his permissions there, three at most. */
-function blockedBy(key, o) {
-  const refs = ov.waits ? ov.waits.filter((w) => w.project === key && w.blocking).sort((a, b) => a.since.localeCompare(b.since)).map((w) => w.ref) : o.waits_on_you ? [o.waits_on_you] : [];
-  const perms = humanPerms().filter((p) => permProject(p) === key).length;
-  const all = [...refs, ...(perms ? [plural(perms, "permission")] : [])];
-  return all.length > 3 ? `${all.slice(0, 3).join(", ")} +${all.length - 3} more` : all.join(", ");
+/** The asks of a project that hold work up, the oldest first; none while they aren't known. */
+const holdingAsks = (key) => (ov.waits ?? []).filter((w) => w.project === key && w.blocking).sort((a, b) => a.since.localeCompare(b.since));
+/** Where "Waits on you" goes on a project's row: the oldest ask that holds work up, else Needs you for a permission; null when nothing waits. */
+function waitsHref(key, o) {
+  const ref = ov.waits ? holdingAsks(key)[0]?.ref : o.waits_on_you;
+  return ref ? `#needs/${ref}` : humanPerms().some((p) => permProject(p) === key) ? "#needs" : null;
 }
-/** One project's row: five cells, the project, Release, Open now, Next and Backlog; the whole row opens its page (notes 34; spec 2.1). */
-function projectRow(o) {
-  const p = o.project, r = o.release, open = o.open[0], next = o.next_ready, b = o.backlog;
-  const on = open ? onFeature(p.key, open.ref) : [], here = running().filter((w) => w.project === p.key).length;
-  const ci = ciWorst(o.ci), blocked = blockedBy(p.key, o);
-  const toTriage = () => (state.triage = { filter: "all", all: false });
-  // The name's link covers the row (style.css); a tap between the cells' own links opens it too.
-  return h("div", { class: "card prow", dataset: { project: p.key }, onclick: (e) => { if (!e.target.closest("a, button")) location.hash = projectHref(p.key); } },
-    h("div", { class: "pc pname" }, h("a", { href: projectHref(p.key) }, p.name, h("span", { class: "chev", "aria-hidden": "true" }, " ›")),
-      p.library ? h("a", { class: "plib", href: libHref(p.key) }, "Library") : null,
-      h("span", { class: "muted" }, [...laptopsOf(p.key), p.lead ? `lead ${shortName(p.lead)}` : null, p.po ? `PO ${shortName(p.po)}` : null].filter(Boolean).join(" · ")),
-      h("span", { class: "pmini" }, ci ? h("span", { class: "ci-pill", dataset: { tone: CI_MARK[ci][1], status: ci } }, `CI ${ci}`) : null, h("span", { class: "muted" }, here ? `${here} running` : "nobody running"))),
-    cell("Release", r
-      ? [h("span", { class: "v" }, h("b", null, r.ref), " ", r.title.replace(new RegExp(`^${r.ref}\\s+`), "")), meterOf(r.features.done, r.features.total), h("span", { class: "muted" }, `${r.features.done} of ${plural(r.features.total, "feature")} done`)]
-      : h("span", { class: "muted" }, "no open release"),
-      (o.done_unclosed ?? []).map((x) => h("a", { href: tabHref(p.key, "roadmap"), class: "warn-t" }, `${x.ref} all done: waiting for your close`))),
-    cell("Open now", open
-      ? [h("a", { href: featureHref(p.key, open.ref), class: "v clamp" }, h("span", { class: "id" }, open.ref), open.title),
-         on.length ? h("span", { class: "on-t" }, whoNames(on), " on it") : h("span", { class: "muted" }, "nobody on it now"),
-         o.open.length > 1 ? h("a", { href: tabHref(p.key, "roadmap"), class: "muted" }, `and ${o.open.length - 1} more open`) : null]
-      : h("span", { class: "muted" }, "no feature open")),
-    cell("Next", blocked ? h("a", { href: "#needs", class: "v warn-t", onclick: () => (state.waitsProject = p.key) }, `Waits on you: ${blocked}`) : null,
-      next ? h("span", { class: "muted clamp" }, blocked ? "Then Ready: " : "Ready: ", h("a", { class: "id", href: featureHref(p.key, next.ref) }, next.ref), next.title) : h("span", { class: "muted" }, "none Ready yet")),
-    cell("Backlog", b.items
-      ? [h("a", { href: tabHref(p.key, "triage"), class: "v", onclick: toTriage }, plural(b.items, "item")), h("span", { class: "muted" }, `${plural(b.bugs, "bug")} · oldest ${age(b.oldest)}`)]
-      : h("span", { class: "muted" }, "nothing to triage")));
-}
+/** How far a project is, drawn: on its row here, and on its Progress (track.js). */
+const drawing = trackDrawing({ h, s, state, featureHref });
+const projectRow = (o) => drawing.row(o, { asks: holdingAsks(o.project.key), waits: waitsHref(o.project.key, o) });
 
 // ---------- Status: catch up after hours away (BOB-33; design/BOB-33/spec.md, ADR 0005) ----------
 
@@ -3925,8 +3900,8 @@ function runTokens(r, w, weights, unknown = "tokens unknown") {
 }
 const library = libraryPages({ h, button, keptRead, scheduleRender, toast, brokerNow: () => brokerNow() });
 const pages = projectPages({
-  h, button, state, svc, ov, library, tabs: { roadmap: viewRoadmap, features: viewFeatures, triage: viewTriage }, workers, running, keptRead, usageRead, usageTz,
-  render, loadOverview, loadRoadmap, roadmapOf, unread, noProjects, boardError, staleBanners, knownProjects, shortName, poOf, plural, meterOf, releaseName,
+  h, button, state, svc, ov, library, drawing, holdingAsks, tabs: { roadmap: viewRoadmap, features: viewFeatures, triage: viewTriage }, workers, running, keptRead, usageRead, usageTz,
+  render, loadOverview, loadRoadmap, roadmapOf, unread, noProjects, boardError, staleBanners, knownProjects, shortName, poOf, plural, releaseName,
   whereStands, onFeature, whoNames, ranName, featureHref, featLink, runningOf, needsItems, needItem, ciRow, cutLine, whole, settledOf, sessionKey, stepName, span, ago,
   clock, stClock, details, localDay, dayStart, brokerNow, wordDay, fmtTokens, tokensWord, usageSoFar, usageFigures, weighSwitch, runOutcome, runFigure, runTokens, withLive,
 });

@@ -3,6 +3,7 @@
 // here too, since it has the same head. One class per part, named by what it is, so a restyle is CSS first (BOB-363).
 
 import { TABS, libHref, projectHref, tabHref } from "./addresses.js";
+import { releaseIn } from "./track.js";
 
 /** How far back the page looks: its sessions, what settled, its usage. */
 export const PAGE_DAYS = 14;
@@ -12,8 +13,8 @@ const FIRST = { sessions: 8, lands: 6, settled: 6 };
 /** On the dashboard's own helpers and state; `tabs` draws Roadmap, Features and Triage, each from the project's record. */
 export function projectPages(app) {
   const {
-    h, button, state, svc, ov, library, tabs, workers, running, keptRead, usageRead, usageTz, render, loadOverview, loadRoadmap, roadmapOf,
-    unread, noProjects, boardError, staleBanners, knownProjects, shortName, poOf, plural, meterOf, releaseName, whereStands, onFeature,
+    h, button, state, svc, ov, library, drawing, holdingAsks, tabs, workers, running, keptRead, usageRead, usageTz, render, loadOverview, loadRoadmap, roadmapOf,
+    unread, noProjects, boardError, staleBanners, knownProjects, shortName, poOf, plural, releaseName, whereStands, onFeature,
     whoNames, ranName, featureHref, featLink, runningOf, needsItems, needItem, ciRow, cutLine, whole, settledOf, sessionKey, stepName, span, ago,
     clock, stClock, details, localDay, dayStart, brokerNow, wordDay, fmtTokens, tokensWord, usageSoFar, usageFigures, weighSwitch,
     runOutcome, runFigure, runTokens, withLive,
@@ -117,17 +118,13 @@ export function projectPages(app) {
     ];
   }
 
-  /**
-   * The current release and how far it is. `.prog-plan` is BOB-373's: the open feature's sessions, from `page.tracks`
-   * (ProjectPage.tracks, one track per open feature). An older broker sends none, which is said, never drawn as no plan.
-   */
+  /** The current release and how far it is, as on the Overview's row: its figures, a block per feature, and what is open with its sessions (track.js). */
   function releaseCard(key, page, reading) {
-    const rel = page?.release;
+    const rel = page?.release, row = ov.rows?.find((o) => o.project.key === key), features = page ? roadmapOf(key)?.features : null;
+    const releaseOf = (ref) => { const f = features?.find((x) => x.ref === ref); return f ? f.release : row ? releaseIn(row, ref) : undefined; };
     return card("prel", "Current release", null, [tabHref(key, "roadmap"), "Roadmap"],
-      !page ? reading("Its release") : rel
-        ? [h("div", { class: "rel-line" }, h("b", null, releaseName(rel)), h("span", { class: "muted" }, `${rel.features.done} of ${plural(rel.features.total, "feature")} done`)), meterOf(rel.features.done, rel.features.total)]
-        : muted("No open release."),
-      page ? h("div", { class: "prog-plan" }, page.tracks ? null : muted("Its planned sessions aren't known: this BobNet doesn't send them yet.")) : null,
+      !page ? reading("Its release") : [rel ? h("div", { class: "rel-line" }, h("b", null, releaseName(rel))) : null,
+        drawing.progress(key, { release: rel, tracks: page.tracks, open: row?.open ?? null, releaseOf, asks: holdingAsks(key) })],
       (page?.done_unclosed ?? []).map((x) => h("p", { class: "warn-t" }, `${releaseName(x)}: all done, waiting for your close. `, h("a", { href: tabHref(key, "roadmap") }, "Close it on the Roadmap →"))));
   }
   /** Its next feature can't start: the PO's to act on, so it is said here and not only on Triage. */

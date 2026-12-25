@@ -89,7 +89,7 @@ describe("a project's page (BOB-182)", () => {
     expect(text(".p-h")).toBe("Helix");
     expect(text(".p-title .muted")).toBe("Lead LeadLAND, on mbp-1. Product owner PoLAND");
     expect(texts(".prog h3")).toEqual(["Current release", "Needs you 2", "Agents running 1", "Features in R2 5", "Sessions last 14 days", "Checks", "Lands last 24 hours", "Settled by itself last 14 days", "Usage last 14 days"]);
-    expect(text(".rel-line")).toBe("R2 Edit and audit1 of 6 features done");
+    expect([text(".rel-line"), text(".prel .rl-n")]).toEqual(["R2 Edit and audit", "1 of 6 features done17%"]);
     expect(text(".prun .l-who")).toBe("Howard howard");
     expect(text(".prun .l-path")).toBe("LAND-50Fixes");
     // Holds work up first, whichever is older; compact, on the Needs you page they are answered.
@@ -145,7 +145,7 @@ describe("a project's page (BOB-182)", () => {
     await open("#project/bobnet");
     expect(text(".prel .warn-t")).toBe("R1 Central backlog view: all done, waiting for your close. Close it on the Roadmap →");
     expect(card("prel").querySelector(".warn-t a")!.getAttribute("href")).toBe("#project/bobnet/roadmap");
-    expect(text(".rel-line")).toBe("R2 Start a session from the UI0 of 1 feature done");
+    expect([text(".rel-line"), text(".prel .rl-n")]).toEqual(["R2 Start a session from the UI", "0 of 1 features done0%"]);
     expect(texts(".flist li")).toEqual(["BOB-6Start a session from the UIdraft · no criteria yet"]);
     expect(text(".prog-unready")).toBe("Nothing in R2 is ReadyIts next feature needs criteria before a session can start. That is PoBOB's.");
     world.laptops = helixRuns();
@@ -162,7 +162,7 @@ describe("a project's page (BOB-182)", () => {
     page["helix"]!["release"] = null;
     changed("helix");
     await settle();
-    expect(text(".prel p.muted")).toBe("No open release.");
+    expect(text(".prel .pj-0")).toBe("No open release");
     expect(view().querySelector(".flist")).toBeNull();
   });
 
@@ -210,7 +210,7 @@ describe("a project's page (BOB-182)", () => {
   it("is where the CI card's and the Overview's project names go (c10)", async () => {
     await open("#overview");
     expect($("ci").querySelector(".ci-p a")!.getAttribute("href")).toBe("#project/bobnet/progress");
-    expect([...view().querySelectorAll(".prow")].map((r) => r.querySelector('a[href^="#project/"]')?.getAttribute("href"))).toEqual(["#project/bobnet/progress", "#project/helix/progress"]);
+    expect([...view().querySelectorAll(".pj")].map((r) => r.querySelector('a[href^="#project/"]')?.getAttribute("href"))).toEqual(["#project/bobnet/progress", "#project/helix/progress"]);
     await go("#usage");
     expect([...view().querySelectorAll(".u-name")].map((a) => a.getAttribute("href"))).toEqual(["#project/bobnet/progress", "#project/helix/progress"]);
   });

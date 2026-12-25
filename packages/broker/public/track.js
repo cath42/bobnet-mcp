@@ -1,0 +1,115 @@
+// How far a project is, drawn (BOB-373; design/BOB-359/spec.md, "A project's row"): the current release as a block per
+// feature under its figures, and each open feature's sessions as a line of stops. The Overview's row and the project's
+// Progress show the same drawing. A session is on the line only because it was declared or is in the recorded plan
+// (ADR 0022 §1): nothing here guesses one.
+
+import { projectHref, tabHref } from "./addresses.js";
+
+const MARKS = { done: "M7 12.5l3.4 3.4L17 9", now: "M9.5 7.2v9.6l7.6-4.8z", grow: "M12 7.5v9M7.5 12h9" };
+const STATE = { done: "done", current: "now", planned: "plan" };
+const SAID = { done: "done", now: "going on now", plan: "planned" };
+
+/** 100% only when every feature is done. */
+export const share = ({ done, total }) => (!total ? 0 : done >= total ? 100 : Math.min(99, Math.round((done / total) * 100)));
+const nth = (n) => `${n}${n % 100 > 10 && n % 100 < 14 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
+const NO_PLAN = "No plan recorded.";
+const allDone = (r) => r.features.total > 0 && r.features.done >= r.features.total;
+const listed = (names) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]);
+/** A track's sessions; a planned one only with the plan it is in. */
+const sessionsOf = (t) => t.sessions.filter((s) => s.state !== "planned" || t.plan);
+
+/** What the line says, in one sentence: its bold start, then the rest. */
+export function sayTrack(t) {
+  const all = sessionsOf(t), names = (state) => all.filter((s) => s.state === state).map((s) => `${s.kind} ${s.label}`);
+  const now = names("current"), left = names("planned");
+  const end = t.plan ? (t.plan.final ? "The plan is final." : "More may be added.") : NO_PLAN;
+  const rest = (n, last) => (n ? `, then ${n} more planned. ${end}` : t.plan.final ? `, ${last}. ${end}` : `, last planned. ${end}`);
+  if (now.length) return [`Now ${listed(now)}`, t.plan ? rest(left.length, now.length > 1 ? "the last ones" : "the last one") : `. ${NO_PLAN}`];
+  if (left.length) return [`Next ${left[0]}`, rest(left.length - 1, "the last one")];
+  if (!all.length) return ["", `No session yet. ${end}`];
+  if (!t.plan) return ["", `Nothing running. ${NO_PLAN}`];
+  return ["", t.plan.final ? "Nothing running. The plan is final, and all of it is done." : `Nothing running, nothing more planned. ${end}`];
+}
+
+/** On the dashboard's own helpers. */
+export function trackDrawing({ h, s, state, featureHref }) {
+  const mark = (d) => (d ? s("svg", { viewBox: "0 0 24 24" }, s("path", { d })) : null);
+  const cap = (text) => text[0].toUpperCase() + text.slice(1);
+
+  /** The figures over the picture: a block of the same width per feature, so what is filled is the percentage; `open` of them are open. */
+  function figures({ done, total }, open) {
+    const flag = s("svg", { class: `rt-flag${done >= total ? " on" : ""}`, viewBox: "0 0 14 28", width: 14, height: 28 }, s("path", { class: "pole", d: "M2 3v23" }), s("path", { class: "cloth", d: "M2 4h10l-3 4 3 4H2z" }));
+    return h("div", { class: "rl" },
+      h("p", { class: "rl-n" }, h("span", null, h("b", null, done), " of ", h("b", null, total), " ", h("span", { class: "u" }, "features done")), h("b", { class: "rl-p" }, `${share({ done, total })}%`)),
+      h("div", { class: `rt${total > 40 ? " many" : ""}`, "aria-hidden": "true" }, Array.from({ length: total }, (_, i) => h("i", { class: i < done ? "done" : i < done + open ? "open" : null })), flag));
+  }
+
+  /** The sessions as stops, in order. After the last planned one the line goes on, dotted, to a plus (more may be added) or ends at a bar (final); with no plan it stops at the last declared one. */
+  function line(t) {
+    const stops = sessionsOf(t).map((x) => ({ st: STATE[x.state], kind: x.kind, label: x.label }));
+    if (!stops.length) return null;
+    if (t.plan) stops.push({ st: t.plan.final ? "final" : "grow" });
+    return h("ol", { class: "ss", style: `--n:${stops.length}` }, stops.map((x, i) =>
+      h("li", { dataset: { st: x.st, l: i ? x.st : "", r: stops[i + 1]?.st ?? "" }, title: x.kind ? `${cap(x.kind)} ${x.label}, ${SAID[x.st]}` : null },
+        h("span", { class: "ss-m", "aria-hidden": "true" }, mark(MARKS[x.st])),
+        x.kind ? [h("span", { class: "ss-n" }, cap(x.kind), " ", h("span", null, x.label)), h("span", { class: "vh" }, `, ${SAID[x.st]}`)]
+          : [h("span", { class: "ss-n", "aria-hidden": "true" }, x.st === "grow" ? ["maybe ", h("span", null, "more")] : "final"), h("span", { class: "vh" }, x.st === "grow" ? "More may be added" : "The plan is final")])));
+  }
+
+  /**
+   * A feature's sessions, whole panel a link to it. `place`: "17th" in its release, or the release it is in when that isn't
+   * the one drawn; null when that isn't known. `at`: where its block is, 0 to 1, for the panel's point.
+   */
+  function panel(key, t, { place, at, held }) {
+    const [bold, rest] = t.sessions ? sayTrack(t) : ["", "Its sessions aren't known: this BobNet doesn't send them yet."];
+    return h("div", { class: `of${held ? " held" : ""}${at === null ? "" : " at"}`, style: at === null ? null : `--at:${at.toFixed(4)}`, dataset: { feature: t.feature } },
+      h("a", { class: "of-t", href: featureHref(key, t.feature) }, place ? h("span", { class: "of-n" }, place) : null, h("span", { class: "of-x" }, h("b", null, t.feature), " ", t.title)),
+      t.sessions ? line(t) : null, h("p", { class: "of-s" }, bold ? h("b", null, bold) : null, rest.replace(NO_PLAN, ""), rest.endsWith(NO_PLAN) ? h("span", { class: "np" }, NO_PLAN) : null));
+  }
+
+  /**
+   * The release and what is open in it. `tracks`: the read's, or undefined from an older broker, when `open` stands in for
+   * them without their sessions (null: what is open isn't known either). `releaseOf(ref)`: an open feature's release, null for none, undefined when it isn't known.
+   * `asks`: the project's waits that hold work, oldest first.
+   */
+  function progress(key, { release, tracks, open, releaseOf, asks }) {
+    const all = tracks ?? (open ?? []).map((f) => ({ feature: f.ref, title: f.title, sessions: null }));
+    const here = release ? all.filter((t) => releaseOf(t.feature) === release.ref) : [], away = all.filter((t) => !here.includes(t));
+    // Asks that name a feature, or a session of one, hold it.
+    const held = (ref) => asks.some((w) => w.feature === ref || w.holds?.items?.includes(ref) || w.holds?.sessions?.some((x) => x.feature === ref));
+    const f = release?.features, done = release && allDone(release);
+    // The ask that holds the next release is this one's approval; without one, he closes it on the Roadmap.
+    const approval = done ? asks.find((w) => w.holds?.releases?.length) : null;
+    return [
+      release ? (f.total ? figures(f, here.length) : h("p", { class: "pj-0" }, "No features in it yet")) : null,
+      done ? doneBox(key, null, approval) : null,
+      ...here.map((t, i) => panel(key, t, { place: nth(f.done + 1 + i), at: i ? null : (f.done + 0.5) / f.total, held: held(t.feature) })),
+      ...away.map((t) => { const r = releaseOf(t.feature); return panel(key, t, { place: r === undefined ? null : r ?? "no release", at: null, held: held(t.feature) }); }),
+      !tracks && !open ? h("p", { class: "pj-0" }, "What is open isn't known") : release ? (!all.length && !done && f.total ? h("p", { class: "pj-0" }, "No feature open") : null) : h("p", { class: "pj-0" }, "No open release"),
+    ];
+  }
+  /** A release with every feature done and not closed: his to approve. */
+  const doneBox = (key, ref, ask) => h("a", { class: "pj-w", href: ask ? `#needs/${ask.ref}` : tabHref(key, "roadmap") }, h("b", null, `${ref ? `${ref} all` : "All"} done.`), ` Waits for your approval${ask ? `, ${ask.ref}` : ""}`);
+
+  /** A project's row on the Overview: its name and release, how far it is, what's next. `waits`: where "Waits on you" goes, or null. */
+  function row(o, { asks, waits }) {
+    const p = o.project, r = o.release, next = o.next_ready, road = tabHref(p.key, "roadmap");
+    // The name's link covers the row (style.css); a tap between its other links opens the project too.
+    return h("div", { class: "card pj", dataset: { project: p.key }, onclick: (e) => { if (!e.target.closest("a, button")) location.hash = projectHref(p.key); } },
+      h("div", { class: "pj-h" }, h("h3", null, h("a", { href: projectHref(p.key) }, p.name)),
+        r ? h("a", { class: "pj-r", href: road }, h("b", null, r.ref), " ", r.title.replace(new RegExp(`^${r.ref}\\s+`), "")) : null,
+        waits ? h("a", { class: "pj-ask", href: waits, onclick: () => (state.waitsProject = p.key) }, "Waits on you") : null),
+      (o.done_unclosed ?? []).map((x) => doneBox(p.key, x.ref, null)),
+      progress(p.key, { release: r, tracks: o.tracks, open: o.open, releaseOf: (ref) => releaseIn(o, ref), asks }),
+      h("a", { class: "pj-n", href: next ? featureHref(p.key, next.ref) : road }, h("span", { class: "pj-k" }, "Next"),
+        next ? h("span", { class: "pj-x" }, h("b", null, next.ref), " ", next.title) : h("span", { class: "pj-x muted" }, "Nothing Ready yet")));
+  }
+
+  return { row, progress };
+}
+
+/** An open feature's release on an Overview row. One that isn't in `open` is there because its last session closed in the current release (ADR 0022 §1). */
+export function releaseIn(o, ref) {
+  const f = o.open.find((x) => x.ref === ref);
+  return f ? f.release : o.release?.ref;
+}

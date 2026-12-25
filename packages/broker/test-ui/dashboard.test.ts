@@ -1240,20 +1240,13 @@ describe("the overview: needs you, working now, projects (BOB-3 #7)", () => {
     expect(lines[2]!.querySelector(".l-path")!.textContent).toBe("Other work (no session)");
   });
 
-  it("gives each project the overview has a row: release, open now and who is on it, next, backlog; none for a laptop's board alone", () => {
-    const rows = [...$("plist").querySelectorAll(".prow")];
+  it("gives each project the overview has a row: release, what is open, what waits, next; none for a laptop's board alone", () => {
+    const rows = [...$("plist").querySelectorAll(".pj")];
     expect(rows.map((r) => r.getAttribute("data-project"))).toEqual(["bobnet"]);
-    const cells = [...rows[0]!.querySelectorAll(".pc")].map((c) => c.textContent);
-    expect(cells).toEqual([
-      "BobNet ›mbp-1 · lead Mario · PO Peach2 running",
-      "ReleaseR1 Central backlog view2 of 10 features done",
-      "Open nowBOB-3The roadmap across projectsLuigi on itand 1 more open",
-      "NextWaits on you: Q-4, Q-5, BOB-31Then Ready: BOB-9Move Helix's board",
-      "Backlog13 items2 bugs · oldest 4 days",
-    ]);
-    expect(rows[0]!.querySelector(".pname a")!.getAttribute("href")).toBe("#project/bobnet/progress");
-    expect(rows[0]!.querySelector('a[href="#feature/bobnet/BOB-3"]')).not.toBeNull();
-    expect(rows[0]!.querySelector('a[href="#project/bobnet/triage"]')).not.toBeNull();
+    const said = (sel: string) => rows[0]!.querySelector(sel)!.textContent;
+    expect([said("h3"), said(".pj-r"), said(".rl-n"), said(".pj-ask"), said(".pj-n")]).toEqual(["BobNet", "R1 Central backlog view", "2 of 10 features done20%", "Waits on you", "NextBOB-9 Move Helix's board"]);
+    expect(rows[0]!.querySelector("h3 a")!.getAttribute("href")).toBe("#project/bobnet/progress");
+    expect(rows[0]!.querySelector('.of a[href="#feature/bobnet/BOB-3"]')).not.toBeNull();
     expect(view().textContent).not.toContain("Backlog.md");
     expect(view().textContent).not.toMatch(/\$\d/);
   });
@@ -1274,9 +1267,10 @@ describe("the overview: needs you, working now, projects (BOB-3 #7)", () => {
     expect($("needs-n").textContent).toBe("");
     expect([...$("working").querySelectorAll(".a-line")]).toEqual([]);
     expect($("working").textContent).toContain("Nobody is running.");
-    const cells = [...view().querySelectorAll('.prow[data-project="bobnet"] .pc')].map((c) => c.textContent);
-    expect(cells[2]).toBe("Open nowno feature open");
-    expect(cells[3]).toBe("NextReady: BOB-9Move Helix's board");
+    const row1 = view().querySelector('.pj[data-project="bobnet"]')!;
+    expect(row1.querySelector(".pj-ask")).toBeNull();
+    expect(row1.querySelector(".pj-0")!.textContent).toBe("No feature open");
+    expect(row1.querySelector(".pj-n")!.textContent).toBe("NextBOB-9 Move Helix's board");
   });
 
   it("hints that a question of Casper's is answered through the orchestrator, as Now did", async () => {
@@ -2970,7 +2964,7 @@ describe("a project the service doesn't have (ADR 0012 §2, BOB-193)", () => {
   /** The projects the Overview's rows open. */
   const rows = async () => {
     await go("#overview");
-    return [...$("plist").querySelectorAll(".prow")].map((r) => r.getAttribute("data-project"));
+    return [...$("plist").querySelectorAll(".pj")].map((r) => r.getAttribute("data-project"));
   };
 
   beforeAll(async () => {
@@ -2981,7 +2975,7 @@ describe("a project the service doesn't have (ADR 0012 §2, BOB-193)", () => {
   it("is on no list and no page, a listed one with no releases is", async () => {
     await go("#overview");
     await answer([bobnet, athletic]);
-    expect([...$("plist").querySelectorAll(".prow")].map((r) => r.getAttribute("data-project"))).toEqual(["bobnet", "athletic"]);
+    expect([...$("plist").querySelectorAll(".pj")].map((r) => r.getAttribute("data-project"))).toEqual(["bobnet", "athletic"]);
     expect(await rows()).toEqual(["bobnet", "athletic"]);
     // Neither its CI nor its board's work, on any page that draws a laptop's board.
     expect(view().textContent).not.toMatch(/alexa|sandbox/);
@@ -3014,8 +3008,7 @@ describe("a project the service doesn't have (ADR 0012 §2, BOB-193)", () => {
     await go("#overview");
     await read("sandbox", [bobnet, athletic, service("sandbox", "SAN")]);
     expect($("plist").textContent).toContain("sandbox");
-    // Its laptop's board is drawn with it: which laptop it runs on is that board's.
-    expect(view().querySelector('.prow[data-project="sandbox"] .pname')!.textContent).toContain("mbp-1");
+    expect(view().querySelector('.pj[data-project="sandbox"] h3')!.textContent).toBe("sandbox");
     expect(await rows()).toContain("sandbox");
     await read("not-known", [bobnet, athletic]);
     expect(view().textContent).not.toMatch(/sandbox/);
@@ -3059,7 +3052,7 @@ describe("a project the service doesn't have (ADR 0012 §2, BOB-193)", () => {
     await go("#overview");
     await read("bobnet", [bobnet, athletic]);
     expect(view().querySelector(".banner.down")).toBeNull();
-    expect([...$("plist").querySelectorAll(".prow")].map((r) => r.getAttribute("data-project"))).toEqual(["bobnet", "athletic"]);
+    expect([...$("plist").querySelectorAll(".pj")].map((r) => r.getAttribute("data-project"))).toEqual(["bobnet", "athletic"]);
   });
 });
 
@@ -3680,7 +3673,7 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
     expect(view().querySelector(".banner.down")!.textContent).toBe("Board unavailableThe board is down");
     expect(refs("needs-holding")).toEqual(["Q-1"]);
     expect(item("Q-1").querySelector(".l-m")!.textContent).toBe("BobNet › BOB-3 · holds up BOB-3 · from Mario");
-    expect([...$("plist").querySelectorAll(".prow")].map((r) => r.getAttribute("data-project"))).toEqual(["bobnet", "helix"]);
+    expect([...$("plist").querySelectorAll(".pj")].map((r) => r.getAttribute("data-project"))).toEqual(["bobnet", "helix"]);
     expect($("working").querySelector(".l-path")!.textContent).toBe("LAND-50build 2");
     await go("#needs");
     expect(segs()).toEqual(["All projects 1", "BobNet 1", "Helix 0"]);
