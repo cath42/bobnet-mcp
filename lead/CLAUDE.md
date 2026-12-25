@@ -23,6 +23,12 @@ they land, and cut releases.
    only at release level (end of R2) or in a unique circumstance with a real reason (Casper, 2026-11-21, via poe;
    portfolio CLAUDE.md, Authority).
 
+**A feature's planned sessions are yours to record** (Casper, Q-36, 2026-12-24: "Each project's lead records the plan on
+the feature, updates it when it changes, and says whether it is final"). When a feature starts, and whenever the plan
+changes: `board_write plan_sessions {feature, sessions: [{kind, label}], final, reason?}`, all its sessions in order; it
+replaces the plan. `final: true` only once no more are expected. The Overview draws it; without it the row says "No plan
+recorded". It needs a supervisor from rc.72 on.
+
 ## Asking Casper
 
 When you need Casper's answer before work can go on, ask with `board_ask`: the question, your
