@@ -47,7 +47,8 @@ The screens are `design/BOB-359/spec.md` and `design/BOB-363/spec.md`. Most of w
 4. **A new grant flag for the plan.** Rejected: the `sessions` flag is already held by every project's lead, and
    by the session POs who close the reviews that change a plan.
 5. **A history of weekly readings.** Rejected: one reading and its reset give the pace (§2).
-6. **The time of every context call on the wire.** Rejected: the dashboard needs one number (§3).
+6. **Growth worked out by the dashboard,** from the points and times it gets for the chart. Rejected: a long run's
+   points are thinned to 400, so its last 10 minutes would be approximate (§3).
 7. **A session marked "fix" when it is spawned.** Rejected: a build often holds fixes and new work together
    (BOB-121's builds B to E). The findings and the tasks runs declare already tell them apart (§5).
 8. **A finding counted on every set-up in the reviewed build.** Rejected: a Helix build has up to 27 set-ups, so
@@ -138,6 +139,11 @@ The pace uses `read_at`, not now, so an old reading doesn't look better as it ag
 - **Starting context** is `ctx[0]` when `ctx_even` is true: the first call is always kept (BOB-195). Without
   `ctx_even` it is `ctx[0]` only if `calls` equals `ctx.length`; otherwise it isn't known. For a resumed run it is
   what that run started from. Nothing is added.
+- **Context over time.** The approved page draws context against the clock, and `ctx` has no times.
+  `WorkerSnapshot.ctx_at` gives them: whole seconds since `started_at`, one for each point of `ctx`, thinned with it.
+  Without it (an older supervisor) the page draws call by call, as today's charts do.
+- **The last checkpoint's age,** which that page also shows, is `WorkerSnapshot.checkpoint_at`, kept in memory beside
+  the checkpoint.
 - **Tokens of a resumed run.** `WorkerRun.usage` starts from the resumed session's earlier total, not zero, and
   the row written at launch holds the same total. Net of the baseline that is exactly the run's own tokens, from
   its first call, and a restart no longer counts the session twice.
@@ -253,7 +259,7 @@ prototype lists the lands, and no read does; `status` only counts them. The `pro
 
 | Pair | What happens |
 |---|---|
-| Older supervisor, new broker and page | No week line, growth, `stalled` or `idle`: the page says there is no reading yet, and draws no such flag or problem. |
+| Older supervisor, new broker and page | No week line, growth, times, `stalled` or `idle`: the page says there is no reading yet, draws context call by call, and shows no such flag or problem. |
 | New supervisor, older broker | The report's new fields are dropped. `plan_sessions` and an edit with the new fields are refused. **An `ask` with `urgent` or `holds_releases` is taken and the two are lost silently**, because `ask` isn't strict. So the broker goes first. |
 | Older client or supervisor tools, new broker | No `plan_sessions`. An `ask` with the new fields already works, since the tool sends it as given; an edit with them is refused by the tool itself. |
 | A page left open | It ignores the new fields until it is reloaded. |
@@ -341,6 +347,8 @@ QuestionRecord.urgent?: boolean;  QuestionRecord.holds_releases?: string[];
 ```ts
 // protocol/src/frames.ts, WorkerSnapshot
 grew_10m: z.number().int().nonnegative().nullable().optional(),   // sent for a running worker only
+ctx_at: z.array(z.number().int().nonnegative()).max(400).optional(),   // seconds since started_at, one per point of ctx
+checkpoint_at: z.string().max(40).nullable().optional(),
 stalled: z.boolean().optional(),
 idle: z.boolean().optional(),
 // protocol/src/frames.ts, LaptopSnapshot
@@ -349,7 +357,8 @@ weekly: z.object({ used: z.number().nonnegative(), resets_at: z.string().max(40)
 
 - In `supervisor/src/store.ts`: `usage_readings (window TEXT PRIMARY KEY, utilization REAL NOT NULL, resets_at TEXT
   NOT NULL, at TEXT NOT NULL)`, with `readings(): Readings` and `saveReading(r)`. `Supervisor.usage` loads from it.
-- In `supervisor/src/worker.ts`: `WorkerRun.ctxAt: number[]`, and `grewIn(ctx, at, now, windowMs = 600_000): number |
+- In `supervisor/src/worker.ts`: `WorkerRun.ctxAt: number[]` (epoch ms, one per entry of `ctx`; `callsOf` runs both
+  through the same `downsample`), and `grewIn(ctx, at, now, windowMs = 600_000): number |
   null`, exported for its test.
 - The resumed tokens: `WorkerRunOptions.baseline: Usage`, which `WorkerRun.usage` starts from as a copy; `launch`
   stores `{ cum: baseline, base: baseline }`. Two tests: a resumed run's tokens in the snapshot after its first call
