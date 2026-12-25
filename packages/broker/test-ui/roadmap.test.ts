@@ -88,7 +88,7 @@ describe("where a feature stands on the Roadmap (BOB-184)", () => {
 describe("what a roadmap reads (BOB-184 c6; Toad, review D minor 2)", () => {
   it("a project's page reads no overview of its project; the Roadmap does, and on a change while it shows", async () => {
     await open("#project/bobnet");
-    expect(text(".prel .flist li[data-ref='BOB-51'] .left")).toBe("6 of 11 criteria and 5 of 14 tasks left");
+    expect(text(".pfeats .flist li[data-ref='BOB-51'] .left")).toBe("6 of 11 criteria and 5 of 14 tasks left");
     const n = lists("bobnet");
     changed("bobnet");
     await settle(600);

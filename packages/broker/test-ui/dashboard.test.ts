@@ -146,10 +146,10 @@ beforeAll(async () => {
 describe("Now's parts on the Overview (BOB-5 as built 3)", () => {
   beforeAll(() => go("#now"));
 
-  it("connects to its own host, shows live once rendered, and opens the Overview on #now, Now gone from the tabs", () => {
+  it("connects to its own host, shows live once rendered, and opens the Overview on #now; the menu is its four items", () => {
     expect(FakeSocket.last.url).toMatch(/\/v1\/ws$/);
     expect($("conn").dataset["state"]).toBe("live");
-    expect([...$("tabs").querySelectorAll(":scope > a")].map((a) => a.textContent!.replace(/\d+$/, "").trim())).toEqual(["Overview", "Needs you", "Status", "Roadmap", "Features", "Triage", "Usage"]);
+    expect([...$("tabs").children].map((a) => [a.tagName, a.textContent!.replace(/\d+$/, "").trim()])).toEqual([["A", "Overview"], ["A", "Agents"], ["A", "Needs you"], ["A", "Usage"]]);
     expect($("tabs").querySelector("[aria-current]")!.getAttribute("href")).toBe("#overview");
     expect($("working").textContent).toContain("records-agent");
     expect(view().textContent).not.toMatch(/\$\d/);
@@ -172,28 +172,6 @@ describe("Now's parts on the Overview (BOB-5 as built 3)", () => {
     expect(deny.disabled).toBe(false);
     ws.frame({ t: "report", laptop: "mbp-1", at: iso(0), snapshot: dashboard.laptops[0]!.snapshot });
     await settle();
-  });
-});
-
-describe("Roadmap", () => {
-  it("puts features in columns by where they stand, agents on their feature, accepted ones folded", async () => {
-    await go("#roadmap");
-    // Below desktop width (the test window is 1024px), empty columns are left out.
-    const cols = [...view().querySelectorAll(".col-h")].map((c) => c.textContent);
-    expect(cols).toEqual(["Shaping1", "Building1", "Accepted1"]);
-    const building = view().querySelectorAll(".col")[1]!;
-    expect(building.textContent).toContain("LAND-41");
-    expect(building.textContent).toContain("records-agent");
-    expect(view().textContent).toContain("Show all 1");
-    expect(view().textContent).toContain("Drafts, not yet placed 1");
-    expect(view().querySelector(".feed i")).toBeNull();
-  });
-
-  it("opens a feature's page from its card", async () => {
-    (view().querySelector(".col .kc") as HTMLElement).click();
-    await settle();
-    expect(location.hash).toBe("#feature/helix/LAND-42");
-    await go("#roadmap");
   });
 });
 
@@ -476,25 +454,11 @@ describe("laptops that stopped reporting, dead requests and a stuck board outbox
     reply({ ...dashboard, laptops: [], boards: [] });
     await settle();
     expect($("laptops").querySelector(".empty")!.textContent).toBe("No laptop has reported in the last 30 days.");
-    await go("#roadmap");
-    expect(view().textContent).not.toContain("Switch to a company");
     reply({ ...dashboard, boards: [] });
     for (const b of dashboard.boards) FakeSocket.last.frame({ t: "board", ...b });
     await settle();
     await go("#laptops");
     expect($("laptops").querySelector(".empty")).toBeNull();
-  });
-});
-
-describe("live frames", () => {
-  it("takes a new board", async () => {
-    await go("#roadmap");
-    const ws = FakeSocket.last;
-    const next = structuredClone(board);
-    next.backlog.items.push(item("LAND-43", "Draft", { type: "increment", title: "Switch to a company" }));
-    ws.frame({ t: "board", laptop: "mbp-1", at: iso(0), board: next });
-    await settle();
-    expect(view().querySelectorAll(".col")[0]!.textContent).toContain("Switch to a company");
   });
 });
 
@@ -552,13 +516,15 @@ describe("the roadmap from the board, and Casper's gates (BOB-7)", () => {
   it("reads the service's projects again when one it doesn't know changes, and draws a project that left nowhere, its board still here (ADR 0012 §2, BOB-193)", async () => {
     // The first read's, answered as the page connected.
     for (const f of pending("projects")) answered.add(f.rid);
-    await go("#roadmap");
-    expect(view().querySelector(".col-h")).not.toBeNull();
+    await go("#overview");
+    expect($("working").textContent).toContain("helix");
     FakeSocket.last.frame({ t: "board_changed", project: "bobnet", seq: 1, refs: [] });
     reply(pending("projects")[0]!, { projects: [{ key: "bobnet", name: "BobNet", prefix: "BOB", draft_prefix: null, lead: "Mario@mbp-1", po: "Peach@mbp-1", repos: [] }] });
     await settle();
-    expect(view().querySelector(".col-h")).toBeNull();
-    expect([...view().querySelectorAll(".bar-row > b")].map((b) => b.textContent)).toEqual(["BobNet"]);
+    await go("#roadmap");
+    // The one project left, whatever this device last looked at.
+    expect(location.hash).toBe("#project/bobnet/roadmap");
+    expect(view().querySelector(".p-h")!.textContent).toBe("BobNet");
   });
 
   it("numbers releases and features in their order, folds done ones and a closed release, and puts features in no release last", async () => {
@@ -592,7 +558,7 @@ describe("the roadmap from the board, and Casper's gates (BOB-7)", () => {
     expect(sections[0]!.querySelector(".counts-line")!.textContent).toBe("2 backlog items1 open bugoldest 3 days");
     const none = sections[3]!;
     expect(none.querySelector(".counts-line")!.textContent).toBe("3 backlog items1 open bugoldest 5 days");
-    expect(none.querySelector(".counts-line a")!.getAttribute("href")).toBe("#triage/bobnet");
+    expect(none.querySelector(".counts-line a")!.getAttribute("href")).toBe("#project/bobnet/triage");
   });
 
   it("leaves the no-release counts line out when the board doesn't count it, and shows the section for items alone", async () => {
@@ -650,7 +616,7 @@ describe("the roadmap from the board, and Casper's gates (BOB-7)", () => {
   it("turns the gates on behind Edit your gates, naming the PO for anything else", async () => {
     (view().querySelector(".gates-btn") as HTMLButtonElement).click();
     await settle();
-    expect(location.hash).toBe("#roadmap/bobnet/edit");
+    expect(location.hash).toBe("#project/bobnet/roadmap/edit");
     await lists();
     expect(view().querySelector(".banner.editing")!.textContent).toContain("Anything else is a request to Peach.");
     const select = view().querySelector('select[aria-label="Release of BOB-7"]') as HTMLSelectElement;
@@ -958,7 +924,7 @@ describe("triage and capture (BOB-8)", () => {
   it("puts an item in a release or takes it out behind Edit your gates, at once, with Undo (c8-gates-backlog-item)", async () => {
     (view().querySelector(".gates-btn") as HTMLButtonElement).click();
     await settle();
-    expect(location.hash).toBe("#triage/bobnet/edit");
+    expect(location.hash).toBe("#project/bobnet/triage/edit");
     await lists();
     expect(view().querySelector(".banner.editing")!.textContent).toContain("Everything else on an item is Peach's triage.");
     const select = view().querySelector('select[aria-label="Release of BOB-130"]') as HTMLSelectElement;
@@ -1285,9 +1251,9 @@ describe("the overview: needs you, working now, projects (BOB-3 #7)", () => {
       "NextWaits on you: Q-4, Q-5, BOB-31Then Ready: BOB-9Move Helix's board",
       "Backlog13 items2 bugs · oldest 4 days",
     ]);
-    expect(rows[0]!.querySelector(".pname a")!.getAttribute("href")).toBe("#project/bobnet");
+    expect(rows[0]!.querySelector(".pname a")!.getAttribute("href")).toBe("#project/bobnet/progress");
     expect(rows[0]!.querySelector('a[href="#feature/bobnet/BOB-3"]')).not.toBeNull();
-    expect(rows[0]!.querySelector('a[href="#triage/bobnet"]')).not.toBeNull();
+    expect(rows[0]!.querySelector('a[href="#project/bobnet/triage"]')).not.toBeNull();
     expect(view().textContent).not.toContain("Backlog.md");
     expect(view().textContent).not.toMatch(/\$\d/);
   });
@@ -1359,8 +1325,7 @@ describe("the overview: needs you, working now, projects (BOB-3 #7)", () => {
       await answerWith([a15, gate, q258, bug, q259]);
     });
 
-    it("is the second tab, with its count, and lists everything across projects in two groups, each oldest first (#1, #2, #6)", () => {
-      expect([...document.querySelectorAll("#tabs > a")].map((a) => a.getAttribute("href")).slice(0, 2)).toEqual(["#overview", "#needs"]);
+    it("is in the menu, with its count, and lists everything across projects in two groups, each oldest first (#1, #2, #6)", () => {
       expect(document.querySelector('#tabs a[aria-current]')!.getAttribute("href")).toBe("#needs");
       expect($("needs-n").textContent).toBe("6");
       expect(refs("needs-holding")).toEqual(["BOB-12", "Q-258", "BOB-31", "r_9"]);
@@ -1392,7 +1357,7 @@ describe("the overview: needs you, working now, projects (BOB-3 #7)", () => {
       // A review gate and a bug stay links (notes 43); the permission holds up its agent.
       expect(item("BOB-12").querySelector("button")).toBeNull();
       expect(item("BOB-12").querySelector('a.answer-btn[href="#feature/bobnet/BOB-12"]')!.textContent).toBe("Open BOB-12");
-      expect(item("BOB-31").querySelector('a.answer-btn[href="#triage/bobnet"]')!.textContent).toBe("Open in triage");
+      expect(item("BOB-31").querySelector('a.answer-btn[href="#project/bobnet/triage"]')!.textContent).toBe("Open in triage");
       expect(item("BOB-31").querySelector(".holds")!.textContent).toBe("blocks use");
       // An older supervisor's preview stands for the ask it doesn't send.
       expect(item("r_9").querySelector(".l-t")!.textContent).toBe("records-agent wants Bash: git push origin HEAD");
@@ -2040,7 +2005,7 @@ describe("the overview: needs you, working now, projects (BOB-3 #7)", () => {
     link.click();
     await settle();
     await answerOverview();
-    expect(location.hash).toBe("#triage/bobnet");
+    expect(location.hash).toBe("#project/bobnet/triage");
     const item = { ref: "BOB-40", kind: "backlog", type: "chore", status: "Draft", title: "Tidy", parent: null, release: null, ord: null, labels: [], progress: { checked: 0, total: 0 }, tasks: null,
       open_since: null, archived_at: null, created_at: iso(60), captured_by: "Peach@mbp-1", casper_words: null, bug_where: null, blocks_use: false, parent_hint: null };
     for (const f of pending("list", true)) reply(f, f.op["of"] === "releases" ? { releases: [], total: 0, cursor: null } : f.op["of"] === "backlog" ? { items: [item], total: 1, cursor: null } : { items: [], total: 0, cursor: null });
@@ -2429,15 +2394,12 @@ describe("the Status tab (BOB-39, BOB-40; design/BOB-33/spec.md)", () => {
     }
     await settle();
   };
-  const statusTab = () => $("tabs").querySelector('a[href="#status"]') as HTMLElement;
-
   beforeAll(() => localStorage.removeItem("bobnet.status.lastVisit"));
 
-  it("is the third tab; a first visit reads the last 24 hours, in one read for every project", async () => {
+  it("is no item of the menu (BOB-372); a first visit reads the last 24 hours, in one read for every project", async () => {
     await answerStatus();
     await go("#status");
-    expect([...$("tabs").querySelectorAll(":scope > a")].map((a) => a.getAttribute("href"))[2]).toBe("#status");
-    expect(statusTab().hasAttribute("aria-current")).toBe(true);
+    expect($("tabs").querySelector('a[href^="#status"]')).toBeNull();
     expect(view().querySelector(".span-bar .when")!.textContent).toMatch(/^The last 24 hours/);
     expect(view().querySelector(".span-note")!.textContent).toMatch(/^First visit on this device/);
     // The first visit has no "Since" chip: 24 h is pressed.
@@ -2472,8 +2434,6 @@ describe("the Status tab (BOB-39, BOB-40; design/BOB-33/spec.md)", () => {
     expect(needs.querySelector("li .before")!.textContent).toMatch(/^from before /);
     // Read only: no answer button here.
     expect(needs.querySelector("button")).toBeNull();
-    // The dot: something closed since this device's marker.
-    expect(statusTab().dataset["new"]).toBe("true");
     expect(view().textContent).not.toMatch(/\$\d/);
   });
 
@@ -2557,10 +2517,9 @@ describe("the Status tab (BOB-39, BOB-40; design/BOB-33/spec.md)", () => {
     await settle();
     expect(localStorage.getItem("bobnet.status.lastVisit")).toBe(now.toISOString());
     expect($("toast").textContent).toMatch(/^Caught up at \d\d:\d\d\. This device's next visit starts from here\.Undo×$/);
-    // The next read starts at the marker; quiet, the dot goes.
+    // The next read starts at the marker.
     expect(statusOps().at(-1)!.op.since).toBe(now.toISOString());
     await answerStatus([statusRow({ done: { counts: { features: 0, sessions: 0, lands: 0, releases: 0 }, features: [], sessions: [], releases: [] }, stuck: { ...statusRow().stuck, runs: [], idle_sessions: [], settled: [] } })]);
-    expect(statusTab().dataset["new"]).toBe("false");
     expect(view().querySelector(".span-bar .when b")!.textContent).toBe("Since your last visit");
     // A chip reads its span too and leaves the marker alone.
     ([...view().querySelectorAll(".span-chips button")].find((b) => b.textContent === "A week") as HTMLButtonElement).click();
@@ -2921,42 +2880,11 @@ describe("usage data (BOB-172)", () => {
     expect([app.callAt(old!.ctx, 0), app.callAt(old!.ctx, 399)]).toEqual([601, 1000]);
   });
 
-  it("resolves the old links to pages that exist, #sessions to the first project's, a malformed % too (BOB-174 c2, c7; BOB-182 c7)", async () => {
-    await projectsAre([["bobnet", "BOB"], ["helix", "LAND"]]);
-    const toast = "Sessions moved: who ran is on each project's page; laptops and agents are under Laptops.";
-    for (const hash of ["#sessions", "#sessions/helix", "#sessions/BOB-4%20build%202", "#sessions/gone", "#sessions/%E0%A4%A"]) expect(app.oldLink(hash)).toEqual({ to: "#project/bobnet", toast });
-    expect(app.oldLink("#rules")).toEqual({ to: "#laptops" });
-    expect(app.oldLink("#waits")).toEqual({ to: "#needs" });
-    expect(app.oldLink("#feature/BOB-4")).toEqual({ to: "#feature/bobnet/BOB-4" });
-    expect(app.oldLink("#feature/LAND-50")).toEqual({ to: "#feature/helix/LAND-50" });
-    // The old Features tab is #features (BOB-185); a feature of no project's and the links that stand stay.
-    for (const [hash, to] of [["#feature", "#features"], ["#feature/", "#features"], ["#feature/helix", "#features/helix"]] as const) expect(app.oldLink(hash)).toEqual({ to });
-    for (const hash of ["#features", "#features/helix", "#feature/%E0%A4%A", "#feature/XX-1", "#feature/bobnet/BOB-4", "#laptops", "#usage", ""]) expect(app.oldLink(hash)).toBeNull();
-  });
-
-  it("takes an old link to where it goes, with the toast of one whose parts moved (BOB-174 c2, AC13)", async () => {
-    const t = $("toast");
-    for (const [from, to, said] of [["#sessions", "#project/bobnet", true], ["#sessions/helix", "#project/bobnet", true], ["#rules", "#laptops", false], ["#waits", "#needs", false], ["#feature/BOB-4", "#feature/bobnet/BOB-4", false]] as const) {
-      t.hidden = true;
-      await go(from);
-      expect(location.hash).toBe(to);
-      expect(t.hidden).toBe(!said);
-      if (said) expect(t.textContent).toBe("Sessions moved: who ran is on each project's page; laptops and agents are under Laptops.");
-      // A project's page lights the Projects menu, which names it (BOB-212 spec §3).
-      if (said) expect([...$("tabs").querySelectorAll("[aria-current]")].map((a) => a.textContent)).toEqual(["bobnet▾"]);
-    }
-    // A malformed % opens a page all the same.
-    await go("#sessions/%E0%A4%A");
-    expect(location.hash).toBe("#project/bobnet");
-    await go("#feature/%E0%A4%A");
-    expect(view().children.length).toBeGreaterThan(0);
-  });
-
-  it("highlights Features on a feature's page and no tab on Laptops; the connection goes to Laptops, warn with a quiet one (BOB-174 c1, c3)", async () => {
+  it("keeps the Overview lit on a feature's page and Agents on Laptops; the connection goes to Laptops, warn with a quiet one (BOB-174 c1, c3)", async () => {
     await go("#feature/bobnet/BOB-4");
-    expect([...$("tabs").querySelectorAll("[aria-current]")].map((a) => a.textContent)).toEqual(["Features"]);
+    expect([...$("tabs").querySelectorAll("[aria-current]")].map((a) => a.textContent)).toEqual(["Overview"]);
     await go("#laptops");
-    expect($("tabs").querySelector("[aria-current]")).toBeNull();
+    expect($("tabs").querySelector("[aria-current]")!.getAttribute("href")).toBe("#agents");
     expect($("laptops")).not.toBeNull();
     const conn = $("conn");
     conn.dataset["state"] = "live";
@@ -2985,49 +2913,15 @@ describe("usage data (BOB-172)", () => {
     expect([...$("tabs").querySelectorAll("a")].some((a) => /Sessions|Waits/.test(a.textContent!))).toBe(false);
   });
 
-  it("reaches a second project on Roadmap, Triage and Features without the dropdown, and stays on the page (BOB-174 c6)", async () => {
-    const pressed = () => view().querySelector('.seg.projects [aria-pressed="true"]')?.textContent;
-    const to = async (name: string) => {
-      ([...view().querySelectorAll<HTMLButtonElement>(".seg.projects button")].find((b) => b.textContent === name)!).click();
-      window.dispatchEvent(new Event("hashchange"));
-      await settle();
-    };
-    for (const page of ["roadmap", "triage", "features"]) {
-      await go(`#${page}/bobnet`);
-      expect([page, pressed()]).toEqual([page, "bobnet"]);
-      await to("helix");
-      expect([page, location.hash, pressed()]).toEqual([page, `#${page}/helix`, "helix"]);
-    }
-    await to("bobnet");
-    // Usage has every project at once, no switch (BOB-180).
+  it("opens a page whose link names no project on the one last looked at, and Usage has every project at once (BOB-174 c6, BOB-180)", async () => {
+    const name = () => view().querySelector(".p-h")?.textContent;
+    await projectsAre([["bobnet", "BOB"], ["helix", "LAND"]]);
+    await go("#project/helix/triage");
+    expect(name()).toBe("helix");
+    await go("#features");
+    expect([location.hash, name()]).toEqual(["#project/helix/features", "helix"]);
     await go("#usage");
     expect(view().querySelector(".seg.projects")).toBeNull();
-  });
-
-  it("opens a page whose link names no project on the one last picked, as the dropdown's was (BOB-174 c6)", async () => {
-    const pressed = () => view().querySelector('.seg.projects [aria-pressed="true"]')?.textContent;
-    const to = async (name: string) => {
-      ([...view().querySelectorAll<HTMLButtonElement>(".seg.projects button")].find((b) => b.textContent === name)!).click();
-      window.dispatchEvent(new Event("hashchange"));
-      await settle();
-    };
-    await go("#triage");
-    expect(pressed()).toBe("bobnet");
-    await go("#features");
-    expect(pressed()).toBe("bobnet");
-    await to("helix");
-    expect([location.hash, pressed()]).toEqual(["#features/helix", "helix"]);
-  });
-
-  it("draws the project switch on a Backlog.md roadmap too, and no switch with one project (BOB-174 c6)", async () => {
-    app.state.project = null;
-    await go("#roadmap");
-    expect(view().querySelectorAll(".seg.projects button")).toHaveLength(2);
-    await projectsAre([["helix", "LAND"]]);
-    for (const page of ["#features", "#roadmap"]) {
-      await go(page);
-      expect(view().querySelector(".seg.projects")).toBeNull();
-    }
   });
 });
 
@@ -3073,12 +2967,10 @@ describe("a project the service doesn't have (ADR 0012 §2, BOB-193)", () => {
     FakeSocket.last.frame({ t: "board_changed", project, seq: 1, refs: [] });
     await answer(projects);
   };
-  /** The projects Triage's switch offers. */
-  const picker = async () => {
-    await go("#triage");
-    const of = [...view().querySelectorAll(".seg.projects button")].map((b) => b.textContent);
+  /** The projects the Overview's rows open. */
+  const rows = async () => {
     await go("#overview");
-    return of;
+    return [...$("plist").querySelectorAll(".prow")].map((r) => r.getAttribute("data-project"));
   };
 
   beforeAll(async () => {
@@ -3086,11 +2978,11 @@ describe("a project the service doesn't have (ADR 0012 §2, BOB-193)", () => {
     await read("not-known", [bobnet, athletic]);
   });
 
-  it("is on no list and no page, a page's project switch included; a listed one with no releases is", async () => {
+  it("is on no list and no page, a listed one with no releases is", async () => {
     await go("#overview");
     await answer([bobnet, athletic]);
     expect([...$("plist").querySelectorAll(".prow")].map((r) => r.getAttribute("data-project"))).toEqual(["bobnet", "athletic"]);
-    expect(await picker()).toEqual(["bobnet", "athletic"]);
+    expect(await rows()).toEqual(["bobnet", "athletic"]);
     // Neither its CI nor its board's work, on any page that draws a laptop's board.
     expect(view().textContent).not.toMatch(/alexa|sandbox/);
     await go("#status");
@@ -3124,16 +3016,19 @@ describe("a project the service doesn't have (ADR 0012 §2, BOB-193)", () => {
     expect($("plist").textContent).toContain("sandbox");
     // Its laptop's board is drawn with it: which laptop it runs on is that board's.
     expect(view().querySelector('.prow[data-project="sandbox"] .pname')!.textContent).toContain("mbp-1");
-    expect(await picker()).toContain("sandbox");
+    expect(await rows()).toContain("sandbox");
     await read("not-known", [bobnet, athletic]);
     expect(view().textContent).not.toMatch(/sandbox/);
-    expect(await picker()).toEqual(["bobnet", "athletic"]);
+    expect(await rows()).toEqual(["bobnet", "athletic"]);
   });
 
   it("keeps the last list when a read of it fails", async () => {
     await go("#overview");
     await read("not-known", null);
-    expect(await picker()).toEqual(["bobnet", "athletic"]);
+    for (const key of ["bobnet", "athletic"]) {
+      await go(`#project/${key}/roadmap`);
+      expect([view().querySelector(".p-h")!.textContent, view().querySelector(".p-tabs") !== null]).toEqual([key, true]);
+    }
     expect(view().textContent).not.toMatch(/alexa|sandbox/);
   });
 

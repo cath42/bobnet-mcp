@@ -129,7 +129,9 @@ describe("the marker moves only on I'm caught up (BOB-183 c2)", () => {
     await go("#status/bobnet");
     await go("#status/bobnet/stuck");
     await go("#status/needs");
+    expect(location.hash).toBe("#needs");
     still();
+    await go("#status");
     await click(view().querySelector(".span-bar .caught"));
     expect(localStorage.getItem(MARK)).not.toBe(before);
     await click($("toast").querySelector(".undo"));
@@ -147,7 +149,7 @@ describe("Status's links (BOB-183 c3)", () => {
     expect([all.textContent, all.getAttribute("href")]).toEqual(["Answer them on Needs you →", "#needs"]);
     await go("#status/bobnet");
     const link = view().querySelector(".p-head .p-link")!;
-    expect([link.textContent, link.getAttribute("href")]).toEqual(["BobNet's page →", "#project/bobnet"]);
+    expect([link.textContent, link.getAttribute("href")]).toEqual(["BobNet's page →", "#project/bobnet/progress"]);
     expect(text("#sec-needs .sec-link")).toBe("Answer them on Needs you →");
   });
 });

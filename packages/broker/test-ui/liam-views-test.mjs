@@ -121,7 +121,7 @@ export async function liamViewsTest(browser, shots) {
   try {
     for (const width of [1280, 768, 390]) {
       const { p, errors, phone } = await page(width, sample);
-      await p.goto(`${server.url()}#project/${KEY}/library/data`);
+      await p.goto(`${server.url()}#library/${KEY}/data`);
       assert.equal(await drawn(p, 9), 9);
       assert.deepEqual(await tabs(p), ["All tables 9", "Catalogue 4", "Lending 6"]);
       assert.equal(await current(p), "All tables 9");
@@ -135,12 +135,12 @@ export async function liamViewsTest(browser, shots) {
       assert.deepEqual(await tabs(p), ["All tables 9", "Catalogue 4", "Lending 6"]);
       if (shots) await p.screenshot({ path: join(shots, `lending-${width}.png`), fullPage: phone });
       await p.goBack();
-      assert.equal(await hash(p), `#project/${KEY}/library/data`);
+      assert.equal(await hash(p), `#library/${KEY}/data`);
       assert.equal(await drawn(p, 9), 9);
       assert.equal(await current(p), "All tables 9");
       // An old link to a view the file doesn't have: all tables, and the address says so, with no history entry.
       await p.evaluate((k) => { location.hash = `#project/${k}/library/data/orders`; }, KEY);
-      await p.waitForFunction(() => location.hash.endsWith("/library/data") && document.querySelector(".vf-count")?.textContent === "9 tables", null, { timeout: 30_000 });
+      await p.waitForFunction((k) => location.hash === `#library/${k}/data` && document.querySelector(".vf-count")?.textContent === "9 tables", KEY, { timeout: 30_000 });
       assert.equal(await current(p), "All tables 9");
       assert.equal(await p.$(".vf-fail"), null);
       assert.deepEqual(errors, []);
@@ -150,7 +150,7 @@ export async function liamViewsTest(browser, shots) {
     // An empty view: its tab with 0, and a plain card with its line.
     for (const width of [1280, 390]) {
       const { p, errors } = await page(width, `${sample}\nDiagramView repairs {\n}\n`);
-      await p.goto(`${server.url()}#project/${KEY}/library/data/repairs`);
+      await p.goto(`${server.url()}#library/${KEY}/data/repairs`);
       await p.waitForSelector(".vf-empty", { timeout: 30_000 });
       assert.equal((await p.textContent(".vf-empty")).replace(/\s+/g, " "), "Repairs has no tables.Its DiagramView: data-model.dbml line 137 ↗");
       assert.deepEqual(await tabs(p), ["All tables", "Catalogue 4", "Lending 6", "Repairs 0"]);

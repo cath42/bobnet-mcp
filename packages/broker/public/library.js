@@ -5,6 +5,8 @@
 // draws in the vendored LikeC4 viewer and the data model in Liam ERD as is, each in a sandboxed frame (ADR 0016 §6,
 // 0017 §7).
 
+import { libHref } from "./addresses.js";
+
 export const VENDOR = {
   markdown: new URL("./vendor/markdown-it-15.0.3.min.js", import.meta.url).href,
   mermaid: new URL("./vendor/mermaid-11.17.2.min.js", import.meta.url).href,
@@ -72,10 +74,6 @@ function normPath(p) {
   return out.join("/");
 }
 
-/** The library's address (spec §2): #project/<key>/library[/<section>[/<item>[/<focus>]]]. */
-export const libHref = (key, sec, item, focus) =>
-  `#project/${key}/library${sec ? `/${sec}` : ""}${sec && item ? `/${encodeURIComponent(item)}` : ""}${sec && item && focus ? `/${encodeURIComponent(focus)}` : ""}`;
-
 /**
  * The library's pages, on the dashboard's own helpers: `h` builds elements; `keptRead` reads and keeps a board read,
  * reading it again on board_changed while `shown`; `scheduleRender` redraws; `toast` says; `brokerNow` is the
@@ -88,9 +86,9 @@ export function libraryPages(app) {
   /** The library's part of the address: section, item, focus, decoded. null when the page isn't a library's. */
   function route() {
     const parts = location.hash.slice(1).split("?")[0].split("/");
-    if (parts[0] !== "project" || parts[2] !== "library") return null;
+    if (parts[0] !== "library") return null;
     const dec = (s) => { try { return s ? decodeURIComponent(s) : null; } catch { return s; } };
-    return { key: parts[1], section: dec(parts[3]), item: dec(parts[4]), focus: dec(parts[5]) };
+    return { key: parts[1], section: dec(parts[2]), item: dec(parts[3]), focus: dec(parts[4]) };
   }
   const shownKey = () => route()?.key ?? null;
   /** The address's first n parts: what a page's redraw key takes of it. */
@@ -374,9 +372,9 @@ export function libraryPages(app) {
     // A diagram's frame is redrawn only when its model changes, not at each read: a new frame loads the viewer again.
     // The data model's tab is in the address and loads a frame of its own; the architecture's view moves in its frame.
     const pageKey = sec && isDiagram(sec.id)
-      ? [hashTo(sec.id === "data" ? 5 : 4), lib.commit, JSON.stringify(lib.problems.filter((x) => x.kind !== "fetch_failed")),
+      ? [hashTo(sec.id === "data" ? 4 : 3), lib.commit, JSON.stringify(lib.problems.filter((x) => x.kind !== "fetch_failed")),
         ...pages.map((x) => (x?.reply ? `r:${x.reply.commit}` : x?.error ? "e" : "-"))].join("|")
-      : [hashTo(sec && ["decisions", "usecases", "ux"].includes(sec.id) ? 5 : 4), read.read,
+      : [hashTo(sec && ["decisions", "usecases", "ux"].includes(sec.id) ? 4 : 3), read.read,
         ...pages.map((x) => (x ? `${x.read}:${x.error ?? ""}` : "-")), Boolean(md.lib), md.error ?? ""].join("|");
     if (drawn.key !== pageKey) {
       drawn.key = pageKey;
@@ -925,7 +923,7 @@ export function libraryPages(app) {
           const own = errors.filter((x) => x.line || !/^The (model's parser failed|viewer couldn't read the converted model)/.test(x.message));
           if (view && !shown && !own.length && route()?.section === "data") {
             history.replaceState(null, "", libHref(key, "data"));
-            drawn.key = [hashTo(5), ...drawn.key.split("|").slice(1)].join("|");
+            drawn.key = [hashTo(4), ...drawn.key.split("|").slice(1)].join("|");
             tabs?.unknown();
             iframe.title = `${title}'s data model: every table and its relations, in Liam ERD`;
           }
@@ -1134,22 +1132,11 @@ export function libraryPages(app) {
     return h("div", { class: "doc-body gloss" }, metaLine(lib, f), h("div", { class: "find-bar" }, q, count), az, h("dl", { class: "terms" }, rows), none);
   }
 
-  // ---------- the Projects menu (spec §3) and the project's tabs (spec §4) ----------
-
-  /** A project's row in the Projects menu: its library's tagline, or that it isn't written; and its Library link. */
-  function menuRow(p, here) {
-    const l = p.library;
-    return h("li", { class: `pm-row${here ? " here" : ""}` },
-      h("a", { class: "pm-name", href: `#project/${p.key}` }, p.name),
-      h("span", { class: "pm-sub" }, l?.written ? l.tagline || l.title || "" : "Library not written yet"),
-      l ? h("a", { class: "pm-lib", href: libHref(p.key), "aria-label": `${p.name}'s library` }, "Library") : h("span", { class: "pm-nolib" }, "no library"));
-  }
-
   /** Whether two addresses are one project's architecture, another of its views: the frame moves, the page stays. */
   const inPlace = (from, to) => {
-    const at = (u) => /#project\/([^/?]+)\/library\/architecture(?:[/?]|$)/.exec(u)?.[1] ?? null;
+    const at = (u) => /#library\/([^/?]+)\/architecture(?:[/?]|$)/.exec(u)?.[1] ?? null;
     return at(from) !== null && at(from) === at(to);
   };
 
-  return { route, view, asOf, menuRow, libraryRead, inPlace, itemText };
+  return { route, view, asOf, libraryRead, inPlace, itemText };
 }

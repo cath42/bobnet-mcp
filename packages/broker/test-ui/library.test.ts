@@ -62,7 +62,7 @@ const hrefs = (sel: string) => [...view().querySelectorAll(sel)].map((a) => a.ge
 
 describe("the library's page (spec §4-§8)", () => {
   it("shows the seven sections in the standard's order, the owners from the overview, and the home's tiles from the index alone", async () => {
-    await at("#project/toolshed/library");
+    await at("#library/toolshed");
     expect(texts(".secs-nav a")).toEqual(["Home", "Overview", "Architecture", "Data model", "Decisions", "Use cases", "UX design", "Glossary"]);
     expect(text(".lib-home .doc-title")).toBe("Toolshed");
     expect(text(".lib-home .who")).toBe("Wren, product owner · Otto, architect · Ines, designer");
@@ -71,14 +71,15 @@ describe("the library's page (spec §4-§8)", () => {
     expect(text(".lib-how")).toMatch(/^7 of 7 sections written/);
     // The home reads only the index: no section's texts.
     expect(sent("library_page")).toEqual([]);
-    expect(text(".p-tabs .fresh")).toMatch(/^As of main at 1c83f2b, 26 Nov \d\d:34 · checked 4 min ago from mbp-1$/);
-    expect(view().querySelector(".p-tabs nav a[aria-current]")?.textContent).toBe("Library");
+    expect(text(".p-top .fresh")).toMatch(/^As of main at 1c83f2b, 26 Nov \d\d:34 · checked 4 min ago from mbp-1$/);
+    expect([text(".p-h"), text(".back"), view().querySelector(".back")!.getAttribute("href")]).toEqual(["Toolshed's library", "‹ Toolshed", "#project/toolshed/progress"]);
+    expect(texts("#tabs [aria-current]", document)).toEqual(["Overview"]);
   });
 
   it("marks a section not written with who writes it, and lists the problems with their count, by file and line", async () => {
     files = SAMPLE_FILES.filter((f) => f.path !== "library/glossary.md").map((f) => (f.path.startsWith("library/decisions/0001") ? { ...f, text: f.text.replace("status: accepted", "status: decided") } : f));
     lib["toolshed"] = libraryOf("toolshed", [...files, { path: "library/notes/ideas.md", text: "# Ideas\n" }]);
-    await at("#project/toolshed/library");
+    await at("#library/toolshed");
     expect(text(".secs-nav a.missing")).toBe("Glossarynot written yet · product owner");
     expect(text(".lib-tile.missing")).toBe("GlossaryNot written yetthe product owner, Wren, writes it");
     expect(text(".probs summary")).toBe("2 problems with the library standard");
@@ -87,62 +88,62 @@ describe("the library's page (spec §4-§8)", () => {
       "notes/ideas.md ↗: the standard doesn't name this file, so it isn't shown",
     ]);
     expect(hrefs(".probs li a")[0]).toBe(`${GH}/blob/${COMMIT}/library/decisions/0001-reservations-hold-for-24-hours.md#L2`);
-    expect(text(".p-tabs .fresh .probs-n")).toBe("2 problems");
+    expect(text(".p-top .fresh .probs-n")).toBe("2 problems");
     expect(text('.secs-nav a[href$="/decisions"]')).toBe("Decisions 1");
-    await go("#project/toolshed/library/glossary");
+    await go("#library/toolshed/glossary");
     expect(text(".nw-card")).toBe("Glossary isn't written yet.It holds: terms in users' words, A to Z.The product owner (Wren) writes it as library/glossary.md on main, from its template in the library standard ↗.");
     // A status outside the standard shows as written, with "?".
-    await go("#project/toolshed/library/decisions");
+    await go("#library/toolshed/decisions");
     expect(text(".adr-list li:last-child .st.odd")).toBe("decided ?");
   });
 
   it("says a project with no library/ on main has none, and one whose laptop sent none", async () => {
-    await at("#project/helix/library");
+    await at("#library/helix");
     expect(text(".lib-empty b")).toBe("Helix has no library on main yet.");
     expect(texts(".lib-tile.missing code")).toEqual(LIBRARY_STANDARD.sections.map((s) => s.path));
-    await go("#project/vitals/library");
+    await go("#library/vitals");
     expect(text(".lib-empty b")).toBe("No library from Vitals's laptop yet.");
   });
 
   it("warns when the check is 2 hours old or the last fetch failed", async () => {
     lib["toolshed"] = libraryOf("toolshed", files, { checked_at: iso(5 * 60) });
-    await at("#project/toolshed/library");
+    await at("#library/toolshed");
     expect(view().querySelector(".fresh")!.classList.contains("warn")).toBe(true);
     expect(text(".banner b")).toBe("This may be behind main.");
     lib["toolshed"] = libraryOf("toolshed", files, { problems: [{ kind: "fetch_failed", at: iso(12), message: "git fetch origin main: Could not resolve host: github.com" }] });
-    await at("#project/toolshed/library");
+    await at("#library/toolshed");
     expect(text(".banner b")).toBe("mbp-1 couldn't fetch Toolshed 12 min ago.");
   });
 
   it("reads the library again on its board_changed, and says main moved", async () => {
-    await at("#project/toolshed/library/overview");
+    await at("#library/toolshed/overview");
     lib["toolshed"] = libraryOf("toolshed", files, { commit: "9c01d2e".padEnd(40, "0") });
     $("toast").hidden = true;
     FakeSocket.last.frame({ t: "board_changed", project: "toolshed", seq: 1, refs: ["library"] });
     await settle(600);
-    expect(text(".p-tabs .fresh")).toMatch(/^As of main at 9c01d2e/);
+    expect(text(".p-top .fresh")).toMatch(/^As of main at 9c01d2e/);
     expect($("toast").textContent).toBe("Toolshed's library is now main at 9c01d2e.");
   });
 });
 
 describe("the library's addresses and links (spec §2, §14)", () => {
   it("opens each section, card and term at its address, and an unknown one says so", async () => {
-    await at("#project/toolshed/library/overview/quality-goals");
+    await at("#library/toolshed/overview/quality-goals");
     expect(text(".sec-head .doc-title")).toBe("Overview");
     expect(view().querySelector("#h-quality-goals")).not.toBeNull();
-    expect(hrefs(".lib-toc a")).toContain("#project/toolshed/library/overview/quality-goals");
-    await go("#project/toolshed/library/decisions/0003/consequences");
+    expect(hrefs(".lib-toc a")).toContain("#library/toolshed/overview/quality-goals");
+    await go("#library/toolshed/decisions/0003/consequences");
     expect(text(".eyebrow")).toBe("Decision 0003");
     expect(text(".child-t")).toBe("Reminders go by push, with email as the fallback");
     expect(sent("library_page").at(-1)!.op).toMatchObject({ section: "decisions", path: "library/decisions/0003-push-reminders-email-fallback.md" });
-    await go("#project/toolshed/library/glossary/hold");
+    await go("#library/toolshed/glossary/hold");
     expect(texts(".az a")).toEqual(["C", "D", "H", "L", "M", "R", "S", "T"]);
     expect(text(".find-bar > .count")).toBe("10 terms");
     await settle(50);
     expect(view().querySelector("#t-hold")!.classList.contains("on")).toBe(true);
-    await go("#project/toolshed/library/notes");
+    await go("#library/toolshed/notes");
     expect(text(".lib-empty b")).toBe('A library has no section "notes".');
-    await go("#project/toolshed/library/decisions/0009");
+    await go("#library/toolshed/decisions/0009");
     expect(text(".lib-empty b")).toBe("Decisions has no card 0009.");
   });
 
@@ -151,13 +152,13 @@ describe("the library's addresses and links (spec §2, §14)", () => {
       ? { ...f, text: `${f.text}\nSee [the hold](../decisions/0001-reservations-hold-for-24-hours.md#decision), [terms](../glossary.md#hold), [the code](../../src/hold.ts), [goals](#goal), [web](https://example.com/x), [mail](mailto:wren@example.com), [bad](javascript:alert(1)) and ![shot](../ux/images/0001.png).\n` }
       : f));
     lib["toolshed"] = libraryOf("toolshed", files);
-    await at("#project/toolshed/library/usecases/0001");
+    await at("#library/toolshed/usecases/0001");
     const a = (label: string) => [...view().querySelectorAll(".doc a")].find((x) => x.textContent === label);
-    expect(a("the hold")!.getAttribute("href")).toBe("#project/toolshed/library/decisions/0001/decision");
-    expect(a("terms")!.getAttribute("href")).toBe("#project/toolshed/library/glossary/hold");
+    expect(a("the hold")!.getAttribute("href")).toBe("#library/toolshed/decisions/0001/decision");
+    expect(a("terms")!.getAttribute("href")).toBe("#library/toolshed/glossary/hold");
     expect(a("the code")!.getAttribute("href")).toBe(`${GH}/blob/${COMMIT}/src/hold.ts`);
     expect(a("the code")!.getAttribute("target")).toBe("_blank");
-    expect(a("goals")!.getAttribute("href")).toBe("#project/toolshed/library/usecases/0001/goal");
+    expect(a("goals")!.getAttribute("href")).toBe("#library/toolshed/usecases/0001/goal");
     expect(a("web")!.getAttribute("rel")).toBe("noopener");
     // markdown-it refuses javascript: itself; any other scheme is plain text.
     expect(a("bad")).toBeUndefined();
@@ -171,7 +172,7 @@ describe("the library's addresses and links (spec §2, §14)", () => {
   it("renders a file with a malformed escape in a link, the link's path kept as written (Toad, review A 5)", async () => {
     files = SAMPLE_FILES.map((f) => (f.path.startsWith("library/usecases/0001") ? { ...f, text: `${f.text}\nSee [x](a%zz.md) and [y](notes%20on%20holds.md).\n` } : f));
     lib["toolshed"] = libraryOf("toolshed", files);
-    await at("#project/toolshed/library/usecases/0001");
+    await at("#library/toolshed/usecases/0001");
     expect(text(".child-t")).toBe("Reserve a tool");
     expect(text(".doc")).toContain("See x and y.");
     const a = (label: string) => [...view().querySelectorAll(".doc a")].find((x) => x.textContent === label);
@@ -182,7 +183,7 @@ describe("the library's addresses and links (spec §2, §14)", () => {
   it("shows raw HTML in a file as text, never as markup", async () => {
     files = SAMPLE_FILES.map((f) => (f.path === "library/overview.md" ? { ...f, text: `${f.text}\n<script>window.pwned = 1</script><b onclick="x()">bold</b>\n` } : f));
     lib["toolshed"] = libraryOf("toolshed", files);
-    await at("#project/toolshed/library/overview");
+    await at("#library/toolshed/overview");
     expect(view().querySelector(".doc script, .doc b[onclick]")).toBeNull();
     expect(text(".doc")).toContain("<script>window.pwned = 1</script>");
   });
@@ -190,32 +191,32 @@ describe("the library's addresses and links (spec §2, §14)", () => {
 
 describe("the cards (spec §9)", () => {
   it("derives superseded by from the others' supersedes, and links both ways", async () => {
-    await at("#project/toolshed/library/decisions");
+    await at("#library/toolshed/decisions");
     expect(texts(".adr .t")).toEqual(["Reminders go by push, with email as the fallback", "Reminders go by email superseded by 0003", "Reservations hold a tool until 24 hours after the pickup day"]);
     expect(text(".find-bar > .count")).toBe("3 decisions, newest first");
-    await go("#project/toolshed/library/decisions/0002");
+    await go("#library/toolshed/decisions/0002");
     const field = (k: string) => [...view().querySelectorAll(".head-box div")].find((d) => d.querySelector("dt")?.textContent === k);
-    expect(field("Superseded by")!.querySelector("a")!.getAttribute("href")).toBe("#project/toolshed/library/decisions/0003");
-    await go("#project/toolshed/library/decisions/0003");
+    expect(field("Superseded by")!.querySelector("a")!.getAttribute("href")).toBe("#library/toolshed/decisions/0003");
+    await go("#library/toolshed/decisions/0003");
     expect(field("Supersedes")!.textContent).toBe("Supersedes0002 Reminders go by email");
   });
 
   it("links a use case to its uc<NNNN> flow when the model has one, and to the UX cards that name it; and a UX card back", async () => {
-    await at("#project/toolshed/library/usecases");
+    await at("#library/toolshed/usecases");
     const card = (n: string) => [...view().querySelectorAll(".uc-card")].find((c) => c.querySelector(".cnum")?.textContent === n)!;
     expect([...card("0001").querySelectorAll(".uc-links a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
-      ["Its flow ›", "#project/toolshed/library/architecture/uc0001"],
-      ["UX 0001", "#project/toolshed/library/ux/0001"],
+      ["Its flow ›", "#library/toolshed/architecture/uc0001"],
+      ["UX 0001", "#library/toolshed/ux/0001"],
     ]);
     expect(card("0003").querySelector(".uc-links a")!.textContent).toBe("UX 0002");
     expect(text(".uc-f dd", card("0003")!)).toBe("Member");
-    await go("#project/toolshed/library/ux");
+    await go("#library/toolshed/ux");
     expect(texts(".ux-card .ux-v")).toEqual(["Waiting on a verdict", "Yes, this is it. Make the free days bigger.the verdict, 9 Mar 2026"]);
-    expect(hrefs(".ux-card:last-child .uc-links a")).toEqual(["#project/toolshed/library/usecases/0001"]);
+    expect(hrefs(".ux-card:last-child .uc-links a")).toEqual(["#library/toolshed/usecases/0001"]);
   });
 
   it("finds a card by its words and filters by status", async () => {
-    await at("#project/toolshed/library/decisions");
+    await at("#library/toolshed/decisions");
     const find = view().querySelector<HTMLInputElement>(".find-bar input")!;
     find.value = "email";
     find.dispatchEvent(new Event("input"));
@@ -227,38 +228,16 @@ describe("the cards (spec §9)", () => {
   });
 });
 
-describe("the Projects menu (spec §3) and the Overview's Library link", () => {
-  it("names the project shown, lists every project with its library's line, and closes on Escape", async () => {
-    await at("#project/toolshed/library");
-    expect(text("#pm-btn", document)).toBe("Toolshed▾");
-    expect($("pm-btn").hasAttribute("aria-current")).toBe(true);
-    expect(document.querySelector('#tabs > a[aria-current]')).toBeNull();
-    await click($("pm-btn"));
-    expect($("pm-btn").getAttribute("aria-expanded")).toBe("true");
-    expect(texts(".pm-row", $("pm-list"))).toEqual([
-      "ToolshedA neighbourhood tool library: borrow the drill, don't buy itLibrary",
-      "HelixLibrary not written yetLibrary",
-      "VitalsLibrary not written yetno library",
-    ]);
-    expect(document.activeElement?.textContent).toBe("Toolshed");
-    await key(document.activeElement, "ArrowDown");
-    expect(document.activeElement?.getAttribute("href")).toBe("#project/toolshed/library");
-    await key(document.activeElement, "Escape");
-    expect($("pm-pop").hidden).toBe(true);
-    expect(document.activeElement).toBe($("pm-btn"));
-    await go("#overview");
-    expect(text("#pm-btn", document)).toBe("Projects▾");
-  });
-
+describe("the library's project switch, and a read that fails", () => {
   it("keeps the section when the project switch picks another project", async () => {
-    await at("#project/toolshed/library/decisions");
+    await at("#library/toolshed/decisions");
     await click([...view().querySelectorAll(".seg.projects button")].find((b) => b.textContent === "Helix"));
-    expect(location.hash).toBe("#project/helix/library/decisions");
+    expect(location.hash).toBe("#library/helix/decisions");
   });
 
   it("says the library couldn't be read, with Retry", async () => {
     world.reads["library"] = () => refuse("The board can't be reached");
-    await at("#project/toolshed/library");
+    await at("#library/toolshed");
     expect(text(".banner.down")).toBe("The library couldn't be readThe board can't be reachedRetry");
   });
 });
@@ -296,7 +275,7 @@ describe("the architecture (spec §10; ADR 0016 §6, 0017 §7)", () => {
   it("frames the pinned LikeC4 viewer at the address the Worker gives its own content policy", async () => {
     const vendor = JSON.parse(readFileSync(join(import.meta.dirname, "../public/vendor/viewers.json"), "utf8")) as { likec4: { file: string } };
     expect(viewerPath("likec4")).toBe(`/vendor/${vendor.likec4.file.replace(/\.html$/, "")}`);
-    await at("#project/toolshed/library/architecture");
+    await at("#library/toolshed/architecture");
     const el = view().querySelector(".vf-box iframe")!;
     expect(el.getAttribute("src")!.endsWith(viewerPath("likec4"))).toBe(true);
     expect(el.getAttribute("sandbox")).toBe("allow-scripts");
@@ -304,7 +283,7 @@ describe("the architecture (spec §10; ADR 0016 §6, 0017 §7)", () => {
   });
 
   it("hands the viewer the model's files and the address's view, and draws the bar from its ready", async () => {
-    await at("#project/toolshed/library/architecture/apiComponents");
+    await at("#library/toolshed/architecture/apiComponents");
     expect(sent("library_page").at(-1)!.op).toMatchObject({ section: "architecture" });
     // A diagram page folds the rail into its head at every width: the section's name opens the sections.
     expect(view().querySelector(".lib.diagram .sec-head .lib-rail.folded")).not.toBeNull();
@@ -332,7 +311,7 @@ describe("the architecture (spec §10; ADR 0016 §6, 0017 §7)", () => {
   });
 
   it("puts the reader's drill in the address as a history entry, and moves the frame from the bar, the crumb and Back", async () => {
-    await at("#project/toolshed/library/architecture");
+    await at("#library/toolshed/architecture");
     const v = frame();
     await v.say({ t: "hello" });
     expect(v.posted[0]).toMatchObject({ focus: "index" });
@@ -342,28 +321,28 @@ describe("the architecture (spec §10; ADR 0016 §6, 0017 §7)", () => {
     // The viewer drilled: the address follows, and nothing goes back to it.
     const entries = history.length;
     await v.say({ t: "focus", focus: "containers" });
-    expect(location.hash).toBe("#project/toolshed/library/architecture/containers");
+    expect(location.hash).toBe("#library/toolshed/architecture/containers");
     expect(history.length).toBe(entries + 1);
     expect(crumb()).toBe("Context › Toolshed");
     expect(v.posted).toHaveLength(1);
     // ↑ Out, the views and the crumb send it focus.
     await click(view().querySelector(".vf-back"));
-    expect(location.hash).toBe("#project/toolshed/library/architecture");
+    expect(location.hash).toBe("#library/toolshed/architecture");
     expect(v.posted.at(-1)).toEqual({ t: "focus", focus: "index" });
     const pick = view().querySelector<HTMLSelectElement>(".vf-pick")!;
     pick.value = "uc0001";
     pick.dispatchEvent(new Event("change", { bubbles: true }));
     await settle(20);
-    expect(location.hash).toBe("#project/toolshed/library/architecture/uc0001");
+    expect(location.hash).toBe("#library/toolshed/architecture/uc0001");
     expect(v.posted.at(-1)).toEqual({ t: "focus", focus: "uc0001" });
     // A flow links its use case; its level up is the context.
     expect(text(".vf-where .vf-title")).toBe("The flow of use case 0001: Reserve a tool ›");
-    expect(hrefs(".vf-where .vf-title a")).toEqual(["#project/toolshed/library/usecases/0001"]);
+    expect(hrefs(".vf-where .vf-title a")).toEqual(["#library/toolshed/usecases/0001"]);
     expect(crumb()).toBe("Context › Reserve a tool");
     await click(view().querySelector(".vf-crumb a"));
     expect(v.posted.at(-1)).toEqual({ t: "focus", focus: "index" });
     // The address moves it too (Back, a link): the same frame, not drawn again; and Fit.
-    await go("#project/toolshed/library/architecture/prod");
+    await go("#library/toolshed/architecture/prod");
     expect(v.posted.at(-1)).toEqual({ t: "focus", focus: "prod" });
     expect(text(".vf-where .vf-title")).toBe("Where it runs");
     expect(view().querySelector("iframe")).toBe(v.el);
@@ -378,14 +357,14 @@ describe("the architecture (spec §10; ADR 0016 §6, 0017 §7)", () => {
 
   it("opens a link in the model in a tab of its own, and takes no message from any window but its frame's", async () => {
     const opened = vi.spyOn(window, "open").mockReturnValue(null);
-    await at("#project/toolshed/library/architecture");
+    await at("#library/toolshed/architecture");
     const v = frame();
     await v.say({ t: "hello" }, { postMessage() {} });
     expect(v.posted).toEqual([]);
     await v.say({ t: "hello" });
     await v.say({ t: "ready", errors: [], views: VIEWS });
     await v.say({ t: "focus", focus: "containers" }, window);
-    expect(location.hash).toBe("#project/toolshed/library/architecture");
+    expect(location.hash).toBe("#library/toolshed/architecture");
     await v.say({ t: "open", url: "https://example.com/adr" });
     await v.say({ t: "open", url: "javascript:alert(1)" });
     expect(opened.mock.calls).toEqual([["https://example.com/adr", "_blank", "noopener"]]);
@@ -393,19 +372,19 @@ describe("the architecture (spec §10; ADR 0016 §6, 0017 §7)", () => {
   });
 
   it("lists the model's errors by file and line: over a drawn model, or in its place with its files and Try again", async () => {
-    await at("#project/toolshed/library/architecture/nope");
+    await at("#library/toolshed/architecture/nope");
     let v = frame();
     await v.say({ t: "hello" });
     const errors = [{ path: "views.c4", line: 30, message: "Could not resolve reference to 'toolshed.api.reservation'" }];
     await v.say({ t: "ready", errors, views: VIEWS });
     // An unknown view opens the context, and says nothing.
-    expect(location.hash).toBe("#project/toolshed/library/architecture");
+    expect(location.hash).toBe("#library/toolshed/architecture");
     expect(crumb()).toBe("Context");
     expect(text(".vf-warn summary")).toBe("1 problem in the model: what they touch may be missing");
     expect(text(".vf-warn li")).toBe("views.c4 line 30 ↗: Could not resolve reference to 'toolshed.api.reservation'");
     expect(hrefs(".vf-warn li a")).toEqual([`${GH}/blob/${COMMIT}/library/architecture/views.c4#L30`]);
 
-    await at("#project/toolshed/library/architecture");
+    await at("#library/toolshed/architecture");
     v = frame();
     await v.say({ t: "hello" });
     await v.say({ t: "ready", errors: [...errors, { path: "", line: 0, message: "The model couldn't be read" }], views: [] });
@@ -425,7 +404,7 @@ describe("the architecture (spec §10; ADR 0016 §6, 0017 §7)", () => {
     const l = libraryOf("toolshed", files) as { index: { files: Array<{ section: string; too_large?: true }> } };
     for (const f of l.index.files) if (f.section === "architecture") f.too_large = true;
     lib["toolshed"] = l as unknown as Record<string, unknown>;
-    await at("#project/toolshed/library/architecture");
+    await at("#library/toolshed/architecture");
     expect(view().querySelector("iframe")).toBeNull();
     expect(sent("library_page")).toEqual([]);
     expect(text(".vf-fail b")).toBe("This model is too large to show here");
@@ -434,7 +413,7 @@ describe("the architecture (spec §10; ADR 0016 §6, 0017 §7)", () => {
   });
 
   it("opens the sections from the folded title, and closes them on a click outside or Escape, the focus back on the title", async () => {
-    await at("#project/toolshed/library/architecture");
+    await at("#library/toolshed/architecture");
     const pick = view().querySelector<HTMLButtonElement>(".lib-rail.folded .secs-pick")!;
     await click(pick);
     expect(pick.getAttribute("aria-expanded")).toBe("true");
@@ -454,7 +433,7 @@ describe("the data model (spec §11; ADR 0017 §7)", () => {
   const DBML = () => SAMPLE_FILES.filter((f) => f.path === "library/data-model.dbml");
 
   it("frames Liam ERD as is, hands it the DBML once, and shows how many tables it drew, the source line and Full screen", async () => {
-    await at("#project/toolshed/library/data");
+    await at("#library/toolshed/data");
     const el = view().querySelector(".vf-erd .vf-box iframe")!;
     expect(el.getAttribute("src")!.endsWith(viewerPath("erd"))).toBe(true);
     expect(el.getAttribute("sandbox")).toBe("allow-scripts");
@@ -481,11 +460,11 @@ describe("the data model (spec §11; ADR 0017 §7)", () => {
     await key(full, "Escape");
     expect(view().querySelector(".vf-erd")!.classList.contains("full")).toBe(false);
     // The library's staleness is the page's head, as on every section.
-    expect(text(".p-tabs .fresh")).toMatch(/^As of main at 1c83f2b/);
+    expect(text(".p-top .fresh")).toMatch(/^As of main at 1c83f2b/);
   });
 
   it("lists the DBML's errors by line, linked, in place of the frame: no half-drawn ERD", async () => {
-    await at("#project/toolshed/library/data");
+    await at("#library/toolshed/data");
     const v = frame();
     await v.say({ t: "hello" });
     await v.say({ t: "ready", errors: [{ path: "library/data-model.dbml", line: 51, message: "Table 'sheds' does not exist in Schema 'public'" }], tables: 0 });
@@ -500,7 +479,7 @@ describe("the data model (spec §11; ADR 0017 §7)", () => {
   });
 
   it("says when Liam can't read the converted model: one error, no line", async () => {
-    await at("#project/toolshed/library/data");
+    await at("#library/toolshed/data");
     const v = frame();
     await v.say({ t: "hello" });
     await v.say({ t: "ready", errors: [{ path: "library/data-model.dbml", line: 0, message: "The viewer couldn't read the converted model: syntax error at or near \"(\"" }], tables: 0 });
@@ -510,7 +489,7 @@ describe("the data model (spec §11; ADR 0017 §7)", () => {
   });
 
   it("says the model's parser stalled, and where, once it has read nothing more for 15 seconds (BOB-341)", async () => {
-    await at("#project/toolshed/library/data");
+    await at("#library/toolshed/data");
     const v = frame();
     const say = (data: unknown) => window.dispatchEvent(new MessageEvent("message", { data, source: v.el.contentWindow as Window }));
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -533,7 +512,7 @@ describe("the data model (spec §11; ADR 0017 §7)", () => {
   });
 
   it("says plainly when the model's parser failed, and why: not as the model's errors (BOB-341)", async () => {
-    await at("#project/toolshed/library/data");
+    await at("#library/toolshed/data");
     const v = frame();
     await v.say({ t: "hello" });
     await v.say({ t: "ready", errors: [{ path: "library/data-model.dbml", line: 0, message: `The model's parser failed: one statement is 41 KB, more than the 32 KB it can read at once, and has no long text to shorten (line 3 of the converted model, at CREATE TABLE "WIDE")` }], tables: 0 });
@@ -548,7 +527,7 @@ describe("the data model (spec §11; ADR 0017 §7)", () => {
     const l = libraryOf("toolshed", files) as { index: { files: Array<{ section: string; too_large?: true }> } };
     for (const f of l.index.files) if (f.section === "data") f.too_large = true;
     lib["toolshed"] = l as unknown as Record<string, unknown>;
-    await at("#project/toolshed/library/data");
+    await at("#library/toolshed/data");
     expect(view().querySelector("iframe")).toBeNull();
     expect(text(".vf-fail b")).toBe("This data model is too large to show here");
     expect(text(".vf-fail p")).toMatch(/^1 file, \d+ KB: a file shows here up to 512 KB\. Its file on GitHub:$/);
@@ -561,7 +540,7 @@ describe("the data model (spec §11; ADR 0017 §7)", () => {
   const tabRow = () => view().querySelector<HTMLElement>(".sec-head .dia-tabs")!;
 
   it("draws All tables, then a tab per DiagramView in the file's order, from the viewer's ready, on the head row after the owner", async () => {
-    await at("#project/toolshed/library/data");
+    await at("#library/toolshed/data");
     // Before ready the row is held: the text has a DiagramView, so All tables and a grey bar.
     expect(tabRow().hidden).toBe(false);
     expect(tabs()).toEqual(["All tables"]);
@@ -573,7 +552,7 @@ describe("the data model (spec §11; ADR 0017 §7)", () => {
     await v.say({ t: "ready", errors: [], tables: 9, views: VIEWS });
     expect(tabs()).toEqual(["All tables 9", "Catalogue 4", "Lending 6"]);
     expect(texts(".dia-tabs a .n")).toEqual(["9", "4", "6"]);
-    expect(hrefs(".dia-tabs a")).toEqual(["#project/toolshed/library/data", "#project/toolshed/library/data/catalogue", "#project/toolshed/library/data/lending"]);
+    expect(hrefs(".dia-tabs a")).toEqual(["#library/toolshed/data", "#library/toolshed/data/catalogue", "#library/toolshed/data/lending"]);
     expect(text(".dia-tabs a[aria-current]")).toBe("All tables 9");
     expect(view().querySelector(".dia-tabs .skel-t")).toBeNull();
     expect(text(".vf-count")).toBe("9 tables");
@@ -582,7 +561,7 @@ describe("the data model (spec §11; ADR 0017 §7)", () => {
   it("has no tab row when the file has no DiagramView, as before", async () => {
     files = SAMPLE_FILES.map((f) => (f.path === "library/data-model.dbml" ? { ...f, text: f.text.slice(0, f.text.indexOf("// The diagrams.")) } : f));
     lib["toolshed"] = libraryOf("toolshed", files);
-    await at("#project/toolshed/library/data");
+    await at("#library/toolshed/data");
     expect(tabRow().hidden).toBe(true);
     const v = frame();
     await v.say({ t: "hello" });
@@ -592,12 +571,12 @@ describe("the data model (spec §11; ADR 0017 §7)", () => {
   });
 
   it("opens a view's tab from its address: the frame is handed its name, and the row is drawn at once from the last ready", async () => {
-    await at("#project/toolshed/library/data");
+    await at("#library/toolshed/data");
     let v = frame();
     await v.say({ t: "hello" });
     await v.say({ t: "ready", errors: [], tables: 9, views: VIEWS });
     // A tab is a link: a new address, a history entry, and a frame of its own.
-    await go("#project/toolshed/library/data/lending");
+    await go("#library/toolshed/data/lending");
     await settle(100);
     expect(tabs()).toEqual(["All tables 9", "Catalogue 4", "Lending 6"]);
     expect(text(".dia-tabs a[aria-current]")).toBe("Lending 6");
@@ -612,18 +591,18 @@ describe("the data model (spec §11; ADR 0017 §7)", () => {
     // Back: All tables, in a new frame.
     history.back();
     await settle(200);
-    expect(location.hash).toBe("#project/toolshed/library/data");
+    expect(location.hash).toBe("#library/toolshed/data");
     expect(text(".dia-tabs a[aria-current]")).toBe("All tables 9");
   });
 
   it("draws all tables for a view the file doesn't have, and puts the address back on All tables, saying nothing", async () => {
-    await at("#project/toolshed/library/data/orders");
+    await at("#library/toolshed/data/orders");
     const v = frame();
     await v.say({ t: "hello" });
     expect(v.posted).toEqual([{ t: "files", kind: "erd", files: DBML(), view: "orders" }]);
     const length = history.length;
     await v.say({ t: "ready", errors: [], tables: 9, views: VIEWS });
-    expect(location.hash).toBe("#project/toolshed/library/data");
+    expect(location.hash).toBe("#library/toolshed/data");
     expect(history.length).toBe(length);
     expect(text(".dia-tabs a[aria-current]")).toBe("All tables 9");
     expect(text(".vf-count")).toBe("9 tables");
@@ -636,7 +615,7 @@ describe("the data model (spec §11; ADR 0017 §7)", () => {
   });
 
   it("says an empty view has no tables, with its line on GitHub: a plain card, not the fail card", async () => {
-    await at("#project/toolshed/library/data/later");
+    await at("#library/toolshed/data/later");
     const v = frame();
     await v.say({ t: "hello" });
     await v.say({ t: "ready", errors: [], tables: 0, views: [...VIEWS, { name: "later", tables: 0, line: 137 }] });
@@ -649,11 +628,11 @@ describe("the data model (spec §11; ADR 0017 §7)", () => {
   });
 
   it("shows a view naming a missing table as DBML's own error, by line, and draws nothing, with no tab row (ruling §1.6)", async () => {
-    await at("#project/toolshed/library/data/lending");
+    await at("#library/toolshed/data/lending");
     const v = frame();
     await v.say({ t: "hello" });
     await v.say({ t: "ready", errors: [{ path: "library/data-model.dbml", line: 133, message: "Could not find table 'loans'" }], tables: 0, views: [] });
-    expect(location.hash).toBe("#project/toolshed/library/data/lending");
+    expect(location.hash).toBe("#library/toolshed/data/lending");
     expect(view().querySelector(".vf-box")).toBeNull();
     expect(texts(".vf-fail .errs li")).toEqual(["data-model.dbml line 133 ↗: Could not find table 'loans'"]);
     expect(hrefs(".vf-fail .errs a")).toEqual([`${GH}/blob/${COMMIT}/library/data-model.dbml#L133`]);
@@ -661,23 +640,23 @@ describe("the data model (spec §11; ADR 0017 §7)", () => {
   });
 
   it("names a view's tab as the DBML does, capitalised, with _ and - as spaces", async () => {
-    await at("#project/toolshed/library/data");
+    await at("#library/toolshed/data");
     const v = frame();
     await v.say({ t: "hello" });
     await v.say({ t: "ready", errors: [], tables: 9, views: [{ name: "identity_accounts", tables: 12, line: 1 }, { name: "My view", tables: 2, line: 9 }, { name: "money-out", tables: 3, line: 20 }] });
     expect(tabs()).toEqual(["All tables 9", "Identity accounts 12", "My view 2", "Money out 3"]);
-    expect(hrefs(".dia-tabs a")[2]).toBe("#project/toolshed/library/data/My%20view");
+    expect(hrefs(".dia-tabs a")[2]).toBe("#library/toolshed/data/My%20view");
   });
 
   it("drops the hint about zooming once the frame has been touched, on this device", async () => {
-    await at("#project/toolshed/library/data");
+    await at("#library/toolshed/data");
     expect(text(".vf-hint")).toBe("Pinch to zoom, tap a table for its columns.");
     const v = frame();
     v.el.focus();
     window.dispatchEvent(new Event("blur"));
     await settle(20);
     expect(view().querySelector<HTMLElement>(".vf-hint")!.hidden).toBe(true);
-    await at("#project/toolshed/library/data");
+    await at("#library/toolshed/data");
     expect(view().querySelector<HTMLElement>(".vf-hint")!.hidden).toBe(true);
   });
 });

@@ -167,15 +167,24 @@ th:nth-child(3), td:nth-child(3) { white-space: nowrap; }
 @media (max-width: 520px) { td.wide { min-width: 200px; } }
 
 /* Phone and tablet. Tables marked .stack turn into one card per row, each cell labelled. */
-/* A tablet held upright takes the phone's header: every tab shows, on a second row, none off the edge (BOB-121 spec 2.0). */
-@media (max-width: 860px) {
+/* The menu (design/BOB-363/spec.md, "Header and menu"): one row from 760 px. On a phone its four items are one line, 48 px
+   high, under the name; the name's row (--h-name) scrolls away and that line stays. */
+.menu a { white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+@media (max-width: 759px) {
+  :root { --h-name: 56px; }
+  header { flex-wrap: wrap; gap: 0 8px; padding: 0 12px; top: calc(-1 * var(--h-name)); }
   h1 { margin-right: auto; }
-  nav { margin-left: 0; order: 3; width: 100%; gap: 4px 2px; }
-  nav a { padding: 6px 10px; white-space: nowrap; }
+  h1, header > .capture-btn, header > .conn { height: var(--h-name); display: inline-flex; align-items: center; }
+  header > .capture-btn { height: 44px; margin-left: auto; }
+  header > .capture-btn[hidden] { display: none; }
+  header > .conn { margin-left: 14px; }
+  h1 a { min-height: 44px; display: inline-flex; align-items: center; }
+  .menu { order: 3; width: 100%; margin: 0; gap: 0; justify-content: space-between; }
+  .menu a { min-height: 48px; padding: 0 8px; border-radius: 0; border: 0; border-bottom: 2px solid transparent; }
+  .menu a[aria-current] { background: none; border: 0; border-bottom: 2px solid var(--accent); font-weight: 600; }
 }
 @media (max-width: 760px) {
   main { padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px)); gap: 18px; }
-  header { padding: 10px 12px; }
   .lap-n { display: none; }
   table.stack thead { display: none; }
   table.stack, table.stack tbody, table.stack tr, table.stack td { display: block; width: 100%; }
@@ -186,17 +195,9 @@ th:nth-child(3), td:nth-child(3) { white-space: nowrap; }
   table.stack td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
   table.stack td:empty { display: none; }
   .bar-row select { max-width: 100%; width: 100%; min-width: 0; flex: 1 1 100%; }
-  main > *, .board-list, .board-list > * { min-width: 0; }
-  .kc .t { overflow-wrap: anywhere; }
+  main > * { min-width: 0; }
   .seg button { padding: 6px 10px; }
 }
-/* Phone boards: each lane as a list, grouped by column. */
-.board-list { display: grid; gap: 10px; }
-.board-list .grp { display: grid; gap: 6px; }
-.board-list .grp-h { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; display: flex; justify-content: space-between; border-bottom: 2px solid var(--line); padding: 2px 0; }
-.board-list .grp-h.live { border-bottom-color: var(--ok); }
-/* Tablet: five columns that fit, no sideways scroll. */
-@media (min-width: 600px) and (max-width: 1099px) { main .board { min-width: 0; grid-template-columns: repeat(var(--cols, 5), minmax(0, 1fr)); gap: 6px; } main .board .kc .agent { font-size: 11.5px; } .col { padding: 5px; } .kc { padding: 6px 8px; font-size: 13px; } .col-h { font-size: 11px; } }
 .chart svg { touch-action: pan-y; }
 
 main.wide { max-width: 1320px; }
@@ -207,25 +208,6 @@ main > .bar-row:has(+ .bar-row) { margin-bottom: -10px; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .seg button { border: 0; border-radius: 0; min-height: 32px; padding: 4px 12px; background: var(--surface); color: var(--muted); }
 .seg button[aria-pressed="true"] { background: var(--accent); color: var(--bg); }
-
-/* kanban */
-.board-wrap { overflow-x: auto; padding-bottom: 6px; }
-.board { display: grid; grid-template-columns: repeat(5, minmax(200px, 1fr)); gap: 10px; min-width: 1040px; }
-.col-h { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; padding: 4px 2px; display: flex; justify-content: space-between; border-bottom: 2px solid var(--line); }
-.col-h.live { border-bottom-color: var(--ok); }
-.col { display: grid; gap: 8px; align-content: start; min-width: 0; background: color-mix(in srgb, var(--line) 30%, transparent); border-radius: var(--radius); padding: 8px; min-height: 60px; }
-.kc { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: grid; gap: 5px; cursor: pointer; text-align: left; min-width: 0; font-size: 13.5px; }
-.kc:hover { border-color: var(--muted); }
-.kc.live { border-color: var(--ok); box-shadow: inset 3px 0 0 var(--ok); }
-.kc .t { overflow-wrap: anywhere; line-height: 1.3; }
-.kc .m { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12px; color: var(--muted); }
-.kc.compact { padding: 5px 8px; gap: 2px; }
-.kc.compact .t { font-size: 12.5px; color: var(--muted); }
-.agent { display: grid; gap: 1px; font-size: 12px; background: color-mix(in srgb, var(--ok) 10%, var(--surface)); border-radius: 6px; padding: 4px 6px; }
-.agent b { font-size: 12.5px; }
-.agent .d { color: var(--muted); overflow-wrap: anywhere; }
-.agent b::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-right: 5px; vertical-align: 1px; }
-.overlay { font-size: 11px; color: var(--muted); font-style: italic; }
 
 /* context chart */
 .chart { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; display: grid; gap: 8px; position: relative; }
@@ -319,7 +301,6 @@ dialog .opt > span:first-child { color: var(--muted); font-size: 12px; min-width
 dialog label.check { display: inline-flex; gap: 6px; align-items: center; }
 dialog label.check input { width: 18px; height: 18px; accent-color: var(--bad); }
 dialog .note { margin: 0; }
-@media (max-width: 760px) { .capture-btn { margin-left: auto; } }
 /* Triage: totals, bugs among them in red */
 .badge[data-state="bug"] { color: var(--bad); }
 .badge[data-state="fixed"] { color: var(--ok); }
@@ -762,9 +743,6 @@ pre.handoff { margin: 0; max-height: 360px; overflow: auto; white-space: pre-wra
 main.wide .st { max-width: 1320px; }
 
 
-/* The Status tab says when something is new since this device's last visit. */
-#tabs a[data-new="true"]::after { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-left: 6px; vertical-align: 2px; }
-
 /* The span: what the page looks back over, the chips that widen it, I'm caught up. */
 .span-bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; }
 .span-bar .when { display: grid; margin-right: auto; min-width: 0; }
@@ -1167,18 +1145,49 @@ button.sp-row:hover { background: color-mix(in srgb, var(--k) 8%, var(--surface)
 /* A finger on any width, a tablet's too: the day's rows, and the day's and the panel's ×, are 44 px; the rows stay one line (BOB-223). */
 @media (pointer: coarse) { .u-s, .ud-x { min-height: 44px; } .ud-x { min-width: 44px; } }
 
-/* A project's page (BOB-121 spec 2.3): what it is doing on the left, what it needs and uses on the right; one column under 1000 px. */
+/* A project's page (BOB-372; design/BOB-363/spec.md, "A project"): its head, its four tabs, and on Progress a card per part,
+   in one column in the page's order; from 1000 px the release and its lists beside the rest. */
 .p-top { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
 .p-title { display: grid; gap: 2px; min-width: 0; justify-items: start; overflow-wrap: anywhere; }
 .p-title .back { font-size: 13px; }
 .p-h { margin: 0; font-size: 24px; text-transform: none; letter-spacing: 0; color: var(--text); }
-.pgrid { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); align-items: start; }
-.pmain, .pside { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); align-content: start; min-width: 0; }
-@media (min-width: 1000px) { .pgrid { grid-template-columns: minmax(0, 1fr) clamp(320px, 30vw, 400px); } }
-.pgrid .card { gap: 8px; grid-template-columns: minmax(0, 1fr); }
-.pgrid .card > h3 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
-.pgrid .card > h3 .count { text-transform: none; letter-spacing: 0; }
-.pgrid .card > p { margin: 0; font-size: 13.5px; overflow-wrap: anywhere; }
+.p-who a { color: inherit; }
+.prog, .prog > div { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); align-content: start; min-width: 0; }
+@media (min-width: 1000px) {
+  .prog { grid-template: "release now" auto "lists now" auto "lists rest" 1fr / minmax(0, 1fr) clamp(320px, 34vw, 460px); }
+  .prog-release { grid-area: release; } .prog-now { grid-area: now; } .prog-lists { grid-area: lists; } .prog-rest { grid-area: rest; }
+}
+.prog .card { gap: 8px; grid-template-columns: minmax(0, 1fr); }
+.prog .card > p { margin: 0; font-size: 13.5px; overflow-wrap: anywhere; }
+.card-h { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; }
+.card-h h3, .health > h3 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; min-width: 0; }
+.card-h .count { text-transform: none; letter-spacing: 0; }
+.card-l { color: var(--accent); font-size: 13.5px; text-decoration: none; white-space: nowrap; }
+.card-l:hover { text-decoration: underline; }
+.prog-plan:empty { display: none; }
+.prog-plan p { margin: 0; }
+.banner.prog-unready { margin: 0; }
+.pfeats .pdone { justify-self: start; }
+/* What ended, newest first: lands, and what settled by itself. */
+.ended { list-style: none; margin: 0; padding: 0; display: grid; }
+.ended li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 14px; align-items: baseline; }
+.ended li:first-child { border-top: 0; }
+.ended .e-t, .ended .e-m { overflow-wrap: anywhere; min-width: 0; }
+.ended time { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ended .e-m { grid-column: 1 / -1; }
+/* Fourteen days as one picture, a link to Usage. */
+.u-sum b { font-size: 20px; }
+.spark { display: flex; align-items: flex-end; gap: 4px; height: 84px; border-bottom: 1px solid var(--line); }
+.spark i { flex: 1; min-width: 0; border-radius: 3px 3px 0 0; background: var(--accent); }
+.spark i.now { opacity: .6; }
+.spark:hover { border-bottom-color: var(--accent); }
+.spark-l { display: flex; justify-content: space-between; gap: 10px; }
+/* Triage's health: its figures, then what is ready to start. */
+.health { gap: 10px; }
+.health .totals { margin: 0; }
+.health .totals div { background: none; }
+.h-ready { margin: 0; font-size: 14px; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; justify-content: space-between; }
+.h-ready a { color: var(--accent); }
 .rel-line { display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: baseline; }
 .rel-line b { font-size: 16px; overflow-wrap: anywhere; }
 .prel .meter { max-width: 320px; }
@@ -1238,35 +1247,37 @@ button.sp-row:hover { background: color-mix(in srgb, var(--k) 8%, var(--surface)
   .unticked > summary { padding: 12px 0; }
   .runs li:is([data-outcome="done"], [data-outcome="running"]) { grid-template-columns: auto minmax(0, 1fr) auto auto; }
   .runs li:is([data-outcome="done"], [data-outcome="running"]) .r-out { grid-column: auto; grid-row: auto; }
-  .lately .more-t, .prel .links a, .p-title .back, .ci-p a, .lately + .more-t { min-height: 44px; display: inline-flex; align-items: center; }
-  .others > summary { padding: 13px 0; }
+  .lately .more-t, .card-l, .p-who a, .h-ready a, .p-title .back, .ci-p a, .lately + .more-t { min-height: 44px; display: inline-flex; align-items: center; }
+  .prog .more-t, .puse .seg button, .u-bar .seg button, .find { min-height: 44px; }
+  .others > summary, .msgs > summary { padding: 13px 0; }
   /* In running text a link keeps the text's line; its tap grows around it (review D, m2). */
-  :is(.p-health a, .prel .warn-t a, .nobody .id, .prow .pc:not(.pname) a:not(.clamp), .note a) { position: relative; }
-  :is(.p-health a, .prel .warn-t a, .nobody .id, .prow .pc:not(.pname) a:not(.clamp), .note a)::after { content: ""; position: absolute; inset: -12px 0; }
+  :is(.prel .warn-t a, .ended .id, .nobody .id, .prow .pc:not(.pname) a:not(.clamp), .note a, li.need .l-h .id, li.need .l-m .id, .now-list .id, td .id, td .sub a) { position: relative; }
+  :is(.prel .warn-t a, .ended .id, .nobody .id, .prow .pc:not(.pname) a:not(.clamp), .note a, li.need .l-h .id, li.need .l-m .id, .now-list .id, td .id, td .sub a)::after { content: ""; position: absolute; inset: -14px 0; }
+  /* A feature's path is short: unclipped, so its id's tap can grow. */
+  .now-list .l-path:has(.id) { display: block; overflow: visible; }
+  .counts-line { align-items: center; row-gap: 0; }
+  .counts-line a { min-height: 44px; display: inline-flex; align-items: center; }
+  td select.move, .h-ready .more-t, .rule-form button { min-height: 44px; }
 }
 .others > summary { cursor: pointer; font-size: 13.5px; color: var(--accent); width: fit-content; }
 .others[open] > summary { margin-bottom: 6px; }
 .more-t.all { justify-self: start; padding-left: 0; }
-.p-health { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; margin: 0; font-size: 14px; align-items: baseline; }
-.p-health dt { color: var(--muted); }
-.p-health dd { margin: 0; }
-.p-health a { color: var(--accent); }
 .ci-p a { color: inherit; text-decoration: none; }
 .ci-p a:hover { text-decoration: underline; }
-/* In the aside a CI row has its status on its own row at every width. */
-.pside .ci-row { grid-template-columns: minmax(0, 1fr) auto; }
-.pside .ci-row .ci-st { grid-column: 1 / -1; grid-row: 2; }
-.pside .ci-row .ci-hist { grid-column: 2; grid-row: 1; }
-.pside .ci-row .ci-link { display: none; }
+/* On a project's page a CI row has its status on its own row at every width. */
+.prog .ci-row { grid-template-columns: minmax(0, 1fr) auto; }
+.prog .ci-row .ci-st { grid-column: 1 / -1; grid-row: 2; }
+.prog .ci-row .ci-hist { grid-column: 2; grid-row: 1; }
+.prog .ci-row .ci-link { display: none; }
 .puse .seg { justify-self: start; max-width: 100%; }
 /* And a waiting item is the phone's: its badge and age on a row, its text across. Folded, always compact here. */
-.pside .lines li.need { grid-template-columns: minmax(0, 1fr) auto; }
-.pside li.need .n-b { grid-row: auto; grid-column: 1; display: flex; gap: 8px; align-items: baseline; }
-.pside li.need .age { grid-column: 2; grid-row: 1; }
-.pside li.need .l-h { grid-column: 1 / -1; flex-wrap: wrap; }
-.pside li.need .l-t { flex: 1 1 100%; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.pside li.need.open .l-t { display: block; white-space: pre-line; }
-.pside li.need > :is(.fix, .whole, .m-row) { grid-column: 1 / -1; }
+.prog .lines li.need { grid-template-columns: minmax(0, 1fr) auto; }
+.prog li.need .n-b { grid-row: auto; grid-column: 1; display: flex; gap: 8px; align-items: baseline; }
+.prog li.need .age { grid-column: 2; grid-row: 1; }
+.prog li.need .l-h { grid-column: 1 / -1; flex-wrap: wrap; }
+.prog li.need .l-t { flex: 1 1 100%; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.prog li.need.open .l-t { display: block; white-space: pre-line; }
+.prog li.need > :is(.fix, .whole, .m-row) { grid-column: 1 / -1; }
 .others > summary .muted { white-space: pre; }
 
 /* Working now, a group per project; Projects at a glance, the whole row its page's link (BOB-121 spec 2.1) */
@@ -1297,7 +1308,7 @@ button.sp-row:hover { background: color-mix(in srgb, var(--k) 8%, var(--surface)
 @media (max-width: 600px) { .now-p .grp-h a { min-height: 44px; display: inline-flex; align-items: center; } .prow .pc:not(.pname) a.clamp { padding: 12px 0; } .now-p .grp-h:has(a) { align-items: center; padding-top: 0; } }
 /* An opened item's links, last; "couldn't be read" stands clear of the link under it. */
 li.need > .n-links { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 2px 16px; min-width: 0; }
-.pside li.need > .n-links { grid-column: 1 / -1; }
+.prog li.need > .n-links { grid-column: 1 / -1; }
 @media (max-width: 520px) { li.need > .n-links { grid-column: 1 / -1; } }
 .ngrp + .st-empty { margin-bottom: 8px; }
 .a-detail .actions > .ctx-btn { align-items: center; }
@@ -1314,55 +1325,21 @@ li.need > .n-links { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 2
 }
 
 /* =====================================================================================================================
-   A project's library (BOB-212; design/BOB-212/spec.md v6, its prototype's proto.css): the Projects menu, a project's
-   Work · Library tabs, and the library in its seven sections. The diagrams' frames are build B's.
+   A project's library (BOB-212; design/BOB-212/spec.md v6, its prototype's proto.css): a project's
+   tabs, and the library in its seven sections. The diagrams' frames are build B's.
    ===================================================================================================================== */
-
-/* ---------- Header: the Projects menu, first in the tabs (spec §3) ---------- */
-.pm { position: relative; display: inline-flex; }
-.pm-btn { min-height: 0; padding: 4px 10px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--muted); font-size: 14px; }
-.pm-btn:hover { color: var(--text); }
-.pm-btn[aria-current] { color: var(--text); background: var(--surface); border-color: var(--line); font-weight: 600; }
-.pm-btn[aria-expanded="true"] { color: var(--text); border-color: var(--line); }
-.pm-btn .caret { font-size: 12px; margin-left: 4px; }
-.pm-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 5; width: 340px; max-width: calc(100vw - 24px);
-  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 6px 24px rgb(0 0 0 / .12); padding: 6px; }
-.pm-pop[hidden] { display: none; }
-.pm-pop a { padding: 0; border-radius: 0; font-size: inherit; }
-.pm-list { list-style: none; margin: 0; padding: 0; display: grid; }
-.pm-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; padding: 8px 10px; border-radius: 8px; }
-.pm-row:hover, .pm-row:focus-within { background: var(--bg); }
-.pm-row.here { box-shadow: inset 3px 0 0 var(--accent); }
-.pm-row .pm-name { color: var(--text); text-decoration: none; font-weight: 600; font-size: 15px; min-width: 0; overflow-wrap: anywhere; }
-.pm-row .pm-name::after { content: ""; position: absolute; inset: 0; }
-.pm-row .pm-sub { grid-column: 1; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
-.pm-row .pm-lib { grid-column: 2; grid-row: 1 / span 2; position: relative; z-index: 1; font-size: 13px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; text-decoration: none; color: var(--accent); white-space: nowrap; }
-.pm-row .pm-lib:hover { border-color: var(--accent); }
-.pm-row .pm-nolib { grid-column: 2; grid-row: 1 / span 2; font-size: 12.5px; color: var(--muted); }
-.pm-foot { border-top: 1px solid var(--line); margin-top: 6px; padding: 8px 10px 4px; font-size: 13px; }
-.pm-foot a { color: var(--accent); }
-@media (max-width: 860px) {
-  /* The tabs are their own rows here: the menu drops full width under the header. */
-  .pm { position: static; }
-  .pm-pop { left: 8px; right: 8px; width: auto; max-width: none; top: 100%; }
-  .pm-btn { padding: 6px 10px; }
-  .pm-row { min-height: 52px; }
-  .pm-row .pm-lib { min-height: 40px; display: inline-flex; align-items: center; }
-}
-@media (pointer: coarse), (max-width: 760px) { .pm-btn { min-height: 44px; } .pm-row .pm-lib { min-height: 44px; display: inline-flex; align-items: center; } .pm-foot a { display: inline-flex; min-height: 44px; align-items: center; } }
 
 /* The Overview's project rows: Library under the name (spec §2). */
 .prow .pname a.plib { font-size: 13px; font-weight: 400; color: var(--accent); position: relative; z-index: 1; justify-self: start; }
 .prow .pname a.plib::after { content: none; }
 @media (pointer: coarse), (max-width: 760px) { .prow .pname a.plib { min-height: 44px; display: inline-flex; align-items: center; } }
 
-/* ---------- A project's tabs: Work · Library, and the library's "as of" line at their right (spec §4) ---------- */
+/* ---------- A project's tabs ---------- */
 .p-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; border-bottom: 1px solid var(--line); margin-top: -8px; }
 .p-tabs nav { margin: 0; gap: 0; width: auto; order: 0; }
-.p-tabs nav a { border-radius: 0; padding: 8px 12px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--muted); font-size: 14.5px; }
+.p-tabs nav a { gap: 5px; border-radius: 0; padding: 8px 12px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--muted); font-size: 14.5px; }
 .p-tabs nav a[aria-current] { background: none; border: 0; border-bottom: 2px solid var(--accent); color: var(--text); font-weight: 600; }
-.p-tabs .fresh { margin-left: auto; padding: 4px 0; }
-@media (max-width: 600px) { .p-tabs .fresh { margin-left: 0; width: 100%; padding: 0 0 8px; } .p-tabs nav a { padding: 10px 14px; } }
+@media (max-width: 600px) { .p-tabs nav a { padding: 10px 12px; } }
 @media (pointer: coarse), (max-width: 760px) { .p-tabs nav a { min-height: 44px; display: inline-flex; align-items: center; } }
 .fresh { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .fresh code, .doc-meta code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }

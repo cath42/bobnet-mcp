@@ -78,16 +78,17 @@ const session = (name: string) => view().querySelector(`.lately > li[data-sessio
 const helixRuns = () => [{ laptop: "mbp-1", at: iso(0), snapshot: snapshot([worker({ id: "w_h", name: "Howard", role: "howard", project: "helix", session: "LAND-50 build Fixes", tokens: tok(1.4e6) })]) }];
 
 describe("a project's page (BOB-182)", () => {
-  it("shows its release, who runs and ran, what waits, CI, usage and backlog health, from its reads (c1; AC6)", async () => {
+  it("shows its release, who runs and ran, what waits, checks and usage, from its reads, in the page's order (c1; AC6)", async () => {
     world.laptops = helixRuns();
     waits = [wait("Q-1", { project: "helix", blocking: true, text: "Which tract?" }), wait("Q-2", { project: "bobnet" }), wait("A-3", { project: "helix", kind: "action", text: "Add the token", since: iso(9999) })];
     await open("#project/helix");
+    expect(location.hash).toBe("#project/helix/progress");
     expect(sent("project").map((f) => f.op)).toEqual([{ op: "project", project: "helix", days: 14, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }]);
     expect(sent("usage").map((f) => [f.op!["project"], f.op!["days"]])).toEqual([["helix", 14]]);
     expect(text(".p-top .back")).toBe("‹ Overview");
     expect(text(".p-h")).toBe("Helix");
-    expect(text(".p-title .muted")).toBe("lead LeadLAND · PO PoLAND · mbp-1 · example/helix");
-    expect(texts(".pgrid h3")).toEqual(["Current release", "Running now 1", "Who ran lately last 14 days", "Waits on you 2", "CI", "Usage 29.4M tokens, 14 days", "Backlog health"]);
+    expect(text(".p-title .muted")).toBe("Lead LeadLAND, on mbp-1. Product owner PoLAND");
+    expect(texts(".prog h3")).toEqual(["Current release", "Needs you 2", "Agents running 1", "Features in R2 5", "Sessions last 14 days", "Checks", "Lands last 24 hours", "Settled by itself last 14 days", "Usage last 14 days"]);
     expect(text(".rel-line")).toBe("R2 Edit and audit1 of 6 features done");
     expect(text(".prun .l-who")).toBe("Howard howard");
     expect(text(".prun .l-path")).toBe("LAND-50Fixes");
@@ -143,65 +144,52 @@ describe("a project's page (BOB-182)", () => {
   it("the release block: each earlier one all done waits for his close, the features say where they stand, the open one has the edge (c3)", async () => {
     await open("#project/bobnet");
     expect(text(".prel .warn-t")).toBe("R1 Central backlog view: all done, waiting for your close. Close it on the Roadmap →");
-    expect(card("prel").querySelector(".warn-t a")!.getAttribute("href")).toBe("#roadmap/bobnet");
+    expect(card("prel").querySelector(".warn-t a")!.getAttribute("href")).toBe("#project/bobnet/roadmap");
     expect(text(".rel-line")).toBe("R2 Start a session from the UI0 of 1 feature done");
     expect(texts(".flist li")).toEqual(["BOB-6Start a session from the UIdraft · no criteria yet"]);
-    expect(text(".pback .warn-t")).toBe("R2 has nothing Ready: its next feature needs criteria.");
-    expect(texts(".p-health dd")).toEqual(["0 features", "1 feature", "10 items · oldest 8 days", "1 bug"]);
+    expect(text(".prog-unready")).toBe("Nothing in R2 is ReadyIts next feature needs criteria before a session can start. That is PoBOB's.");
     world.laptops = helixRuns();
     report("mbp-1", helixRuns()[0]!.snapshot);
     await go("#project/helix");
+    // The done ones are one line until he opens it.
+    expect(text(".pdone")).toBe("1 done: show it");
+    expect(texts(".flist li a.id")).toEqual(["LAND-50", "LAND-38", "LAND-53", "LAND-54"]);
+    await click(view().querySelector(".pdone"));
+    expect(view().querySelector(".pdone")).toBeNull();
     expect(texts(".flist .fs")).toEqual(["done 21 Nov", "6 of 11 criteria and 5 of 14 tasks left · Howard on it", "ready · 6 criteria to meet", "draft · 4 criteria written", "draft · 5 of 11 criteria left"]);
     expect([...view().querySelectorAll(".flist li.is-open")].map((li) => li.getAttribute("data-ref"))).toEqual(["LAND-50"]);
-    expect(card("pback").querySelector(".warn-t")).toBeNull();
+    expect(view().querySelector(".prog-unready")).toBeNull();
     page["helix"]!["release"] = null;
     changed("helix");
     await settle();
     expect(text(".prel p.muted")).toBe("No open release.");
-    expect(card("prel").querySelector(".flist")).toBeNull();
+    expect(view().querySelector(".flist")).toBeNull();
   });
 
   it("the weigh switch is Usage's: it weighs the page's tokens, and set on one it shows on the other (c4)", async () => {
     world.laptops = helixRuns();
     await open("#project/helix");
     await click([...card("puse").querySelectorAll(".seg button")].find((b) => b.textContent === "Sonnet-equivalent"));
-    expect(text(".puse h3")).toBe("Usage 58.8M Sonnet-equivalent tokens, 14 days");
+    expect(text(".u-sum")).toBe("58.8M Sonnet-equivalent tokens");
     expect(text(".lt-tok", session("LAND-50 build Fixes"))).toBe("4.8M so far");
     expect(text(".lt-tok", session("LAND-50 build 1"))).toBe("600k");
-    expect(location.hash).toBe("#project/helix?weigh=1");
-    const all = [...card("puse").querySelectorAll("a")].find((a) => a.textContent === "Usage, every project →")!;
-    expect(all.getAttribute("href")).toBe("#usage");
-    await go("#usage");
+    expect(location.hash).toBe("#project/helix/progress?weigh=1");
+    await go(card("puse").querySelector("a.more-t")!.getAttribute("href")!);
     expect(text('.seg.weigh [aria-pressed="true"]')).toBe("Sonnet-equivalent");
     await click([...view().querySelectorAll(".seg.weigh button")].find((b) => b.textContent === "Raw tokens"));
     await go("#project/helix");
-    expect(text(".puse h3")).toBe("Usage 29.4M tokens, 14 days");
-    // A day on its graph has its line here, and no detail.
-    await click(card("puse").querySelector(`.bar[data-day="${dayOf(3)}"]`));
-    expect(text(".puse .uday b")).toMatch(/: 2\.0M tokens$/);
-    expect(view().querySelector(".ud")).toBeNull();
-    expect(location.hash).toBe("#project/helix");
-  });
-
-  it("#sessions and #sessions/<x> open the first project's page, with one toast (c5, c7, c10; AC13)", async () => {
-    await open("#sessions");
-    expect(location.hash).toBe("#project/bobnet");
-    expect(text(".p-h")).toBe("BobNet");
-    const said = "Sessions moved: who ran is on each project's page; laptops and agents are under Laptops.";
-    expect([$("toast").textContent, $("toast").hidden]).toEqual([said, false]);
-    $("toast").hidden = true;
-    await go("#overview");
-    await go("#project/bobnet");
-    expect($("toast").hidden).toBe(true);
-    await go("#sessions/helix");
-    expect([location.hash, $("toast").textContent, $("toast").hidden]).toEqual(["#project/bobnet", said, false]);
-    expect($("tabs").textContent).not.toContain("Sessions");
+    expect(text(".u-sum")).toBe("29.4M tokens");
+    // One picture of the fourteen days, a link to its card on Usage: a day is picked there, not here (Daisy's choice 6).
+    const spark = card("puse").querySelector("a.spark")!;
+    expect([spark.getAttribute("href"), spark.children.length, spark.getAttribute("aria-label")]).toEqual(["#usage/helix", 14, "14 days of tokens, the most 3.4M in a day. Open Helix on Usage"]);
+    expect(card("puse").querySelector("svg, .bar, .uday")).toBeNull();
+    expect(location.hash).toBe("#project/helix/progress");
   });
 
   it("says what the broker says of a project he can't read, not an empty page (c6)", async () => {
     await open("#project/secret");
     expect(text(".banner.down")).toBe("secret couldn't be readYou may not read secret's boardRetry");
-    expect(view().querySelector(".pgrid")).toBeNull();
+    expect(view().querySelector(".prog, .p-tabs, .p-lib")).toBeNull();
     expect(sent("usage")).toEqual([]);
     page["secret"] = { ...page["helix"], project: project("secret", "Secret", "SEC") };
     await click(view().querySelector(".banner.down button"));
@@ -209,35 +197,36 @@ describe("a project's page (BOB-182)", () => {
     expect(text(".p-h")).toBe("Secret");
   });
 
-  it("lights the Projects menu, which names it (BOB-212 spec §3), and has the CI rows of the Overview's card without the project (c8)", async () => {
+  it("keeps the Overview lit, and has the CI rows of the Overview's card without the project (c8)", async () => {
     await open("#project/bobnet");
-    expect([...$("tabs").querySelectorAll("[aria-current]")].map((a) => a.textContent)).toEqual(["BobNet▾"]);
+    expect([...$("tabs").querySelectorAll("[aria-current]")].map((a) => a.textContent)).toEqual(["Overview"]);
     const row = card("pci").querySelector(".ci-row")!;
     expect([...row.children].map((c) => c.className)).toEqual(["ci-wf", "ci-st", "ci-hist", "ci-link"]);
     expect(text(".ci-st", row)).toBe("failed 2h 5m ago · 4be01c7 · Toad's land");
     await go("#project/helix");
-    expect(text(".pci p")).toBe("No CI run on the board yet.");
+    expect(text(".pci p")).toBe("No check has run yet.");
   });
 
   it("is where the CI card's and the Overview's project names go (c10)", async () => {
     await open("#overview");
-    expect($("ci").querySelector(".ci-p a")!.getAttribute("href")).toBe("#project/bobnet");
-    expect([...view().querySelectorAll(".prow")].map((r) => r.querySelector('a[href^="#project/"]')?.getAttribute("href"))).toEqual(["#project/bobnet", "#project/helix"]);
+    expect($("ci").querySelector(".ci-p a")!.getAttribute("href")).toBe("#project/bobnet/progress");
+    expect([...view().querySelectorAll(".prow")].map((r) => r.querySelector('a[href^="#project/"]')?.getAttribute("href"))).toEqual(["#project/bobnet/progress", "#project/helix/progress"]);
     await go("#usage");
-    expect([...view().querySelectorAll(".u-name")].map((a) => a.getAttribute("href"))).toEqual(["#project/bobnet", "#project/helix"]);
+    expect([...view().querySelectorAll(".u-name")].map((a) => a.getAttribute("href"))).toEqual(["#project/bobnet/progress", "#project/helix/progress"]);
   });
 
   it("a `project` read that fails leaves waits, running, CI and usage drawn from their own, and says which part couldn't be read (c10)", async () => {
     const answer = world.reads["project"]!;
     world.reads["project"] = () => refuse("The board's database isn't answering.");
     await open("#project/bobnet");
-    expect(text(".banner.down")).toBe("The board couldn't be readThe board's database isn't answering. Its release, who ran and its backlog aren't shown.Retry");
+    expect(text(".banner.down")).toBe("The board couldn't be readThe board's database isn't answering. Its release, sessions and lands aren't shown.Retry");
     expect(text(".prel p")).toBe("Its release couldn't be read.");
-    expect(text(".plate p")).toBe("Who ran couldn't be read.");
-    expect(text(".pback p")).toBe("Its backlog couldn't be read.");
+    expect(text(".plate p")).toBe("Its sessions couldn't be read.");
+    expect(text(".pfeats p")).toBe("Its features couldn't be read.");
+    expect(text(".plands p")).toBe("Its lands couldn't be read.");
     expect(card("pci").querySelectorAll(".ci-row")).toHaveLength(1);
-    expect(card("puse").querySelectorAll(".bar")).toHaveLength(14);
-    expect(text(".pwaits .st-empty")).toBe("Nothing waits on you.");
+    expect(card("puse").querySelectorAll(".spark i")).toHaveLength(14);
+    expect(text(".pwaits .st-empty")).toBe("Nothing here needs you.");
     world.reads["project"] = answer;
     await click(view().querySelector(".banner.down button"));
     await settle();
@@ -262,7 +251,7 @@ describe("a project's page (BOB-182)", () => {
     world.reads["usage"] = was;
     await click(card("puse").querySelector("button.u-retry"));
     await settle();
-    expect(card("puse").querySelector(".ugraph")).not.toBeNull();
+    expect(card("puse").querySelector(".spark")).not.toBeNull();
     expect(text("li[data-run='w_h'] .r-tok")).toBe("2.8M so far");
   });
 
@@ -281,17 +270,6 @@ describe("a project's page (BOB-182)", () => {
     expect(text("li[data-run='w_u'] .who-at", li)).toBe("Bill@ubu1");
   });
 
-  it("in one column: release, running, waits, CI, who ran, usage, backlog (BOB-200 c1)", async () => {
-    const order = () => [...view().querySelectorAll(".pgrid .card")].map((c) => c.className.split(" ")[1]);
-    await open("#project/helix");
-    expect(order()).toEqual(["prel", "prun", "plate", "pwaits", "pci", "puse", "pback"]);
-    const width = window.innerWidth;
-    Object.defineProperty(window, "innerWidth", { value: 390, configurable: true, writable: true });
-    await open("#project/helix");
-    expect(order()).toEqual(["prel", "prun", "pwaits", "pci", "plate", "puse", "pback"]);
-    Object.defineProperty(window, "innerWidth", { value: width, configurable: true, writable: true });
-  });
-
   it("reads again on board_changed, its own project's only, and shows every session past eight on Show all", async () => {
     const one = (page["helix"]!["sessions"] as Array<Record<string, unknown>>)[1]!;
     page["helix"]!["sessions"] = Array.from({ length: 12 }, (_, i) => ({ ...one, session: ss("LAND-50", "build", String(i)) }));
@@ -305,9 +283,5 @@ describe("a project's page (BOB-182)", () => {
     changed("helix");
     await settle();
     expect(sent("project")).toHaveLength(2);
-    await click([...view().querySelectorAll(".seg.projects button")].find((b) => b.textContent === "BobNet"));
-    window.dispatchEvent(new Event("hashchange"));
-    await settle();
-    expect([location.hash, text(".p-h")]).toEqual(["#project/bobnet", "BobNet"]);
   });
 });

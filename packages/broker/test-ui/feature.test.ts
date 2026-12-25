@@ -176,12 +176,12 @@ describe("a session's card (BOB-186 c2, c3)", () => {
 });
 
 describe("its head (BOB-186 c4)", () => {
-  it("links to its project's page and its project's features, and Features is highlighted", async () => {
+  it("links to its project's page and its project's features, and the Overview stays lit", async () => {
     await open("#feature/bobnet/BOB-121");
     expect(texts("#feature-head .fh-top > *")).toEqual(["BOB-121", "BobNet", "R2 Edit and audit", "open"]);
-    expect(view().querySelector("#feature-head .fh-top a")!.getAttribute("href")).toBe("#project/bobnet");
-    expect(view().querySelector("a.back")!.getAttribute("href")).toBe("#features/bobnet");
-    expect(texts("#tabs [aria-current]", document)).toEqual(["Features"]);
+    expect(view().querySelector("#feature-head .fh-top a")!.getAttribute("href")).toBe("#project/bobnet/progress");
+    expect(view().querySelector("a.back")!.getAttribute("href")).toBe("#project/bobnet/features");
+    expect(texts("#tabs [aria-current]", document)).toEqual(["Overview"]);
   });
 });
 

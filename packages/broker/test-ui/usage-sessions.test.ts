@@ -180,14 +180,6 @@ describe("a day's bar in its sessions (BOB-215)", () => {
     await settle();
     expect(bar("bobnet", 0).getAttribute("aria-label")).toBe(`${word(dayOf(0))}, so far: 20.0M tokens; BOB-121 build C 20.0M`);
   });
-
-  it("draws the same parts on the project page's small graph (AC3)", async () => {
-    Object.assign(world.reads, { project: (op: Op) => ({ project: op["project"] === "bobnet" ? BOBNET : HELIX, release: null, done_unclosed: [], waits: [], backlog: { ready: [], sessions_estimate: null, no_criteria: [], triage: { count: 0, oldest: null }, release: null, thin: false }, ci: [], sessions: [], other_runs: [], usage: {}, more: {} }), list: () => ({ items: [], total: 0, cursor: null }) });
-    await open("#project/bobnet");
-    const small = view().querySelector(".puse")!;
-    expect(parts(bar("bobnet", 3, small)).map(([id]) => id)).toEqual(["BOB-121/build/C", "BOB-121/build/D", "BOB-121/review/E", "rest"]);
-    expect(text(".puse h3")).toMatch(/tokens, 14 days$/);
-  });
 });
 
 describe("pointing at a part, tapping a day, the keyboard through the parts (BOB-216)", () => {
@@ -290,17 +282,6 @@ describe("pointing at a part, tapping a day, the keyboard through the parts (BOB
     await key(b(), "ArrowLeft");
     expect((card("bobnet").querySelector(".u-tip") as HTMLElement).hidden).toBe(true);
   });
-
-  it("has the tip on the project page's small graph too, and no panel there (AC4)", async () => {
-    pointing(true);
-    Object.assign(world.reads, { project: () => ({ project: BOBNET, release: null, done_unclosed: [], waits: [], backlog: { ready: [], sessions_estimate: null, no_criteria: [], triage: { count: 0, oldest: null }, release: null, thin: false }, ci: [], sessions: [], other_runs: [], usage: {}, more: {} }) });
-    await open("#project/bobnet");
-    const small = view().querySelector(".puse")!;
-    fire(bar("bobnet", 3, small).querySelector('.shit[data-sid="BOB-121/build/C"]'), "pointerenter");
-    expect(texts(".u-tip > *", small)).toEqual(["BOB-121 build C", "BOB-121's title", `${word(dayOf(3))}: 21.6M tokens · 29% of the day`, `Named on ${short(dayOf(3))}: 21.6M`]);
-    await click(bar("bobnet", 3, small).querySelector('.shit[data-sid="BOB-121/build/C"]'));
-    expect([view().querySelector(".puse .uday") !== null, view().querySelector(".sp")]).toEqual([true, null]);
-  });
 });
 
 describe("the picked day's sessions, the bar's key (BOB-217)", () => {
@@ -329,17 +310,13 @@ describe("the picked day's sessions, the bar's key (BOB-217)", () => {
     expect([panel(), card("bobnet").querySelector(".ud") !== null]).toEqual([null, true]);
   });
 
-  it("marks a running session's row, so far; the project page's rows link to Usage's panel (AC1)", async () => {
+  it("marks a running session's row, so far (AC1)", async () => {
     data["bobnet"]![0] = day(8, 16, [entry(C, 8, 16)]);
     world.laptops = [{ laptop: "mbp-1", at: iso(0), snapshot: snapshot([worker({ id: "w_1", project: "bobnet", session: "BOB-211 design A", tokens: tok(12e6), started_at: iso(0) })]) }];
-    Object.assign(world.reads, { project: () => ({ project: BOBNET, release: null, done_unclosed: [], waits: [], backlog: { ready: [], sessions_estimate: null, no_criteria: [], triage: { count: 0, oldest: null }, release: null, thin: false }, ci: [], sessions: [], other_runs: [], usage: {}, more: {} }) });
     await open("#usage");
     await click(bar("bobnet", 0));
     expect(text(".u-ss li .n", card("bobnet"))).toBe("BOB-211 design A ●");
     expect(text(".uday b", card("bobnet"))).toBe(`${word(dayOf(0))}, so far: 20.0M tokens`);
-    await go("#project/bobnet");
-    await click(bar("bobnet", 3, view().querySelector(".puse")!));
-    expect([...view().querySelectorAll(".puse a.u-s")].map((a) => a.getAttribute("href"))).toEqual([`#usage/bobnet/${dayOf(3)}/BOB-121/build/C`, `#usage/bobnet/${dayOf(3)}/BOB-121/build/D`, `#usage/bobnet/${dayOf(3)}/BOB-121/review/E`]);
   });
 
   it("says what a bar is in the foot note (AC2; spec §2.9)", async () => {

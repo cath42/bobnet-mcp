@@ -11,24 +11,14 @@
 <body>
   <header>
     <h1><a href="#overview">BobNet</a></h1>
-    <nav id="tabs">
-      <span class="pm">
-        <button type="button" class="pm-btn" id="pm-btn" aria-haspopup="true" aria-expanded="false" aria-controls="pm-pop">Projects<span class="caret" aria-hidden="true">▾</span></button>
-        <div class="pm-pop" id="pm-pop" hidden>
-          <ul class="pm-list" id="pm-list"></ul>
-          <div class="pm-foot"><a href="#overview">Every project at a glance, on the Overview</a></div>
-        </div>
-      </span>
+    <nav id="tabs" class="menu" aria-label="Menu">
       <a href="#overview">Overview</a>
+      <a href="#agents">Agents</a>
       <a href="#needs">Needs you <span class="count" id="needs-n"></span></a>
-      <a href="#status">Status</a>
-      <a href="#roadmap">Roadmap</a>
-      <a href="#features">Features</a>
-      <a href="#triage">Triage</a>
       <a href="#usage">Usage</a>
     </nav>
     <button type="button" class="primary capture-btn" id="capture-open" aria-haspopup="dialog" hidden>+ Capture</button>
-    <a id="conn" class="conn" href="#laptops" title="Laptops, agents and rules" data-state="connecting">connecting</a>
+    <a id="conn" class="conn" href="#laptops" title="Laptops and rules" data-state="connecting">connecting</a>
   </header>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <main id="view"></main>

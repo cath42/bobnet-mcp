@@ -3,7 +3,9 @@
 // changes, a board per project (backlog, sessions, past runs, commits, CI).
 // Agent-supplied text is only ever set as textContent; a library's Markdown is rendered by markdown-it (library.js).
 
-import { libHref, libraryPages } from "./library.js";
+import { libHref, oldLink as oldLinkOf, projectHref, tabHref } from "./addresses.js";
+import { libraryPages } from "./library.js";
+import { PAGE_DAYS, projectPages } from "./project.js";
 
 const state = {
   peers: [],
@@ -11,9 +13,8 @@ const state = {
   /** "laptop|project" → { laptop, at, board } */
   boards: new Map(),
   traffic: [],
+  /** The project last looked at, kept on this device: what a link that names none opens. */
   project: null,
-  release: null,
-  showAccepted: false,
   open: new Set(),
   /** The steps view: folds Casper opened or shut, the agent line whose detail row is open, open context panels and history. */
   folds: new Map(),
@@ -43,6 +44,8 @@ const state = {
   /** The opened days' details, by project: Total, or By agent and which role; and the card a link's day is scrolled to. */
   detail: new Map(),
   usageScroll: null,
+  /** The ask a link names (`#needs/<ref>`), until it is drawn and scrolled to. */
+  needsScroll: null,
   /** When the page last read the laptops whole (this device's clock), null before it has: what Needs you is up to date with. */
   refreshed: null,
   /** When this socket was welcomed (this device's clock): what was read before it may have changed while the page was cut off. */
@@ -166,9 +169,6 @@ const since = (iso) => (iso ? duration(Date.now() - Date.parse(iso)) : "–");
 const clock = (iso) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const shortName = (address) => address.split("@")[0];
 const fmtModel = (w) => `${w.model ?? "default"} · ${w.effort ?? "default"}`;
-/** A brief's own headline, when it opens with one ("Bob's brief: red main, fix first (ADR 0060 §4). …"). */
-const headlineOf = (task) => (task.match(/^Bob(?:'s brief)?:\s*([^.(]+)/)?.[1] ?? "").trim() || null;
-const chip = (id, onClick) => (onClick ? h("button", { type: "button", class: "chip", onclick: (e) => (e.stopPropagation(), onClick()) }, id) : h("span", { class: "chip", style: "display:inline-block;border:1px solid var(--accent)" }, id));
 const ago = (iso) => h("span", { "data-ago": iso }, since(iso));
 /** Bytes on disk, as df reads them: decimal units. */
 const fmtBytes = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : n >= 1e3 ? `${Math.round(n / 1e3)} KB` : `${Math.max(0, n)} B`);
@@ -224,91 +224,29 @@ function current() {
   const e = all.find((x) => x.board.project === state.project) ?? all[0];
   return e ? { ...e.board, laptop: e.laptop } : null;
 }
-/** The project a page shows: the hash's, else the one last picked on a page, else the first with a board; null before the list is read. */
-function pageProject() {
-  const keys = (svc.projects ?? []).map((p) => p.key);
-  return [hashPath()[1], state.project, current()?.project, keys[0]].find((k) => keys.includes(k)) ?? null;
+/** The project a link that names none opens: the one last looked at, else the first with a board; before the list is read, only the one last looked at. */
+function lastProject() {
+  if (!svc.projects) return state.project;
+  const keys = svc.projects.map((p) => p.key);
+  return [state.project, current()?.project, keys[0]].find((k) => keys.includes(k)) ?? null;
+}
+const LAST = "bobnet.project";
+function lookedAt(key) {
+  if (state.project === key || !svc.projects?.some((p) => p.key === key)) return;
+  state.project = key;
+  try { localStorage.setItem(LAST, key); } catch {}
 }
 /** A project's laptop board, none when no laptop has sent one. */
 function laptopBoard(key) {
   const e = projects().find((x) => x.board.project === key);
   return e ? { ...e.board, laptop: e.laptop } : null;
 }
-/**
- * A page's project switch (spec 2.0): one picked, and picking another stays on the page. The pick is also
- * what Roadmap, Triage, Usage, Features and Capture open on next, when their link names no project.
- */
-function projectSwitch(key, to) {
-  return h("span", { class: "seg projects" }, svc.projects.map((q) => h("button", { type: "button", "aria-pressed": String(q.key === key), onclick: () => {
-    Object.assign(state, { project: q.key, release: null });
-    location.hash = to(q.key);
-  } }, q.name)));
-}
-/** The switch at the top of a page that has no bar of its own; none with one project. */
-const switchBar = (key, to) => (key && svc.projects.length > 1 ? h("div", { class: "bar-row" }, projectSwitch(key, to)) : null);
-
-/** The latest session (a build, design, review or retro), and the two before it of the same kind, to compare with. */
-function sessionsOf(b) {
-  const named = b.sessions.filter((x) => x.kind !== "other");
-  const cur = named.at(-1) ?? b.sessions.at(-1) ?? null;
-  const same = b.sessions.filter((x) => x.kind === cur?.kind && x !== cur);
-  return { cur, prev: same.at(-1) ?? null, prev2: same.at(-2) ?? null };
-}
-
-// ---------- Backlog ----------
-
 /** The backlog items a worker or run is on, as its spawn named them (a supervisor before that sends only task_ref). */
 const refsOf = (w) => (w.task_refs?.length ? w.task_refs : w.task_ref ? [w.task_ref] : []);
-
-function backlogModel(b) {
-  const items = b.backlog?.items ?? [];
-  const byId = new Map(items.map((x) => [x.id, x]));
-  const kids = (pid) => items.filter((x) => x.parent === pid);
-  const settled = (st) => st === "In Review" || st === "Done";
-  const live = running().filter((w) => w.project === b.project);
-  const workerOn = (id) => live.filter((w) => refsOf(w).includes(id));
-  const runningOnInc = (id) => live.filter((w) => refsOf(w).some((r) => r === id || byId.get(r)?.parent === id));
-  const { cur } = sessionsOf(b);
-  const commitsFor = (id) => b.commits.filter((c) => new RegExp(`\\b${id.replace(/\./g, "\\.")}(?![\\d.])`).test(c.subject));
-  /** Commits on main for the task since the current session started, not counting docs-only ones. */
-  const commitsInBuild = (id) => (cur ? commitsFor(id).filter((c) => c.at >= cur.started_at && !/Docs only/.test(c.subject)) : []);
-  const milestone = (id) => b.backlog?.milestones.find((m) => m.id === id)?.title ?? id;
-  return { items, byId, kids, settled, workerOn, runningOnInc, commitsInBuild, milestone, cur };
-}
-
-// ---------- Rendering: kanban ----------
 
 /** A worker with no activity this long is flagged, never interrupted (Casper, 2026-11-07): you decide. */
 const QUIET_MIN = 15;
 const quietMinutes = (w) => (w.last_event_at ? Math.floor((Date.now() - Date.parse(w.last_event_at)) / 60_000) : 0);
-
-function agentTag(w, showTask, m) {
-  const refs = refsOf(w), x = refs.length === 1 ? m.byId.get(refs[0]) : null;
-  const head = headlineOf(w.task);
-  // Its context per call is on its session's card, where its project's features are in the service.
-  const ss = knownProjects().some((p) => p.key === w.project) ? sessionOf(w) : null;
-  const show = (e) => (e.stopPropagation(), openCtx(w.project, ss.feature, w.session, w.name));
-  return h("div", { class: "agent", ...(ss ? { role: "button", tabindex: "0", title: "Show its context per call", style: "cursor:pointer", onclick: show, onkeydown: (e) => e.key === "Enter" && show(e) } : {}) },
-    h("b", null, w.name),
-    showTask ? h("span", { class: "d" }, head ? `${head}${refs.length ? ` · ${refs.join(", ")}` : ""}` : `${refs.join(", ")} · ${x ? x.title.slice(0, 60) : w.task.slice(0, 60)}`)
-      : w.checkpoint ? h("span", { class: "d" }, w.checkpoint.length > 90 ? `${w.checkpoint.slice(0, 90)}…` : w.checkpoint) : null,
-    h("span", { class: "d" }, `${fmtModel(w)} · ${w.laptop} · ${since(w.started_at)} · ${fmtTokens(totalTokens(w.tokens))} tokens`));
-}
-
-const narrow = () => window.innerWidth < 600;
-
-function board(cols, cells) {
-  if (narrow()) {
-    // On a phone: the cards under their column's heading, empty columns left out.
-    return h("div", { class: "board-list" }, cols.filter((c) => cells[c.key].length).map((c) =>
-      h("div", { class: "grp" }, h("div", { class: `grp-h${c.live ? " live" : ""}` }, h("span", null, c.name), h("span", null, String(c.count ?? cells[c.key].length))), cells[c.key])));
-  }
-  // Below desktop width, columns empty on the whole board give their room to the rest.
-  if (window.innerWidth < 1100) cols = cols.filter((c) => (c.count ?? cells[c.key].length) > 0);
-  return h("div", { class: "board-wrap" }, h("div", { class: "board", style: `--cols:${cols.length}` },
-    cols.map((c) => h("div", { class: `col-h${c.live ? " live" : ""}` }, h("span", null, c.name), h("span", null, String(c.count ?? cells[c.key].length)))),
-    cols.map((c) => h("div", { class: "col" }, cells[c.key]))));
-}
 
 const boardDown = (text) => h("div", { class: "banner down" }, h("b", null, "Board unavailable"), h("span", null, text));
 /** Why the Overview's reads failed, or the list of projects' with none read yet. */
@@ -584,7 +522,7 @@ function viewServiceFeature(p, ref) {
   const loose = tasks.filter((t) => !touched.has(t.ref));
   const runOf = (w) => sessions.flatMap(waitingRuns).find((c) => c.worker === w.id) ?? null;
   return [
-    h("a", { class: "back", href: `#features/${p.key}` }, `‹ ${p.name}'s features`),
+    h("a", { class: "back", href: tabHref(p.key, "features") }, `‹ ${p.name}'s features`),
     h("div", { class: "feat" },
       h("div", { class: `card feature-head${st === "open" ? " is-open" : ""}`, id: "feature-head" },
         h("div", { class: "fh-top" }, h("span", { class: "id" }, f.ref), h("a", { href: projectHref(p.key) }, p.name), h("span", { class: "muted" }, r ? releaseName(r) : "Not in a release"), badge(st)),
@@ -619,7 +557,7 @@ function viewServiceFeature(p, ref) {
             ? fold(`all-tasks:${id}`, window.innerWidth >= 1100, { class: "card", id: "all-tasks" }, h("summary", null, `All ${tasks.length}, as the board has them now`), h("ul", { class: "tasks" }, tasks.map((t) => taskLi(p.key, t, t.status, true, true, runOf))))
             : h("div", { class: "empty-card" }, "No tasks on this feature.")),
         historySection(p, f, fd))),
-    h("p", { class: "note" }, h("a", { href: `#roadmap/${p.key}` }, `${p.name}'s roadmap`), ". Sessions and their outcomes are read from the board's session closes; who is on what, from what each agent's spawn declared."),
+    h("p", { class: "note" }, h("a", { href: tabHref(p.key, "roadmap") }, `${p.name}'s roadmap`), ". Sessions and their outcomes are read from the board's session closes; who is on what, from what each agent's spawn declared."),
   ];
 }
 
@@ -965,61 +903,10 @@ function details(key, attrs, ...children) {
   return d;
 }
 
-/** A project still on its supervisor's Backlog.md board: features in columns by where they stand. */
-function viewBacklogRoadmap() {
-  const b = current();
-  if (!b?.backlog) return [noProjects()];
-  const m = backlogModel(b);
-  const curInc = m.cur?.name.split(" ")[0];
-  const release = state.release ?? m.byId.get(curInc)?.milestone ?? b.backlog.milestones[0]?.id ?? "all";
-  const incs = m.items.filter((x) => x.type === "increment" && (release === "all" ? x.status !== "Done" : release === "none" ? !x.milestone : x.milestone === release));
-  const column = (x) => {
-    if (x.status === "Done") return "accepted";
-    const ks = m.kids(x.id);
-    if (ks.length && ks.every((k) => m.settled(k.status))) return "review";
-    if (m.runningOnInc(x.id).length || ks.some((k) => m.settled(k.status) || k.status === "In Progress")) return "building";
-    return x.status === "Ready" ? "ready" : "shaping";
-  };
-  const cols = [{ key: "shaping", name: "Shaping" }, { key: "ready", name: "Ready" }, { key: "building", name: "Building", live: true }, { key: "review", name: "Awaiting review" }, { key: "accepted", name: "Accepted" }];
-  const cells = Object.fromEntries(cols.map((c) => [c.key, []]));
-  const accepted = [];
-  for (const x of incs) {
-    const col = column(x), ks = m.kids(x.id), ws = m.runningOnInc(x.id);
-    const openIt = () => (location.hash = featureHref(b.project, x.id));
-    if (col === "accepted") {
-      accepted.push(h("button", { type: "button", class: "kc compact", onclick: openIt }, h("span", null, chip(x.id)), h("span", { class: "t" }, x.title)));
-      continue;
-    }
-    const total = ks.length || b.backlog.done_counts[x.id] || 0;
-    const built = ks.filter((k) => m.settled(k.status)).length;
-    const sess = b.sessions.filter((ss) => ss.name.startsWith(`${x.id} `) && ss.kind === "build");
-    cells[col].push(h("div", { class: `kc${ws.length ? " live" : ""}`, role: "button", tabindex: "0", onclick: openIt, onkeydown: (e) => e.key === "Enter" && openIt() },
-      h("span", null, chip(x.id), release === "all" ? h("span", { class: "muted" }, ` ${x.milestone ? m.milestone(x.milestone).split(" ")[0] : "no release"}`) : null),
-      h("span", { class: "t" }, x.title),
-      total ? h("div", { class: "meter" }, h("i", { class: "ok", style: `width:${(ks.filter((k) => k.status === "Done").length / total) * 100}%` }), h("i", { style: `width:${(ks.filter((k) => k.status === "In Review").length / total) * 100}%` })) : null,
-      h("span", { class: "m" }, total ? h("span", null, `${built} of ${total} tasks built`) : h("span", null, "no tasks yet"), sess.length ? h("span", null, `${sess.length} build${sess.length > 1 ? "s" : ""} so far`) : null),
-      ws.map((w) => agentTag(w, true, m))));
-  }
-  cols.find((c) => c.key === "accepted").count = accepted.length;
-  if (accepted.length) cells.accepted.push(state.showAccepted ? [...accepted, button("Fold", "", () => { state.showAccepted = false; render(); })] : button(`Show all ${accepted.length}`, "", () => { state.showAccepted = true; render(); }));
-  const pick = (v, label) => h("button", { type: "button", "aria-pressed": String(release === v), onclick: () => { state.release = v; render(); } }, label);
-  const live = running().filter((w) => w.project === b.project);
-  return [
-    switchBar(b.project, (k) => `#roadmap/${k}`),
-    h("div", { class: "bar-row" }, h("span", { class: "seg" }, ...b.backlog.milestones.map((ms) => pick(ms.id, ms.title)), pick("none", "Not in a release"), pick("all", "All open")),
-      h("span", { class: "muted" }, live.length ? `${live.length} agent${live.length > 1 ? "s" : ""} working, shown on their feature` : "No agents working right now")),
-    board(cols, cells),
-    h("p", { class: "note" }, "A feature is Building once any of its tasks is built or has an agent on it, whatever its board status. Open a card for its task board."),
-    h("section", null, details("drafts", null, h("summary", null, "Drafts, not yet placed ", h("span", { class: "count" }, b.backlog.drafts.length)),
-      h("ul", { class: "feed" }, [...b.backlog.drafts].sort((a, c) => (c.updated ?? "").localeCompare(a.updated ?? "")).map((d) => h("li", null, h("time", null, (d.updated ?? "").slice(5, 10)), h("span", null, h("b", null, d.id), " ", d.title)))))),
-  ];
-}
-
 // ---------- The board service: the roadmap and Casper's gates ----------
 
 /**
- * Projects whose board is in the service (ADR 0001) read it over the owner's socket; the rest still show
- * their supervisor's Backlog.md board. Casper's gates (board-writes 4, 5; design/BOB-1/spec.md) are his
+ * The service's projects (ADR 0001), read over the owner's socket. Casper's gates (board-writes 4, 5; design/BOB-1/spec.md) are his
  * own writes: each saves at once, with Undo in its toast.
  */
 /** `projects`: the service's, null until read; `error`: why the last read of them failed. */
@@ -1072,14 +959,14 @@ async function loadProjects() {
 
 /** Whether the page that shows draws a project's roadmap. */
 function roadmapShown(key) {
-  const v = viewName();
-  return v === "roadmap" ? roadmapRoute()?.key === key : v === "project" ? projectRoute() === key : v === "features" ? pageProject() === key : v === "feature" ? featureRoute()?.p.key === key : false;
+  const v = screen();
+  return ["progress", "roadmap", "features"].includes(v) ? pages.shows(key) : v === "feature" && featureRoute()?.p.key === key;
 }
 /** A project's releases and features, read once and kept: again when a page that draws them shows and they have changed since. */
 function roadmapOf(key) {
   const d = svc.roadmaps.get(key);
   // Only the Roadmap draws the counts in no release and the current release: the overview they are in is a long read (Toad, review D minor 2).
-  if (!svc.loading.has(key) && (!d || d.stale || (viewName() === "roadmap" && !d.counted))) loadRoadmap(key);
+  if (!svc.loading.has(key) && (!d || d.stale || (screen() === "roadmap" && !d.counted))) loadRoadmap(key);
   return d;
 }
 /** The board changed (one project's, or any after a reconnect): what shows is read again now, the rest when it next shows. */
@@ -1097,7 +984,7 @@ async function loadRoadmap(key) {
   // A change while it reads: read again once it is done.
   if (svc.loading.has(key)) return void svc.again.add(key);
   svc.loading.add(key);
-  const counted = viewName() === "roadmap";
+  const counted = screen() === "roadmap";
   try {
     const [releases, features, o] = await Promise.all([listAll({ op: "list", project: key, of: "releases" }, "releases"), listAll({ op: "list", project: key, of: "features" }, "items"), counted ? boardOp({ op: "overview", project: key }) : null]);
     const row = o?.projects[0];
@@ -1108,24 +995,8 @@ async function loadRoadmap(key) {
   } finally {
     svc.loading.delete(key);
   }
-  if (["roadmap", "features", "feature", "project"].includes(viewName())) scheduleRender();
+  if (["feature", "project"].includes(viewName())) scheduleRender();
   if (svc.again.delete(key)) await loadRoadmap(key);
-}
-
-/** `#roadmap/<project>[/edit]`, or the project last picked on a page, when its board is in the service; null for a Backlog.md one. */
-function roadmapRoute() {
-  const [, key, mode] = hashPath();
-  const keys = (svc.projects ?? []).map((p) => p.key);
-  const edit = mode === "edit";
-  if (keys.includes(key)) return { key, edit };
-  if (keys.includes(state.project)) return { key: state.project, edit };
-  if (current()?.backlog || !keys.length) return null;
-  return { key: keys[0], edit };
-}
-
-function viewRoadmap() {
-  const route = roadmapRoute();
-  return route ? viewBoardRoadmap(route.key, route.edit) : viewBacklogRoadmap();
 }
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -1150,17 +1021,16 @@ const nothingRead = (data) => data.error && !data.releases.length && !data.featu
 const featureState = (f) => (f.status === "Done" ? "done" : f.open_since ? "open" : f.status.toLowerCase());
 const poOf = (p) => (p?.po ? shortName(p.po) : "the project's PO");
 
-function viewBoardRoadmap(key, edit) {
-  const p = svc.projects.find((x) => x.key === key);
+/** A project's Roadmap tab; with `edit`, Casper's gates. */
+function viewRoadmap(p, edit) {
+  const key = p.key;
   const data = roadmapOf(key);
-  const to = (k, e) => `#roadmap/${k}${e ? "/edit" : ""}`;
   const rels = data?.releases ?? [];
   const bar = h("div", { class: "bar-row" },
-    svc.projects.length > 1 ? projectSwitch(key, (k) => to(k, edit)) : h("b", null, p.name),
     data && !nothingRead(data) ? h("span", { class: "muted" }, `${plural(rels.length, "release")} · ${plural(data.features.length, "feature")}`) : null,
-    rels.length || data?.features.length ? h("button", { type: "button", class: `gates-btn${edit ? " primary" : ""}`, onclick: () => (location.hash = to(key, !edit)) }, edit ? "Done" : "Edit your gates") : null);
-  if (!data) return [bar, h("div", { class: "empty-card" }, "Reading the board…")];
-  if (nothingRead(data)) return [bar, roadmapDown(key, data)];
+    rels.length || data?.features.length ? h("button", { type: "button", class: `gates-btn${edit ? " primary" : ""}`, onclick: () => (location.hash = tabHref(key, "roadmap", !edit)) }, edit ? "Done" : "Edit your gates") : null);
+  if (!data) return [h("div", { class: "empty-card" }, "Reading the board…")];
+  if (nothingRead(data)) return [roadmapDown(key, data)];
   const out = [bar];
   if (data.error) out.push(roadmapDown(key, data));
   if (edit) {
@@ -1198,15 +1068,13 @@ function featureLi(key, data, f) {
       waits.length ? h("span", { class: "warn-t" }, ` · waits on you: ${upTo2(waits)}`) : null));
 }
 
-function viewFeatures() {
-  if (!svc.projects) return [unread()];
-  const key = pageProject();
-  if (!key) return [noProjects()];
+/** A project's Features tab. */
+function viewFeatures({ key, name }) {
   if (!ov.waits && !ov.loading && !ov.error) loadOverview();
-  const name = projectName(key), data = roadmapOf(key), fx = state.features, words = fx.text.trim();
+  const data = roadmapOf(key), fx = state.features, words = fx.text.trim();
   const find = h("input", { type: "search", class: "find", id: "find", placeholder: "Find a feature: id or words", "aria-label": "Find a feature: id or words", value: fx.text, autocomplete: "off",
     oninput: (e) => { fx.text = e.target.value; render(); } });
-  const bar = h("div", { class: "bar-row" }, svc.projects.length > 1 ? projectSwitch(key, (k) => `#features/${k}`) : h("b", null, name), find);
+  const bar = h("div", { class: "bar-row" }, find);
   const list = (...kids) => [bar, h("div", { id: "features-list" }, ...kids)];
   if (!data) return list(h("div", { class: "empty-card" }, "Reading the board…"));
   const down = roadmapDown(key, data);
@@ -1220,7 +1088,7 @@ function viewFeatures() {
       h("button", { type: "button", "aria-pressed": String(fx.filter === k), "data-fk": `features/${k}`, onclick: () => { fx.filter = k; render(); } }, l, " ", h("span", { class: "count" }, String(found.filter(m).length)))))),
     fs.length ? h("ul", { class: "flist big card" }, fs.map((f) => featureLi(key, data, f)))
       : h("div", { class: "empty-card" }, words ? `No ${kind}feature of ${name}'s matches “${words}”.` : `${name} has no ${kind}feature${fx.filter === "all" ? " yet" : ""}.`, all ? [" ", all] : null),
-    h("p", { class: "note" }, `Every feature on ${name}'s board, archived ones left out. The `, h("a", { href: `#roadmap/${key}` }, "Roadmap"), " shows them by release, in order."));
+    h("p", { class: "note" }, `Every feature on ${name}'s board, archived ones left out. The `, h("a", { href: tabHref(key, "roadmap") }, "Roadmap"), " shows them by release, in order."));
 }
 
 /** One release and its features in their order; `r` null is "Not in a release". */
@@ -1272,7 +1140,7 @@ function releaseSection(key, data, r, i, edit) {
 
 /** A release's backlog items, open bugs and oldest; the count opens the triage list on that release (roadmap-view 7). */
 const countsLine = (key, c, filter) => h("div", { class: "counts-line" },
-  h("a", { href: `#triage/${key}`, onclick: () => (state.triage = { filter, all: false }) }, plural(c.items, "backlog item")),
+  h("a", { href: tabHref(key, "triage"), onclick: () => (state.triage = { filter, all: false }) }, plural(c.items, "backlog item")),
   h("span", null, plural(c.bugs, "open bug")),
   c.oldest ? h("span", null, `oldest ${age(c.oldest)}`) : null);
 
@@ -1885,14 +1753,14 @@ function neededBefore(w) {
   const nb = w.needed_before;
   if (!nb) return null;
   const what = "item" in nb ? h("a", { href: featureHref(w.project, nb.item) }, nb.item)
-    : "release" in nb ? h("a", { href: `#roadmap/${w.project}` }, svc.roadmaps.get(w.project)?.releases.find((r) => r.ref === nb.release)?.title ?? nb.release)
+    : "release" in nb ? h("a", { href: tabHref(w.project, "roadmap") }, svc.roadmaps.get(w.project)?.releases.find((r) => r.ref === nb.release)?.title ?? nb.release)
     : nb.text;
   return h("span", { class: "needed" }, "needed before ", what);
 }
 
 /** Where a bug or a review is looked at: its button is a link (notes 43). */
 function waitLink(w) {
-  if (w.kind === "bug") return h("a", { class: "answer-btn", href: `#triage/${w.project}` }, "Open in triage");
+  if (w.kind === "bug") return h("a", { class: "answer-btn", href: tabHref(w.project, "triage") }, "Open in triage");
   return w.kind === "review_gate" ? h("a", { class: "answer-btn", href: featureHref(w.project, w.feature ?? w.ref) }, `Open ${w.ref}`) : null;
 }
 
@@ -2158,6 +2026,18 @@ function viewNeeds() {
   ];
 }
 
+/** `#needs/<ref>` names an ask: whatever project was picked, it is listed, and scrolled to once. */
+function needsAddress() {
+  state.needsScroll = viewName() === "needs" ? hashPath()[1] || null : null;
+  if (state.needsScroll) state.waitsProject = "all";
+}
+function needsScroll() {
+  const el = state.needsScroll && [...$("view").querySelectorAll("li.need")].find((li) => li.dataset.ref === state.needsScroll);
+  if (!el) return;
+  state.needsScroll = null;
+  underHeader(el);
+}
+
 /** An agent working now: who, its state, tokens, then project › feature › session › tasks; it opens its detail row (spec, BOB-3 gap 2). */
 function nowLine(w, named = true) {
   const ss = sessionOf(w);
@@ -2205,16 +2085,16 @@ function projectRow(o) {
     cell("Release", r
       ? [h("span", { class: "v" }, h("b", null, r.ref), " ", r.title.replace(new RegExp(`^${r.ref}\\s+`), "")), meterOf(r.features.done, r.features.total), h("span", { class: "muted" }, `${r.features.done} of ${plural(r.features.total, "feature")} done`)]
       : h("span", { class: "muted" }, "no open release"),
-      (o.done_unclosed ?? []).map((x) => h("a", { href: `#roadmap/${p.key}`, class: "warn-t" }, `${x.ref} all done: waiting for your close`))),
+      (o.done_unclosed ?? []).map((x) => h("a", { href: tabHref(p.key, "roadmap"), class: "warn-t" }, `${x.ref} all done: waiting for your close`))),
     cell("Open now", open
       ? [h("a", { href: featureHref(p.key, open.ref), class: "v clamp" }, h("span", { class: "id" }, open.ref), open.title),
          on.length ? h("span", { class: "on-t" }, whoNames(on), " on it") : h("span", { class: "muted" }, "nobody on it now"),
-         o.open.length > 1 ? h("a", { href: `#roadmap/${p.key}`, class: "muted" }, `and ${o.open.length - 1} more open`) : null]
+         o.open.length > 1 ? h("a", { href: tabHref(p.key, "roadmap"), class: "muted" }, `and ${o.open.length - 1} more open`) : null]
       : h("span", { class: "muted" }, "no feature open")),
     cell("Next", blocked ? h("a", { href: "#needs", class: "v warn-t", onclick: () => (state.waitsProject = p.key) }, `Waits on you: ${blocked}`) : null,
       next ? h("span", { class: "muted clamp" }, blocked ? "Then Ready: " : "Ready: ", h("a", { class: "id", href: featureHref(p.key, next.ref) }, next.ref), next.title) : h("span", { class: "muted" }, "none Ready yet")),
     cell("Backlog", b.items
-      ? [h("a", { href: `#triage/${p.key}`, class: "v", onclick: toTriage }, plural(b.items, "item")), h("span", { class: "muted" }, `${plural(b.bugs, "bug")} · oldest ${age(b.oldest)}`)]
+      ? [h("a", { href: tabHref(p.key, "triage"), class: "v", onclick: toTriage }, plural(b.items, "item")), h("span", { class: "muted" }, `${plural(b.bugs, "bug")} · oldest ${age(b.oldest)}`)]
       : h("span", { class: "muted" }, "nothing to triage")));
 }
 
@@ -2366,13 +2246,6 @@ function verdict(rows) {
   const sub = [ci.length ? `CI red${rows.length > 1 ? ` on ${ci.join(", ")}` : ""}` : null, count ? `${count} stuck` : null, `${done} done`].filter(Boolean).join(" · ");
   return { tone, word: { bad: "Needs a look", warn: "Mostly OK", ok: "Going OK" }[tone], sub, done, stuck: count, ci };
 }
-/** The dot on the tab: anything closed, Done or stuck since this device's marker (spec: The dot on the tab). */
-function statusNew() {
-  const r = stv.base;
-  if (!r || (markOf() && stv.baseFor !== markOf())) return false;
-  return r.projects.some((p) => p.done.counts.sessions + p.done.counts.features + p.done.counts.releases > 0 || stuckOf(p).some((x) => x.at >= r.since));
-}
-
 function caughtUp() {
   const reply = stReply() ?? stv.base;
   if (!reply) return;
@@ -2555,9 +2428,9 @@ const SECTION = {
       el: nothing ? stEmpty(`Nothing closed or landed since ${from}.`) : [
         d.features.length || d.releases.length ? h("div", { class: "grp" }, h("h3", null, "Moved to Done"),
           h("ul", { class: "rows" },
-            d.releases.map((r) => h("li", null, badge("done", "release"), h("span", null, h("a", { class: "id", href: `#roadmap/${k}` }, r.ref), r.title.replace(/^R\d+ /, "")), h("time", null, stClock(r.closed_at)))),
+            d.releases.map((r) => h("li", null, badge("done", "release"), h("span", null, h("a", { class: "id", href: tabHref(k, "roadmap") }, r.ref), r.title.replace(/^R\d+ /, "")), h("time", null, stClock(r.closed_at)))),
             d.features.map((f) => h("li", null, badge(f.type === "bug" ? "bug" : "done", f.type === "bug" ? "bug fixed" : "Done"), h("span", null, featLink(k, f.ref), f.title), h("time", null, stClock(f.at))))),
-          whole(row, "done.features", d.features) > d.features.length ? cutLine(row.more["done.features"], false, h("a", { href: `#roadmap/${k}` }, "on the Roadmap")) : null) : null,
+          whole(row, "done.features", d.features) > d.features.length ? cutLine(row.more["done.features"], false, h("a", { href: tabHref(k, "roadmap") }, "on the Roadmap")) : null) : null,
         d.sessions.length ? h("div", { class: "grp" }, h("h3", null, "Sessions closed"),
           h("ul", { class: "rows sess" }, sessions.map((s) => sessionRow(k, s, heavy.has(sessionKey(s.session)))),
             d.sessions.length > 5 ? h("li", { class: "show-all" }, h("button", { type: "button", class: "more-t", onclick: () => { all ? stv.showAll.delete(`${k}/sessions`) : stv.showAll.add(`${k}/sessions`); render(); } },
@@ -2604,14 +2477,14 @@ const SECTION = {
         h("ul", { class: "rows health" },
           h("li", null, h("span", { class: "k" }, "Ready, with criteria"), h("span", null, `${plural(ready, "feature")}${b.sessions_estimate === null ? "" : `, about ${plural(b.sessions_estimate, "session")} of work`}`,
             b.ready.length ? h("span", { class: "m" }, b.ready.map((f, i) => [i ? ", " : "", featLink(k, f.ref), `${f.criteria} criteria`])) : null,
-            row.more?.["backlog.ready"] ? cutLine(row.more["backlog.ready"], false, h("a", { href: `#roadmap/${k}` }, "on the Roadmap")) : null)),
+            row.more?.["backlog.ready"] ? cutLine(row.more["backlog.ready"], false, h("a", { href: tabHref(k, "roadmap") }, "on the Roadmap")) : null)),
           h("li", null, h("span", { class: "k" }, "No criteria yet"),
             none ? h("span", null, plural(none, "feature"), h("span", { class: "m" }, b.no_criteria.map((f, i) => [i ? " · " : "", featLink(k, f.ref), f.title])),
-              row.more?.["backlog.no_criteria"] ? cutLine(row.more["backlog.no_criteria"], false, h("a", { href: `#roadmap/${k}` }, "on the Roadmap")) : null) : h("span", null, "None")),
+              row.more?.["backlog.no_criteria"] ? cutLine(row.more["backlog.no_criteria"], false, h("a", { href: tabHref(k, "roadmap") }, "on the Roadmap")) : null) : h("span", null, "None")),
           h("li", null, h("span", { class: "k" }, "In triage"), h("span", null, b.triage.count
-            ? [`${plural(b.triage.count, "item")}, the oldest ${stAge(b.triage.oldest.at)} `, h("a", { class: "id", href: `#triage/${k}` }, b.triage.oldest.ref)] : "Nothing to triage")),
+            ? [`${plural(b.triage.count, "item")}, the oldest ${stAge(b.triage.oldest.at)} `, h("a", { class: "id", href: tabHref(k, "triage") }, b.triage.oldest.ref)] : "Nothing to triage")),
           h("li", { dataset: { warn: String(Boolean(nothingReady)) } }, h("span", { class: "k" }, "Open release"), rel
-            ? h("span", null, h("a", { class: "id", href: `#roadmap/${k}` }, rel.ref), `${plural(rel.todo, "feature")} to do`, nothingReady ? ", nothing Ready" : "")
+            ? h("span", null, h("a", { class: "id", href: tabHref(k, "roadmap") }, rel.ref), `${plural(rel.todo, "feature")} to do`, nothingReady ? ", nothing Ready" : "")
             : h("span", null, "No open release"))),
       ],
     };
@@ -2693,24 +2566,14 @@ async function loadBacklog(key) {
   svc.loading.add(busy);
   try {
     const [releases, items] = await Promise.all([listAll({ op: "list", project: key, of: "releases" }, "releases"), listAll({ op: "list", project: key, of: "backlog" }, "items")]);
-    backlogs.set(key, { releases, items, error: null });
+    backlogs.set(key, { releases, items, read: true, error: null });
   } catch (err) {
-    backlogs.set(key, { ...(backlogs.get(key) ?? { releases: [], items: [] }), error: err.message });
+    backlogs.set(key, { ...(backlogs.get(key) ?? { releases: [], items: [], read: false }), error: err.message });
   } finally {
     svc.loading.delete(busy);
   }
-  if (viewName() === "triage") scheduleRender();
+  if (screen() === "triage") scheduleRender();
   if (svc.again.delete(busy)) await loadBacklog(key);
-}
-
-/** `#triage/<project>[/edit]`, or the project last picked on a page, or the first in the service. */
-function triageRoute() {
-  const [, key, mode] = hashPath();
-  const keys = (svc.projects ?? []).map((p) => p.key);
-  const edit = mode === "edit";
-  if (keys.includes(key)) return { key, edit };
-  if (keys.includes(state.project)) return { key: state.project, edit };
-  return keys.length ? { key: keys[0], edit } : null;
 }
 
 const DAY = 86_400_000;
@@ -2718,30 +2581,29 @@ const days = (iso) => Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / DA
 const age = (iso) => { const d = days(iso); return d === 0 ? "today" : d === 1 ? "1 day" : `${d} days`; };
 const isBug = (d) => d.type === "bug";
 
-function viewTriage() {
-  const route = triageRoute();
-  if (!route) return [noProjects()];
-  const { key, edit } = route;
-  const p = svc.projects.find((x) => x.key === key);
+/** A project's Triage tab: backlog health on top (`ready`: what of it the project's page says), then its items; with `edit`, Casper's gates. */
+function viewTriage(p, edit, ready) {
+  const key = p.key;
   const data = backlogs.get(key);
   if (!data && !svc.loading.has(`triage:${key}`)) loadBacklog(key);
-  const to = (k, e) => `#triage/${k}${e ? "/edit" : ""}`;
   const all = data?.items ?? [];
   // Releases to filter by and move into: those still open, and any a listed item names.
   const rels = (data?.releases ?? []).filter((r) => r.status !== "closed" || all.some((d) => d.release === r.ref));
   const f = rels.some((r) => r.ref === state.triage.filter) || ["all", "bugs", "none"].includes(state.triage.filter) ? state.triage.filter : "all";
   const pick = (v, label) => h("button", { type: "button", "aria-pressed": String(f === v), onclick: () => { state.triage = { filter: v, all: false }; render(); } }, label);
+  const health = (...figures) => h("section", { class: "card health" }, h("h3", null, "Backlog health"), ...figures, ready);
   const bar = h("div", { class: "bar-row" },
-    svc.projects.length > 1 ? projectSwitch(key, (k) => to(k, edit)) : h("b", null, p.name),
     all.length ? h("span", { class: "seg filters" }, pick("all", `All ${all.length}`), pick("bugs", `Bugs ${all.filter(isBug).length}`),
       rels.map((r) => pick(r.ref, `${r.ref} ${all.filter((d) => d.release === r.ref).length}`)), pick("none", `No release ${all.filter((d) => !d.release).length}`)) : null,
-    all.length && rels.length ? h("button", { type: "button", class: `gates-btn${edit ? " primary" : ""}`, onclick: () => (location.hash = to(key, !edit)) }, edit ? "Done" : "Edit your gates") : null);
-  if (!data) return [bar, h("div", { class: "empty-card" }, "Reading the board…")];
-  const out = [bar];
-  if (data.error) out.push(h("div", { class: "banner down" }, h("b", null, "Board unavailable"), h("span", null, data.error)));
+    all.length && rels.length ? h("button", { type: "button", class: `gates-btn${edit ? " primary" : ""}`, onclick: () => (location.hash = tabHref(key, "triage", !edit)) }, edit ? "Done" : "Edit your gates") : null);
+  if (!data) return [health(), h("div", { class: "empty-card" }, "Reading the board…")];
+  const out = [];
+  if (data.error) out.push(h("div", { class: "banner down" }, h("b", null, "Board unavailable"), h("span", null, data.read ? `Showing what it last said. ${data.error}` : data.error), button("Retry", "", () => { loadBacklog(key); render(); })));
+  // Never read: how many there are isn't known, and is never said to be none.
+  if (!data.read) return [...out, health()];
   if (edit) out.push(h("div", { class: "banner editing" }, h("b", null, "Your gates"), h("span", null, `Put an item in a release or take it out. Everything else on an item is ${poOf(p)}'s triage.`)));
   if (!all.length) {
-    out.push(h("div", { class: "empty-card" }, `Nothing to triage in ${p.name}. Capture something with + Capture; it lands here.`));
+    out.push(health(), h("div", { class: "empty-card" }, `Nothing to triage in ${p.name}. Capture something with + Capture; it lands here.`));
     return out;
   }
   const shown = all.filter((d) => f === "all" || (f === "bugs" ? isBug(d) : f === "none" ? !d.release : d.release === f))
@@ -2749,12 +2611,12 @@ function viewTriage() {
   const cut = state.triage.all ? shown : shown.slice(0, 25);
   const ages = all.map((d) => days(d.created_at)).sort((a, c) => a - c);
   const bugs = all.filter(isBug).length;
-  out.push(h("div", { class: "totals" },
+  out.push(health(h("div", { class: "totals" },
     h("div", null, h("b", null, all.length), h("span", null, "backlog items")),
     h("div", { class: bugs ? "hot" : "" }, h("b", null, bugs), h("span", null, "open bugs")),
     h("div", null, h("b", null, `${ages.at(-1)} d`), h("span", null, "oldest")),
     h("div", null, h("b", null, `${ages[Math.floor(ages.length / 2)]} d`), h("span", null, "median age")),
-    h("div", null, h("b", null, ages.filter((d) => d < 7).length), h("span", null, "captured this week"))));
+    h("div", null, h("b", null, ages.filter((d) => d < 7).length), h("span", null, "captured this week")))), bar);
   const options = [...rels.filter((r) => r.status !== "closed").map((r) => [r.ref, r.title]), ["", "No release"]];
   // An item in a closed release shows it, selected and not to be picked again (Toad, BOB-8 review 3).
   const optionsOf = (d) => {
@@ -2816,11 +2678,8 @@ const titleOf = (text) => text.split(/(?<=[.!?])\s|\n/)[0].trim().slice(0, 300);
 function captureProject() {
   const keys = (svc.projects ?? []).map((p) => p.key);
   const [v, key] = hashPath();
-  if (["roadmap", "triage", "usage"].includes(v) && keys.includes(key)) return key;
-  if (v === "feature") return featureRoute()?.p.key ?? pageProject() ?? keys[0];
-  if (v === "triage") return triageRoute()?.key ?? keys[0];
-  if (v === "roadmap") return roadmapRoute()?.key ?? keys[0];
-  return keys.includes(state.project) ? state.project : keys[0];
+  if (["project", "library", "usage"].includes(v) && keys.includes(key)) return key;
+  return (v === "feature" ? featureRoute()?.p.key : null) ?? (keys.includes(state.project) ? state.project : keys[0]);
 }
 
 /** The feature on screen, for a capture's found in: only on the Feature view. */
@@ -3182,7 +3041,7 @@ function readsChanged(project = null) {
 }
 /** The usage read of every project (key null), as Usage shows it, or of one, as its page does. */
 const usageRead = (key, days, again = false) => keptRead({ op: "usage", ...(key ? { project: key } : {}), days, tz: usageTz() }, key,
-  key ? () => projectRoute() === key : () => viewName() === "usage" && days === state.span, again);
+  key ? () => pages.shows(key) && screen() === "progress" : () => viewName() === "usage" && days === state.span, again);
 
 const dayDate = (d) => new Date(`${d}T00:00:00`);
 /** A usage day in words: "13 Nov", "Fri 13 Nov". */
@@ -3223,11 +3082,11 @@ const weightsNow = (key) => ([...reads.values()].find((e) => e.reply?.weights)?.
 const weighSwitch = () => h("span", { class: "seg weigh", role: "group", "aria-label": "Weigh by model" },
   [[false, "Raw tokens"], [true, "Sonnet-equivalent"]].map(([on, label]) => h("button", { type: "button", "aria-pressed": String(state.weigh === on), "data-fk": `weigh/${on}`, onclick: () => setWeigh(on) }, label)));
 
-/** The graph's drawing width in a column of the page (`cols` of them), or an aside's, so its text stays at its set size. */
-function usageWidth(cols, aside = null) {
+/** The graph's drawing width in a column of the page (`cols` of them), so its text stays at its set size. */
+function usageWidth(cols) {
   const pad = window.innerWidth <= 760 ? 24 : 32;
   const page = Math.min(1320, $("view")?.clientWidth || 760) - pad;
-  return Math.max(260, Math.round(aside ? Math.min(aside, page) : (page - 14 * (cols - 1)) / cols) - 30);
+  return Math.max(260, Math.round((page - 14 * (cols - 1)) / cols) - 30);
 }
 /** Picks a day on a project's graph, or lets it go: a tap or Enter on its bar, or its spike's button. On Usage the day is in the link. */
 function pickDay(key, day) {
@@ -3236,7 +3095,7 @@ function pickDay(key, day) {
   state.usageDay.set(key, day);
   state.usageSession.delete(key);
   state.usageAgent.delete(key);
-  if (viewName() === "usage") setPath(usagePath(key));
+  setPath(usagePath(key));
   render();
 }
 /** Lets a project's picked day go, its detail with it; the keyboard goes back to its bar. */
@@ -3290,17 +3149,17 @@ function usageScroll() {
 /** A tick: "1.5k" under 10k, so two ticks never read the same. */
 const fmtTick = (n) => (n >= 1e3 && n < 1e4 && n % 1e3 ? `${+(n / 1e3).toFixed(2)}k` : fmtTokens(n));
 /** The day before or after the picked one: its ‹ and ›, for a phone where a bar is 9 px wide. */
-function stepDay(id, key, days, by) {
-  const day = days[days.indexOf(state.usageDay.get(id)) + by];
+function stepDay(key, days, by) {
+  const day = days[days.indexOf(state.usageDay.get(key)) + by];
   if (!day) return;
-  state.usageDay.set(id, day);
-  state.usageStop.set(id, day);
-  state.usageSession.delete(id);
-  state.usageAgent.delete(id);
-  if (viewName() === "usage") setPath(usagePath(key));
+  state.usageDay.set(key, day);
+  state.usageStop.set(key, day);
+  state.usageSession.delete(key);
+  state.usageAgent.delete(key);
+  setPath(usagePath(key));
   render();
   // At an end its own button is off: the other keeps the keyboard.
-  if (!days[days.indexOf(day) + by]) focusKey(`step/${id}/${-by}`);
+  if (!days[days.indexOf(day) + by]) focusKey(`step/${key}/${-by}`);
 }
 /** A session's id in a day's parts and in Usage's link: "<feature>/<kind>/<label>". */
 const partId = (ss) => `${ss.feature}/${ss.kind}/${ss.label}`;
@@ -3317,12 +3176,12 @@ function dayParts(pt) {
   return [...named.map((e, rank) => ({ ...e, rank, id: e.session ? partId(e.session) : "none" })), ...(rest > 0 ? [{ session: null, rest: true, v: rest, rank: 3, id: "rest" }] : [])];
 }
 /** One project's days as bars, on its own scale, each in its sessions' parts: a spike in warn with its value, today's lighter, the picked one outlined. */
-function usageBars(key, series, days, W, small = false, id = key) {
+function usageBars(key, series, days, W) {
   const { vals, spikes } = usageFigures(series, days);
-  const max = Math.max(1, ...vals) * 1.12, step = niceStep(max, small ? 3 : 4), top = Math.ceil(max / step) * step;
-  const H = small ? 130 : 160, L = 46, R = 8, B = 22, T = 18, bw = (W - L - R) / days.length;
+  const max = Math.max(1, ...vals) * 1.12, step = niceStep(max, 4), top = Math.ceil(max / step) * step;
+  const H = 160, L = 46, R = 8, B = 22, T = 18, bw = (W - L - R) / days.length;
   const x = (i) => L + i * bw, y = (v) => T + (1 - v / top) * (H - T - B);
-  const any = vals.some((v) => v > 0), picked = state.usageDay.get(id), today = localDay(brokerNow());
+  const any = vals.some((v) => v > 0), picked = state.usageDay.get(key), today = localDay(brokerNow());
   if (!any) return h("p", { class: "u-none" }, `No tokens in these ${days.length} days.`);
   const ticks = Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step);
   // A spike's value is on top of it, left out where it would be over a taller bar; of two that would meet, the larger's shows.
@@ -3333,13 +3192,13 @@ function usageBars(key, series, days, W, small = false, id = key) {
     if (!overBar(i, cx) && !labelled.some((l) => Math.abs(l.cx - cx) < 2 * half + 4 && Math.abs(y(l.v) - y(sp.v)) < 16)) labelled.push({ i, cx, v: sp.v });
   }
   // A graph is one tab stop: the day last on, else the picked one, else the last.
-  const stop = [state.usageStop.get(id), picked, days.at(-1)].find((d) => days.includes(d));
+  const stop = [state.usageStop.get(key), picked, days.at(-1)].find((d) => days.includes(d));
   // With a mouse each part is its own target, the column's width, and names its session in a tip; on a touch screen
   // the bar is one target (a phone's is 9 px wide), and a tap lists the day's sessions under it (BOB-211 §2.1).
-  const fine = finePointer(), open = small ? null : state.usageSession.get(id);
+  const fine = finePointer(), open = state.usageSession.get(key);
   const wrap = h("div", { class: "ugraph" }), tip = h("div", { class: "tip u-tip", role: "status", hidden: true });
   const showTip = (p, i, yTop) => {
-    tip.replaceChildren(...partTip(key, series, days, p, i, small));
+    tip.replaceChildren(...partTip(key, series, days, p, i));
     tip.hidden = false;
     // Beside the bar, never over it: to its right, else to its left; level with the part, inside the graph.
     const cw = wrap.clientWidth || W, k = cw / W, tw = Math.min(240, cw), right = (x(i) + bw * 0.85) * k + 8, left = (x(i) + bw * 0.15) * k - 8 - tw;
@@ -3363,32 +3222,32 @@ function usageBars(key, series, days, W, small = false, id = key) {
       const hit = s("rect", { class: "shit", x: x(i), y: y(hi), width: bw, height: Math.max(0, y(lo) - y(hi)), "data-sid": p.id });
       hit.addEventListener("pointerenter", () => { holdRender = true; showTip(p, i, y(hi)); });
       hit.addEventListener("pointerleave", () => { holdRender = false; hideTip(); });
-      // A session's part opens its agents (on Usage); the rest, outside any session and above the bar pick the day, as before.
+      // A session's part opens its agents; the rest, outside any session and above the bar pick the day, as before.
       hit.addEventListener("click", (e) => {
         e.stopPropagation();
-        state.usageStop.set(id, d);
-        if (p.session && !small) openSession(key, d, p.session);
-        else pickDay(id, d);
+        state.usageStop.set(key, d);
+        if (p.session) openSession(key, d, p.session);
+        else pickDay(key, d);
       });
       hits.push(hit);
     }
-    const g = s("g", { class: ["bar", spike && "spike", so && "today", picked === d && "sel"].filter(Boolean).join(" "), tabindex: d === stop ? "0" : "-1", role: "button", "aria-label": said, "aria-pressed": String(picked === d), "data-day": d, "data-fk": `bar/${id}/${d}` },
+    const g = s("g", { class: ["bar", spike && "spike", so && "today", picked === d && "sel"].filter(Boolean).join(" "), tabindex: d === stop ? "0" : "-1", role: "button", "aria-label": said, "aria-pressed": String(picked === d), "data-day": d, "data-fk": `bar/${key}/${d}` },
       ...(fine ? [] : [s("title", null, said)]),
       s("rect", { class: "hit", x: x(i), y: 0, width: bw, height: H }),
       ...segs,
       s("rect", { class: "b", x: x(i) + bw * 0.15, y: y(v), width: bw * 0.7, height: Math.max(v > 0 ? 1 : 0, y(0) - y(v)), rx: Math.min(2, bw * 0.2) }),
       ...hits);
     // Up and Down go through the day's parts, bottom up, the tip naming each; the part the keyboard is on.
-    const onPart = () => { const at = state.usagePart.get(id); return at?.day === d ? at.at : -1; };
+    const onPart = () => { const at = state.usagePart.get(key); return at?.day === d ? at.at : -1; };
     const markPart = (k) => { segs.forEach((r, j) => r.classList.toggle("kf", j === k)); if (k >= 0) showTip(parts[k], i, tops[k]); };
-    g.addEventListener("click", () => { state.usageStop.set(id, d); pickDay(id, d); });
-    g.addEventListener("blur", () => { if (g.isConnected) { state.usagePart.delete(id); markPart(-1); hideTip(); } });
+    g.addEventListener("click", () => { state.usageStop.set(key, d); pickDay(key, d); });
+    g.addEventListener("blur", () => { if (g.isConnected) { state.usagePart.delete(key); markPart(-1); hideTip(); } });
     g.addEventListener("keydown", (e) => {
       const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key], to = by && bars[i + by];
       if (by) e.preventDefault();
       if (to) {
-        state.usageStop.set(id, days[i + by]);
-        state.usagePart.delete(id);
+        state.usageStop.set(key, days[i + by]);
+        state.usagePart.delete(key);
         g.setAttribute("tabindex", "-1");
         to.setAttribute("tabindex", "0");
         to.focus();
@@ -3397,7 +3256,7 @@ function usageBars(key, series, days, W, small = false, id = key) {
       if (up && parts.length) {
         e.preventDefault();
         const k = Math.max(0, Math.min(parts.length - 1, onPart() + up));
-        state.usagePart.set(id, { day: d, at: k });
+        state.usagePart.set(key, { day: d, at: k });
         markPart(k);
         return;
       }
@@ -3405,8 +3264,8 @@ function usageBars(key, series, days, W, small = false, id = key) {
       e.preventDefault();
       // Enter on a session's part opens its agents, the keyboard staying on the bar; elsewhere it picks the day.
       const p = parts[onPart()];
-      if (p?.session && !small) openSession(key, d, p.session, true);
-      else pickDay(id, d);
+      if (p?.session) openSession(key, d, p.session, true);
+      else pickDay(key, d);
     });
     return g;
   });
@@ -3450,7 +3309,7 @@ function ranSaid({ from, to, n }) {
   return `ran ${a.getMonth() === b.getMonth() ? a.getDate() : shortDay(from)}–${shortDay(to)}, ${n} days`;
 }
 /** A part's tip (BOB-211 §2.1): which session, its title, that day's share, the whole session; the rest's and outside any's say what they are. */
-function partTip(key, series, days, p, i, small) {
+function partTip(key, series, days, p, i) {
   const d = days[i], pt = series.points[i], all = usageFigure(pt), share = all ? Math.round((p.v / all) * 100) : 0;
   const line = h("span", null, `${wordDay(d)}${pt.so_far ? ", so far" : ""}: ${fmtTokens(p.v)} ${tokensWord()} · ${share}% of the day`);
   if (p.rest) return [h("b", null, "The rest"), line, h("span", { class: "muted" }, "Smaller sessions, and work outside any. The day's three biggest are named.")];
@@ -3461,21 +3320,21 @@ function partTip(key, series, days, p, i, small) {
     title ? h("span", { class: "t-title" }, title) : null,
     line,
     // Before the feature is read the bars' sum can miss a day the session fell out of the top six: not the whole session.
-    h("span", null, w.read ? `Whole session: ${fmtTokens(w.v)}${w.running ? " so far" : ""} · ${ranSaid(w)}` : `Named on ${namedSaid(w.on)}: ${fmtTokens(w.v)}${small ? "" : " · click for the whole session"}`),
-    small ? null : h("span", { class: "muted" }, "Click for its agents"),
+    h("span", null, w.read ? `Whole session: ${fmtTokens(w.v)}${w.running ? " so far" : ""} · ${ranSaid(w)}` : `Named on ${namedSaid(w.on)}: ${fmtTokens(w.v)} · click for the whole session`),
+    h("span", { class: "muted" }, "Click for its agents"),
   ];
 }
 
 /**
  * Under a graph: the picked day's total, its split by model, and its sessions as a list in the bar's order, the
- * bar's key (BOB-211 §2.2): on Usage a session's row opens its panel; on a project's page it links to Usage's.
+ * bar's key (BOB-211 §2.2): a session's row opens its panel.
  */
-function usageDayLine(key, series, days, weights, id = key) {
-  const day = state.usageDay.get(id), pt = series.points[days.indexOf(day)];
+function usageDayLine(key, series, days, weights) {
+  const day = state.usageDay.get(key), pt = series.points[days.indexOf(day)];
   if (!pt) return null;
   const models = pt.by_model.map((m) => [modelShort(m.model, weights.rows), usageFigure(m)]).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
-  const parts = dayParts(pt), page = id !== key, open = page ? null : state.usageSession.get(key);
-  const at = days.indexOf(day), go = (by, mark, word) => h("button", { type: "button", class: "u-step", "aria-label": `The day ${word}`, "data-fk": `step/${id}/${by}`, disabled: !days[at + by] || null, onclick: () => stepDay(id, key, days, by) }, mark);
+  const parts = dayParts(pt), open = state.usageSession.get(key);
+  const at = days.indexOf(day), go = (by, mark, word) => h("button", { type: "button", class: "u-step", "aria-label": `The day ${word}`, "data-fk": `step/${key}/${by}`, disabled: !days[at + by] || null, onclick: () => stepDay(key, days, by) }, mark);
   // Pointing at a row, or the keyboard on it, lights its parts on the graph above.
   const light = (pid) => (e) => lightParts(e.currentTarget.closest(".card")?.querySelector(".ugraph"), pid);
   const row = (p) => {
@@ -3485,10 +3344,6 @@ function usageDayLine(key, series, days, weights, id = key) {
     const kids = [sw, h("span", { class: "n" }, h("span", { class: "id" }, p.session.feature), " ", stepName(p.session), p.live ? h("span", { class: "run-dot", title: "running" }, " ●") : null),
       h("span", { class: "t" }, title ?? ""), v, h("span", { class: "go", "aria-hidden": "true" }, "›")];
     const hover = { onpointerenter: light(p.id), onpointerleave: light(null), onfocus: light(p.id), onblur: light(null) };
-    if (page) {
-      const href = `#${["usage", key, day, p.session.feature, p.session.kind, p.session.label].map(encodeURIComponent).join("/")}`;
-      return h("li", null, h("a", { class: "u-s", href, "data-fk": `ss/${id}/${p.id}`, ...hover }, kids));
-    }
     return h("li", null, h("button", { type: "button", class: "u-s", "aria-pressed": String(!!on), "aria-label": `${sessName(p.session)}${title ? `, ${title}` : ""}: ${fmtTokens(p.v)} ${tokensWord()}${p.live ? ", running" : ""}`, "data-fk": `ss/${key}/${p.id}`, onclick: () => (on ? closeSession(key) : openSession(key, day, p.session)), ...hover }, kids));
   };
   return h("div", { class: "uday" },
@@ -4003,18 +3858,7 @@ function totalLine(runs) {
   return out;
 }
 
-// ---------- A project's page: its release, who runs and ran, what waits on Casper, CI, usage, backlog health (BOB-121 spec 2.3) ----------
-
-/** Where a project's name goes. */
-const projectHref = (key) => `#project/${key}`;
-/** The project whose page shows, null on any other: the hash's, else the one last picked. */
-const projectRoute = () => (viewName() === "project" ? hashPath()[1] || pageProject() : null);
-/** A project's library (BOB-212): its own module, on this page's helpers. */
-const library = libraryPages({ h, button, keptRead, scheduleRender, toast, brokerNow: () => brokerNow() });
-const PAGE_DAYS = 14;
-/** Who ran lately: how many sessions show before Show all. */
-const LATELY = 8;
-const projectRead = (key, again = false) => keptRead({ op: "project", project: key, days: PAGE_DAYS, tz: usageTz() }, key, () => projectRoute() === key, again);
+// ---------- A project's page and its library: project.js and library.js, on this page's helpers ----------
 
 /** A release by its ref and title, which often starts with it: "R2 Edit and audit". */
 const releaseName = (r) => (r.title.startsWith(r.ref) ? r.title : `${r.ref} ${r.title}`);
@@ -4030,14 +3874,6 @@ function whereStands(f) {
   if (!left && !tasks) return h("span", { class: "left" }, c.total ? `${c.total === 1 ? "its criterion is" : `all ${c.total} criteria are`} met` : "no criteria yet");
   return h("span", { class: "left" }, [c.total ? `${left} of ${plural(c.total, "criterion", "criteria")}` : null, t.total ? `${tasks} of ${plural(t.total, "task")}` : null].filter(Boolean).join(" and "), " left");
 }
-/** A feature of the release: its id, title, where it stands and who is on it; the open one has the green edge. */
-function releaseFeature(key, f) {
-  const on = onFeature(key, f.ref);
-  return h("li", { class: f.status === "Done" ? "done" : f.open_since ? "is-open" : null, dataset: { ref: f.ref } },
-    h("a", { class: "id", href: featureHref(key, f.ref) }, f.ref), h("a", { class: "ft", href: featureHref(key, f.ref) }, f.title),
-    h("span", { class: "fs" }, whereStands(f), on.length ? h("span", { class: "on-t" }, " · ", whoNames(on), " on it") : null));
-}
-
 /** Who ran last in a project with nobody running: from the laptops' reports and boards, and from its page's sessions when they are read. */
 function lastRun(key, page = null) {
   const ran = [
@@ -4069,13 +3905,6 @@ function runFigure(r, w, weights) {
   const tokens = typeof w.tokens === "number" ? { input: w.tokens, output: 0, cache_read: 0, cache_write: 0 } : w.tokens;
   return weights ? Math.round(weighTokens(tokens, w.model, weights.rows).weighted) : null;
 }
-/** One run: who, on what, how it ended and its tokens. A lost one's are unknown, never 0. */
-function runLi(key, r, w, weights) {
-  return h("li", { dataset: { run: r.id, outcome: r.ended_at ? r.outcome ?? "ended" : "running" } },
-    ranName(r, key), h("span", { class: "muted r-on" }, `${r.role} · ${r.model ?? "default model"}${r.effort ? ` · ${r.effort}` : ""}`),
-    h("span", { class: "r-out" }, runOutcome(r)),
-    h("span", { class: "r-tok" }, runTokens(r, w, weights)));
-}
 /** A session's runs, and the workers the board has no run of yet: they run too. */
 function withLive(key, ss, runs) {
   return [...runs, ...running().filter((w) => w.project === key && w.session === sessionKey(ss) && !runs.some((r) => r.id === w.id))
@@ -4094,126 +3923,13 @@ function runTokens(r, w, weights, unknown = "tokens unknown") {
   if (live && w) return `${fmtTokens(workerTokens(w))} raw so far`;
   return h("span", { class: "warn-t" }, live ? "no report" : unknown);
 }
-/** One session of who ran lately: its kind, label, feature and span, its tokens, its close, then its runs. */
-function latelyLi(key, x, weights) {
-  const ss = x.session, byId = new Map(workers().map((w) => [w.id, w]));
-  const runs = withLive(key, ss, x.runs), figures = runs.map((r) => runFigure(r, byId.get(r.id), weights));
-  const sum = figures.reduce((n, v) => n + (v ?? 0), 0), unknown = figures.length > 0 && figures.every((v) => v === null);
-  const open = !x.ended_at, c = x.close;
-  // A consult is a question answered, 15k tokens and a call: one line for them all.
-  const consults = runs.filter((r) => r.outcome === "stopped" && r.outcome_reason === "consult answered"), work = runs.filter((r) => !consults.includes(r));
-  const found = c ? [c.blockers ? plural(c.blockers, "blocker") : null, c.majors ? plural(c.majors, "major") : null, c.sent_back ? `${c.sent_back} sent back` : null].filter(Boolean).join(" · ") || "no findings" : "";
-  return h("li", { class: open ? "is-open" : null, dataset: { session: sessionKey(ss) } },
-    h("div", { class: "lt-h" }, h("span", { class: "kind", dataset: { kind: ss.kind } }, ss.kind), h("b", null, ss.label), featLink(key, ss.feature), h("span", { class: "ft-t", title: x.feature_title }, x.feature_title),
-      h("span", { class: "muted lt-at" }, open ? ["open since ", ago(x.started_at), " ago"] : span(x.started_at, x.ended_at)),
-      h("span", { class: "lt-tok" }, unknown ? h("span", { class: "warn-t" }, "tokens unknown") : `${fmtTokens(sum)}${open ? " so far" : ""}`)),
-    c ? h("div", { class: "outcome" }, h("span", { class: "need", dataset: { need: c.need } }, `need: ${c.need}`), h("span", { class: "muted" }, found), c.summary ? h("span", { class: "sum" }, c.summary) : null) : null,
-    work.length ? h("ul", { class: "runs" }, work.map((r) => runLi(key, r, byId.get(r.id), weights))) : null,
-    consults.length ? details(`consults/${key}/${sessionKey(ss)}`, { class: "others consults" }, h("summary", null, plural(consults.length, "consult"), h("span", { class: "muted" }, ` · ${fmtTokens(consults.reduce((n, r) => n + (runFigure(r, byId.get(r.id), weights) ?? 0), 0))}`)),
-      h("ul", { class: "runs" }, consults.map((r) => runLi(key, r, byId.get(r.id), weights)))) : null);
-}
-/** Who ran lately: the page's sessions, newest activity first, then the runs outside any. */
-function lately(key, page, weights) {
-  const all = page.sessions, shown = state.open.has(`lately/${key}`) ? all : all.slice(0, LATELY);
-  const others = page.other_runs, byId = new Map(workers().map((w) => [w.id, w]));
-  if (!all.length && !others.length) return h("p", { class: "muted" }, "Nobody ran in the last 14 days.");
-  const sum = others.reduce((n, r) => n + (runFigure(r, byId.get(r.id), weights) ?? 0), 0);
-  return [
-    all.length ? h("ul", { class: "lately" }, shown.map((x) => latelyLi(key, x, weights))) : null,
-    all.length > shown.length ? button(`Show all ${all.length} sessions`, "more-t all", () => { state.open.add(`lately/${key}`); render(); }) : null,
-    all.length === shown.length && page.more?.sessions ? cutLine(page.more.sessions, false, h("a", { href: `#roadmap/${key}` }, "on the Roadmap")) : null,
-    others.length ? details(`others/${key}`, { class: "others" }, h("summary", null, `${plural(others.length + (page.more?.other_runs ?? 0), "run")} outside any session`, h("span", { class: "muted" }, ` · ${fmtTokens(sum)}`)),
-      h("ul", { class: "runs" }, others.map((r) => runLi(key, r, byId.get(r.id), weights)))) : null,
-  ];
-}
-
-/** The project's backlog health: what is Ready, what lacks criteria, what waits on triage, its open bugs. */
-function backlogHealth(key, page) {
-  const b = page.backlog, rel = b.release, bugs = ov.rows?.find((o) => o.project.key === key)?.backlog.bugs;
-  const row = (label, ...v) => [h("dt", null, label), h("dd", null, ...v)];
-  return [
-    h("dl", { class: "p-health" },
-      row("Ready to start", plural(whole(page, "backlog.ready", b.ready), "feature")),
-      row("Without criteria", plural(whole(page, "backlog.no_criteria", b.no_criteria), "feature")),
-      row("To triage", h("a", { href: `#triage/${key}`, onclick: () => (state.triage = { filter: "all", all: false }) }, plural(b.triage.count, "item")),
-        b.triage.oldest ? h("span", { class: "muted" }, ` · oldest ${age(b.triage.oldest.at)}`) : null),
-      bugs === undefined ? null : row("Open bugs", plural(bugs, "bug"))),
-    rel && rel.ready === 0 && rel.todo > 0 ? h("p", { class: "warn-t" }, `${rel.ref} has nothing Ready: its next feature needs criteria.`) : null,
-  ];
-}
-
-/** The page's cards: what it does beside what it needs and uses; in one column, what waits and CI before the long list of who ran (spec 2.3). */
-function columns(rel, run, late, waits, ci, use, back) {
-  const main = (...kids) => h("div", { class: "pmain" }, ...kids), side = (...kids) => h("aside", { class: "pside" }, ...kids);
-  return h("div", { class: "pgrid" }, window.innerWidth >= 1000 ? [main(rel, run, late), side(waits, ci, use, back)] : [main(rel, run), side(waits, ci), main(late), side(use, back)]);
-}
-
-function viewProject() {
-  if (!svc.projects && !svc.error) return [unread()];
-  const key = projectRoute();
-  if (!key) return [noProjects()];
-  if (svc.projects && !ov.rows && !ov.loading && !ov.error) loadOverview();
-  const inLib = library.route();
-  // The Library tab needs only the project's record; the Work tab reads the project's page.
-  const known = knownProjects().find((p) => p.key === key), r = inLib && known ? { reply: null, error: null } : projectRead(key), page = r.reply;
-  const p = page?.project ?? known, name = p?.name ?? key;
-  const retry = () => button("Retry", "", () => { projectRead(key, true); if (svc.roadmaps.get(key)?.error) loadRoadmap(key); render(); });
-  const who = [p?.lead ? `lead ${shortName(p.lead)}` : null, p?.po ? `PO ${shortName(p.po)}` : null, laptopsOf(key).join(", ") || null, p?.repos?.join(", ") || null].filter(Boolean).join(" · ");
-  const head = h("div", { class: "p-top" },
-    h("div", { class: "p-title" }, h("a", { class: "back", href: "#overview" }, "‹ Overview"), h("h2", { class: "p-h" }, name), who ? h("span", { class: "muted" }, who) : null),
-    // On Library, another project keeps the section (spec §4).
-    svc.projects && svc.projects.length > 1 ? projectSwitch(key, (k) => (inLib ? libHref(k, inLib.section) : projectHref(k))) : null);
-  // Not one this page knows of: what the board says about it, or that it is being read.
-  if (!p) return [head, r.error ? h("div", { class: "banner down" }, h("b", null, `${name} couldn't be read`), h("span", null, r.error), retry()) : h("div", { class: "empty-card" }, "Reading the board…")];
-  // Work · Library (spec §4); on Library, the library's "as of" line at their right.
-  const tabs = h("div", { class: "p-tabs" },
-    h("nav", { "aria-label": name }, h("a", { href: projectHref(key), "aria-current": inLib ? null : "page" }, "Work"), h("a", { href: libHref(key), "aria-current": inLib ? "page" : null }, "Library")),
-    inLib ? library.asOf(key) : null);
-  if (inLib) {
-    document.title = `${name} library${inLib.section ? ` · ${inLib.section}` : ""} · BobNet`;
-    return [staleBanners(), head, tabs, ...library.view(p)];
-  }
-  document.title = "BobNet";
-
-  const road = roadmapOf(key);
-  const u = usageRead(key, PAGE_DAYS), weights = u.reply?.weights, series = u.reply && usageSoFar(u.reply, key);
-  const reading = (part) => h("p", { class: "muted" }, r.error ? `${part} couldn't be read.` : "Reading the board…");
-  const rel = page?.release, feats = rel && road && !road.error ? road.features.filter((f) => f.release === rel.ref) : null;
-  const waits = needsItems().filter((x) => x.project === key).sort((a, b) => Number(b.blocking) - Number(a.blocking));
-  const ci = ov.rows?.find((o) => o.project.key === key)?.ci?.filter((wf) => wf.runs.length);
-  const on = running().filter((w) => w.project === key).length;
-  const card = (cls, title, n, ...kids) => h("section", { class: `card ${cls}` }, h("h3", null, title, " ", h("span", { class: "count" }, n)), ...kids);
-  const asideId = `aside/${key}`;
-  const W = usageWidth(1, window.innerWidth >= 1000 ? Math.min(400, Math.max(320, Math.round(window.innerWidth * 0.3))) : null);
-  return [
-    staleBanners(),
-    head,
-    tabs,
-    r.error ? h("div", { class: "banner down" }, h("b", null, page ? "The board couldn't be read again" : "The board couldn't be read"),
-      h("span", null, page ? `${r.error} Its release, who ran and its backlog are from ${clock(new Date(r.read).toISOString())}.` : `${r.error} Its release, who ran and its backlog aren't shown.`), retry()) : null,
-    columns(
-        card("prel", "Current release", "",
-          !page ? reading("Its release") : rel
-            ? [h("div", { class: "rel-line" }, h("b", null, releaseName(rel)), h("span", { class: "muted" }, `${rel.features.done} of ${plural(rel.features.total, "feature")} done`)), meterOf(rel.features.done, rel.features.total)]
-            : h("p", { class: "muted" }, "No open release."),
-          (page?.done_unclosed ?? []).map((x) => h("p", { class: "warn-t" }, `${releaseName(x)}: all done, waiting for your close. `, h("a", { href: `#roadmap/${key}` }, "Close it on the Roadmap →"))),
-          rel ? (feats ? h("ul", { class: "flist" }, feats.map((f) => releaseFeature(key, f))) : h("p", { class: "muted" }, road?.error ? "Its features couldn't be read." : "Reading its features…")) : null,
-          h("div", { class: "links" }, h("a", { href: `#roadmap/${key}` }, "Roadmap"), h("a", { href: `#features/${key}` }, "All features"), h("a", { href: `#triage/${key}` }, "Triage"))),
-        card("prun", "Running now", on || "", runningOf(key, page)),
-        card("plate", "Who ran lately", "last 14 days", page ? lately(key, page, weights) : reading("Who ran")),
-        card("pwaits", "Waits on you", waits.length || "",
-          waits.length ? h("ul", { class: "lines" }, waits.map((x) => needItem(x, { compact: true, project: false }))) : ov.waits ? h("p", { class: "st-empty ok" }, "Nothing waits on you.") : null,
-          ov.waits ? null : h("p", { class: "muted" }, boardError() ? "What waits on you couldn't be read." : "Reading the board…"),
-          waits.length ? h("a", { class: "more-t", href: "#needs", onclick: () => (state.waitsProject = key) }, "Answer them on Needs you →") : null),
-        card("pci", "CI", "", ci?.length ? h("ul", { class: "ci-list" }, ci.map((wf) => ciRow(wf, null)))
-          : h("p", { class: "muted" }, ci ? "No CI run on the board yet." : ov.error ? "CI couldn't be read." : "Reading the board…")),
-        card("puse", "Usage", series ? `${fmtTokens(usageFigures(series, u.reply.days).total)} ${tokensWord()}, ${PAGE_DAYS} days` : "",
-          series ? [usageBars(key, series, u.reply.days, W, true, asideId), usageDayLine(key, series, u.reply.days, weights, asideId)] : u.error ? [h("p", { class: "warn-t" }, `Usage couldn't be read. ${u.error}`), button("Retry", "u-retry", () => { usageRead(key, PAGE_DAYS, true); render(); })] : h("p", { class: "muted" }, "Reading usage…"),
-          weighSwitch(),
-          h("a", { class: "more-t", href: "#usage" }, "Usage, every project →")),
-        card("pback", "Backlog health", "", page ? backlogHealth(key, page) : reading("Its backlog"))),
-  ];
-}
+const library = libraryPages({ h, button, keptRead, scheduleRender, toast, brokerNow: () => brokerNow() });
+const pages = projectPages({
+  h, button, state, svc, ov, library, tabs: { roadmap: viewRoadmap, features: viewFeatures, triage: viewTriage }, workers, running, keptRead, usageRead, usageTz,
+  render, loadOverview, loadRoadmap, roadmapOf, unread, noProjects, boardError, staleBanners, knownProjects, shortName, poOf, plural, meterOf, releaseName,
+  whereStands, onFeature, whoNames, ranName, featureHref, featLink, runningOf, needsItems, needItem, ciRow, cutLine, whole, settledOf, sessionKey, stepName, span, ago,
+  clock, stClock, details, localDay, dayStart, brokerNow, wordDay, fmtTokens, tokensWord, usageSoFar, usageFigures, weighSwitch, runOutcome, runFigure, runTokens, withLive,
+});
 
 // ---------- Laptops: the supervisors, the agents, the rules and who messaged whom (BOB-121 spec 2.11) ----------
 
@@ -4347,70 +4063,36 @@ function rulesSections() {
   ];
 }
 
-// ---------- The Projects menu (BOB-212 spec §3): first in the tabs, to each project's page and its library ----------
-
-/** The button names the project whose page shows ("Helix ▾"), else "Projects"; the open menu lists the projects. */
-function drawProjectsMenu() {
-  const btn = $("pm-btn"), here = viewName() === "project" ? projectRoute() : null;
-  const p = here ? knownProjects().find((x) => x.key === here) : null;
-  btn.firstChild.textContent = here ? (p?.name ?? here) : "Projects";
-  btn.setAttribute("aria-label", here ? `Projects: ${p?.name ?? here}` : "Projects");
-  btn.toggleAttribute("aria-current", Boolean(here));
-  if ($("pm-pop").hidden) return;
-  const ps = knownProjects();
-  $("pm-list").replaceChildren(...(ps.length ? ps.map((x) => library.menuRow(x, x.key === here)) : [h("li", { class: "pm-row" }, h("span", { class: "muted" }, svc.error ? `The projects couldn't be read: ${svc.error}` : "Reading the projects…"))]));
-}
-function projectsMenu(open) {
-  $("pm-pop").hidden = !open;
-  $("pm-btn").setAttribute("aria-expanded", String(open));
-  drawProjectsMenu();
-  if (open) $("pm-pop").querySelector("a")?.focus();
-}
-$("pm-btn").addEventListener("click", (e) => {
-  e.stopPropagation();
-  projectsMenu($("pm-pop").hidden);
-});
-$("pm-pop").addEventListener("click", (e) => { if (e.target.closest("a")) projectsMenu(false); });
-document.addEventListener("click", (e) => { if (!$("pm-pop").hidden && !e.target.closest(".pm")) projectsMenu(false); });
-document.addEventListener("keydown", (e) => {
-  if ($("pm-pop").hidden) return;
-  if (e.key === "Escape") {
-    projectsMenu(false);
-    $("pm-btn").focus();
-  } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-    const links = [...$("pm-pop").querySelectorAll("a")], i = links.indexOf(document.activeElement);
-    links[(i + (e.key === "ArrowDown" ? 1 : -1) + links.length) % links.length]?.focus();
-    e.preventDefault();
-  }
-});
-
 // ---------- Views ----------
 
-// Now left the tabs (BOB-5 as built 3): "#now" opens the Overview, as any unknown view does.
-const VIEWS = { overview: viewOverview, needs: viewNeeds, status: viewStatus, features: viewFeatures, feature: viewFeature, roadmap: viewRoadmap, triage: viewTriage, usage: viewUsage, project: viewProject, laptops: viewLaptops };
+/** Every address that draws, with the menu's item it is under. A link from before them is followed first (addresses.js). */
+const VIEWS = {
+  overview: [viewOverview, "overview"], agents: [viewLaptops, "agents"], needs: [viewNeeds, "needs"], usage: [viewUsage, "usage"],
+  project: [pages.view, "overview"], library: [pages.viewLibrary, "overview"], feature: [viewFeature, "overview"], status: [viewStatus, "overview"], laptops: [viewLaptops, "agents"],
+  // Of the project last looked at, once the projects are read and say which.
+  roadmap: [() => [noProjects()], "overview"], features: [() => [noProjects()], "overview"], triage: [() => [noProjects()], "overview"],
+};
 const viewName = () => (VIEWS[hashPath()[0]] ? hashPath()[0] : "overview");
+/** The screen that shows: a view, or on a project's page its tab. */
+const screen = () => (viewName() === "project" ? pages.route().tab : viewName());
 
 function render() {
   // A chart drawn away gets no pointerleave; one still pointed at holds again as the pointer moves.
   holdRender = false;
-  const v = viewName();
-  // A feature's page is Features'; a project's is the Projects menu's, which then names it (BOB-212 spec §3).
-  const tab = { project: null, feature: "features" }[v] ?? v;
-  for (const a of $("tabs").querySelectorAll(":scope > a")) a.toggleAttribute("aria-current", a.getAttribute("href").split("/")[0] === `#${tab}`);
-  drawProjectsMenu();
+  const v = viewName(), [draw, under] = VIEWS[v];
+  document.title = "BobNet";
+  if (v === "project" || v === "library") lookedAt(hashPath()[1]);
+  for (const a of $("tabs").querySelectorAll("a")) a.getAttribute("href") === `#${under}` ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   // Nothing waits: the count leaves the tab.
   $("needs-n").textContent = waitCount() || "";
-  $("tabs").querySelector('a[href="#status"]').dataset.new = String(statusNew());
   drawConn();
   // Capture always has a project (Casper, 2026-11-13): only once the service has one.
   $("capture-open").hidden = !svc.projects?.length;
-  $("view").classList.toggle("wide", ["overview", "features", "feature", "roadmap", "status", "usage", "project"].includes(v));
+  $("view").classList.toggle("wide", ["overview", "feature", "status", "usage", "project", "library"].includes(v));
   // The find box keeps its place and caret while he types and while the laptops report: what it finds is drawn under it.
   const find = document.activeElement;
-  if (v === "features" && find?.id === "find") {
-    const fresh = h("div", null, ...VIEWS[v]().filter(Boolean)), switched = fresh.querySelector(".projects"), list = fresh.querySelector("#features-list");
-    if (switched) $("view").querySelector(".projects")?.replaceWith(switched);
-    $("features-list")?.replaceWith(list);
+  if (screen() === "features" && find?.id === "find") {
+    $("features-list")?.replaceWith(h("div", null, ...draw().filter(Boolean)).querySelector("#features-list"));
     return;
   }
   // The answer box he is typing in keeps its focus and caret across a draw.
@@ -4418,10 +4100,11 @@ function render() {
   const at = box?.selectionStart;
   // So does a control that names itself (a graph's bar, its detail's buttons): a live frame must not take the keyboard's place.
   const fk = document.activeElement?.getAttribute?.("data-fk");
-  drawView(VIEWS[v]().filter(Boolean));
+  drawView(draw().filter(Boolean));
   measureAsks();
   statusScroll();
   usageScroll();
+  needsScroll();
   if (box) {
     const again = $("view").querySelector("form.answer textarea");
     again?.focus();
@@ -4445,29 +4128,8 @@ function focusKey(fk) {
   [...$("view").querySelectorAll("[data-fk]")].find((el) => el.getAttribute("data-fk") === fk)?.focus({ preventScroll: true });
 }
 
-/**
- * Where a link from before the new pages goes (spec 2.0), or null for one that still stands, or that waits for the
- * projects to be read. A `%` that decodes to nothing is taken as it is.
- */
-function oldLink(hash) {
-  const [v, ...rest] = hash.replace(/^#/, "").split("?")[0].split("/");
-  if (v === "waits") return { to: "#needs" };
-  if (v === "sessions") {
-    const first = svc.projects?.[0];
-    return first ? { to: projectHref(first.key), toast: "Sessions moved: who ran is on each project's page; laptops and agents are under Laptops." } : null;
-  }
-  if (v === "rules") return { to: "#laptops" };
-  if (v === "feature" && !rest[0]) return { to: "#features" };
-  if (v === "feature" && rest.length === 1) {
-    let ref = rest[0];
-    if (svc.projects?.some((x) => x.key === ref)) return { to: `#features/${ref}` };
-    try { ref = decodeURIComponent(ref); } catch {}
-    const ps = svc.projects ?? [];
-    const p = ps.find((x) => ref.startsWith(`${x.prefix}-`)) ?? ps.find((x) => x.draft_prefix && ref.startsWith(`${x.draft_prefix}-`));
-    if (p) return { to: `#feature/${p.key}/${ref}` };
-  }
-  return null;
-}
+/** Where a link from before today's addresses goes (addresses.js), or null. */
+const oldLink = (hash) => oldLinkOf(hash, { projects: svc.projects, last: lastProject() });
 /** Takes the page from an old link to where it goes, in the same history entry; a feature's once the projects are read. */
 function followOldLink() {
   const old = oldLink(location.hash);
@@ -4496,6 +4158,7 @@ window.addEventListener("hashchange", (e) => {
   holdRender = false;
   followOldLink();
   hashFilters();
+  needsAddress();
   // A toast that stays (I'm caught up's) goes with the tab it was made on.
   if (viewName() !== lastView && $("toast").dataset.keep === "true") $("toast").hidden = true;
   lastView = viewName();
@@ -4507,6 +4170,7 @@ window.addEventListener("hashchange", (e) => {
   statusScroll();
   if (viewName() === "usage" && hashPath()[1]) state.usageScroll = hashPath()[1];
   usageScroll();
+  if (viewName() === "needs") { needsAddress(); needsScroll(); }
   if (scrollAfter) $(scrollAfter)?.closest("li")?.scrollIntoView({ block: "start" });
   scrollAfter = null;
 });
@@ -4525,7 +4189,7 @@ setInterval(() => {
   // An answer's Undo goes once the board no longer takes it back.
   if ([...undoable].filter(([id, u]) => Date.now() >= u.until && undoable.delete(id)).length) scheduleRender();
   // The page itself gone late, with no frame to say so (a phone that slept): Needs you says it.
-  const fresh = document.querySelector(".fresh");
+  const fresh = document.querySelector(".fresh[data-late]");
   if (fresh && renderTimer === null && fresh.dataset.late !== String(pageLate())) scheduleRender();
 }, 1000);
 
@@ -4626,7 +4290,7 @@ function connect() {
         const next = { ...prev, ...f.peer, connected_at: f.event === "joined" ? new Date().toISOString() : f.peer.online ? prev.connected_at : null };
         if (i === -1) state.peers.push(next);
         else state.peers[i] = next;
-        if (viewName() === "laptops") scheduleRender();
+        if (screen() === "laptops" || screen() === "agents") scheduleRender();
         break;
       }
       case "report":
@@ -4662,7 +4326,7 @@ function connect() {
         break;
       case "traffic":
         state.traffic = [f.item, ...state.traffic].slice(0, TRAFFIC_MAX);
-        if (viewName() === "laptops") scheduleRender();
+        if (screen() === "laptops" || screen() === "agents") scheduleRender();
         break;
     }
   });
@@ -4686,8 +4350,10 @@ function connect() {
 }
 
 try { state.weigh = localStorage.getItem(WEIGH) === "1"; } catch {}
+try { state.project = localStorage.getItem(LAST); } catch {}
 followOldLink();
 hashFilters();
+needsAddress();
 render();
 connect();
 // Keepalive, and a full refresh every minute for the 24-hour counts.

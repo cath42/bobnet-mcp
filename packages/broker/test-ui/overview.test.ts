@@ -69,7 +69,7 @@ describe("the Overview (BOB-179)", () => {
     expect(text(".queued", group("bobnet"))).toBe("1 queued: Luigi");
     expect(text(".nobody", group("vitals"))).toBe("Nobody is running.");
     expect(texts(".grp-h", view())).toEqual(["BobNet", "Helixmbp-1", "Vitals"]);
-    expect([...view().querySelectorAll(".grp-h a")].map((a) => a.getAttribute("href"))).toEqual(["#project/bobnet", "#project/helix", "#project/vitals"]);
+    expect([...view().querySelectorAll(".grp-h a")].map((a) => a.getAttribute("href"))).toEqual(["#project/bobnet/progress", "#project/helix/progress", "#project/vitals/progress"]);
     expect(texts(".l-who b", group("helix"))).toEqual(["Picard", "Howard", "Marvin"]);
     expect(texts(".l-path", group("helix"))[0]).toBe("LAND-50Fixes");
     // An agent of a project the service doesn't have keeps its line, last.
@@ -103,12 +103,12 @@ describe("the Overview (BOB-179)", () => {
       "NextReady: BOB-52Stop or reset",
     ]);
     expect(cells("vitals")[1]).toBe("Releaseno open release");
-    expect(row("helix").querySelector("a.warn-t")!.getAttribute("href")).toBe("#roadmap/helix");
+    expect(row("helix").querySelector("a.warn-t")!.getAttribute("href")).toBe("#project/helix/roadmap");
     // The row's own link, and a tap between its cells' links.
-    expect(row("helix").querySelector(".pname a")!.getAttribute("href")).toBe("#project/helix");
+    expect(row("helix").querySelector(".pname a")!.getAttribute("href")).toBe("#project/helix/progress");
     expect(readFileSync(join(import.meta.dirname, "../public/style.css"), "utf8")).toContain('.prow .pname a::after { content: ""; position: absolute; inset: 0;');
     await click(row("helix").querySelector(".meter"));
-    expect(location.hash).toBe("#project/helix");
+    expect(location.hash).toBe("#project/helix/progress");
     await go("#overview");
     await click(row("helix").querySelector("a.warn-t.v"));
     await go("#needs");

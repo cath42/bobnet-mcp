@@ -61,7 +61,7 @@ describe("Features (BOB-185)", () => {
       "done done 17 Nov · R1 Central backlog view",
     ]);
     expect(view().querySelector("li[data-ref='BOB-6'] a.ft")!.getAttribute("href")).toBe("#feature/bobnet/BOB-6");
-    expect(texts("#tabs [aria-current]", document)).toEqual(["Features"]);
+    expect(texts("#tabs [aria-current]", document)).toEqual(["Overview"]);
     await go("#features/helix");
     expect(refs()).toEqual(["LAND-50", "LAND-45"]);
     expect(text("li[data-ref='LAND-50'] .fs")).toBe("open 6 of 11 criteria left · R2 Edit and audit");
@@ -136,14 +136,14 @@ describe("Features (BOB-185)", () => {
 
   it("is where a project's All features and the old Features links go (c4)", async () => {
     await open("#project/helix");
-    const link = [...view().querySelectorAll(".prel .links a")].find((a) => a.textContent === "All features")!;
-    expect(link.getAttribute("href")).toBe("#features/helix");
+    const link = [...view().querySelectorAll(".pfeats .card-l")].find((a) => a.textContent === "All features")!;
+    expect(link.getAttribute("href")).toBe("#project/helix/features");
     await go(link.getAttribute("href")!);
-    expect(text(".projects [aria-pressed='true']")).toBe("Helix");
+    expect(text(".p-h")).toBe("Helix");
     expect(refs()).toEqual(["LAND-50", "LAND-45"]);
     await go("#feature");
-    expect(location.hash).toBe("#features");
+    expect(location.hash).toBe("#project/helix/features");
     await go("#feature/bobnet");
-    expect(location.hash).toBe("#features/bobnet");
+    expect(location.hash).toBe("#project/bobnet/features");
   });
 });
