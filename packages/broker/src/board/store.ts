@@ -663,11 +663,11 @@ export class BoardStore {
     };
   }
 
-  /** Backlog items not archived, matching `where`; its bugs are the open ones, not Done. */
+  /** Backlog items still open, neither archived nor Done, matching `where`; its bugs too. */
   private backlogCounts(where: string, ...args: SqlStorageValue[]): BacklogCounts {
     const c = this.sql
       .exec<{ items: number; bugs: number | null; oldest: string | null }>(
-        `SELECT count(*) AS items, sum(type = 'bug' AND status <> 'Done') AS bugs, min(created_at) AS oldest FROM items WHERE kind = 'backlog' AND archived_at IS NULL AND ${where}`,
+        `SELECT count(*) AS items, sum(type = 'bug') AS bugs, min(created_at) AS oldest FROM items WHERE kind = 'backlog' AND archived_at IS NULL AND status <> 'Done' AND ${where}`,
         ...args,
       )
       .one();
@@ -1162,11 +1162,11 @@ export class BoardStore {
     });
     stuckCi.reverse();
 
-    // Open sessions with no live run, quiet for over 2 h.
+    // Open sessions with no live run, quiet for over 2 h. One left open on a feature that is Done holds nothing.
     const idleSessions = this.sql
       .exec<{ pk: number; last: string }>(
         `SELECT s.pk, max(s.started_at, coalesce((SELECT max(r.ended_at) FROM runs r WHERE r.session = s.pk), '')) AS last
-         FROM sessions s WHERE s.project = ? AND s.ended_at IS NULL
+         FROM sessions s JOIN items i ON i.pk = s.feature WHERE s.project = ? AND s.ended_at IS NULL AND i.status <> 'Done'
            AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.session = s.pk AND r.ended_at IS NULL)`,
         p.pk,
       )

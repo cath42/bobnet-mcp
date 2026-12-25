@@ -321,6 +321,13 @@ describe("Triage's backlog health (c4; AC 17)", () => {
     expect(text(".h-ready span")).toBe("1 feature ready to start, 1 without criteria");
   });
 
+  it("leaves out what is Done: it is no open bug, and nobody's to triage", async () => {
+    items = [...items, { ...(items[0] as object), ref: "LAND-999", type: "bug", status: "Done", blocks_use: true }];
+    await open("#project/helix/triage");
+    expect(texts(".health .totals div").slice(0, 2)).toEqual(["3backlog items", "1open bugs"]);
+    expect(view().querySelectorAll("table.triage tbody tr")).toHaveLength(3);
+  });
+
   it("says when it can't be read, never none, nor that there is nothing to triage", async () => {
     world.reads["project"] = () => refuse("The board can't be reached");
     await open("#project/helix/triage");

@@ -701,7 +701,7 @@ export interface ReleaseRecord {
 /** A project's current release (ADR 0014 §4) and its 1-based place in the board's order of releases. */
 export type CurrentRelease = ReleaseRecord & { number: number };
 
-/** A triage list's counts: items not archived, the bugs among them, and the oldest's creation. */
+/** A triage list's counts: items neither archived nor Done, the bugs among them, and the oldest's creation. */
 export interface BacklogCounts {
   items: number;
   bugs: number;

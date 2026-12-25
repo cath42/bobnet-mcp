@@ -173,6 +173,10 @@ describe("the status read (BOB-37)", () => {
     // f2 moved just now, so only f3 is idle: since its session ended.
     expect(h.stuck.idle_features).toEqual([{ ref: f3, title: "Left", since: expect.any(String) }]);
     expect(Date.parse(h.stuck.idle_sessions[0]!.since)).toBeLessThan(Date.now() - 2 * 3600_000);
+    // Left open on a feature that is Done, it holds nothing.
+    await ok(owner, { op: "update", project: "helix", ref: f1, set: { status: "Done" } });
+    expect(row(await status(ago(60))).stuck.idle_sessions).toEqual([]);
+    await ok(owner, { op: "update", project: "helix", ref: f1, set: { status: "In Progress" } });
     // A live run keeps the session from idling.
     await ok(sup("Ann", s, "helix", "w_ann"), { op: "run_start", project: "helix", id: "w_ann", started_at: ago(1), session: s });
     expect(row(await status(ago(60))).stuck.idle_sessions).toEqual([]);

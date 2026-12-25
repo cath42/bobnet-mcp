@@ -2142,7 +2142,8 @@ function viewTriage(p, edit, ready) {
   const key = p.key;
   const data = backlogs.get(key);
   if (!data && !svc.loading.has(`triage:${key}`)) loadBacklog(key);
-  const all = data?.items ?? [];
+  // One that is Done waits for nobody's triage.
+  const all = (data?.items ?? []).filter((d) => d.status !== "Done");
   // Releases to filter by and move into: those still open, and any a listed item names.
   const rels = (data?.releases ?? []).filter((r) => r.status !== "closed" || all.some((d) => d.release === r.ref));
   const f = rels.some((r) => r.ref === state.triage.filter) || ["all", "bugs", "none"].includes(state.triage.filter) ? state.triage.filter : "all";
