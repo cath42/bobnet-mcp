@@ -295,6 +295,20 @@ function withheldBody(body: string): string | null {
   return reply(standIn(json));
 }
 
+/** What stands in for a land's output when its message was refused for its size (BOB-378). */
+const OUTPUT_UNSENT = "[the output was too big to send; the outcome stands]";
+/** The refusals a message's size can cause: ours, the broker's schema, and its frame limit. */
+const SIZE_ERRORS = new Set(["too_long", "bad_frame", "frame_too_large"]);
+
+const isLandAnswer = (json: Record<string, unknown>) => json["event"] === "land" || json["re"] === "land_status";
+
+/** What goes in place of a land's event or `land_status` reply refused for its size: its outcome without its output, once. */
+function landWithoutOutput(body: string): string | null {
+  const json = classifyRemote(body)?.json;
+  if (!json || !isLandAnswer(json) || typeof json["output"] !== "string" || json["output"] === OUTPUT_UNSENT) return null;
+  return reply({ ...json, output: OUTPUT_UNSENT });
+}
+
 /** What to do about a reply the broker withheld, by its op (BOB-99): what may have happened, and where to look. */
 function withheldAdvice(request: RemoteRequestV2, laptop: string): string {
   if (request.op === "answer") return `the answer may have been taken: pending_requests drops ${request.id} when its settled comes`;
@@ -307,6 +321,46 @@ const REMOTE_LIST_MAX = 100;
 /** What a reply's own fields may take of a message body (§2, 16 KiB whole): the rest is its envelope and a withheld span's growth. */
 const REMOTE_FIT_CHARS = LIMITS.bodyChars - 1024;
 const fits = (value: unknown) => JSON.stringify(value).length <= REMOTE_FIT_CHARS;
+
+/**
+ * A reply or event as it goes: withheld (withholdBody), then, past the broker's limit once serialised,
+ * cut to fit it (BOB-378). Every one that isn't sized by withHandoff goes through here.
+ */
+export function remoteBody(fields: Record<string, unknown>, detect: Detect = findSecret): Record<string, unknown> {
+  const out = withholdBody(fields, detect);
+  if (JSON.stringify(out).length <= LIMITS.bodyChars) return out;
+  // Again after the cut: it can end a span where the whole text didn't.
+  return withholdBody(fitBody(out), detect);
+}
+
+/** A body cut to fit: a land's output to its tail, where the failure is; any other's long strings to their start and end, `truncated`. */
+function fitBody(body: Record<string, unknown>): Record<string, unknown> {
+  const output = body["output"];
+  if (isLandAnswer(body) && typeof output === "string") {
+    const at = (n: number) => ({ ...body, output: `…${n > 0 ? output.slice(-n) : ""}` });
+    let lo = 0;
+    let hi = output.length;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (fits(at(mid))) lo = mid;
+      else hi = mid - 1;
+    }
+    if (fits(at(lo))) return at(lo);
+  }
+  for (let n = REMOTE_FIT_CHARS / 2; n >= 100; n = Math.floor(n / 2)) {
+    const out = { ...(cutStrings(body, n) as Record<string, unknown>), truncated: true };
+    if (fits(out)) return out;
+  }
+  return body;
+}
+
+/** A value with each string longer than `n` cut to its start and its end. */
+function cutStrings(value: unknown, n: number): unknown {
+  if (typeof value === "string") return value.length <= n ? value : `${value.slice(0, Math.floor(n / 2))}…${value.slice(-Math.floor(n / 2))}`;
+  if (Array.isArray(value)) return value.map((v) => cutStrings(v, n));
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, cutStrings(v, n)]));
+  return value;
+}
 
 /** A tail cut to fit the body (§2): its last lines, a line past the limit cut short, `truncated` when cut. */
 export function fitLines(all: string[]): { lines: string[]; truncated?: true } {
@@ -711,7 +765,7 @@ export class Supervisor {
       slots: this.slots,
       machine: this.machine,
       emit: (to, body) => {
-        this.sendRemote(to, reply(withholdBody(body, this.detect)));
+        this.sendRemote(to, reply(remoteBody(body, this.detect)));
         // A land that ended no longer holds a restart waiting for idle (ADR 0021 §5).
         if (body["stage"] === "ended") setImmediate(() => this.pokeRestarts());
       },
@@ -828,7 +882,7 @@ export class Supervisor {
     }
     this.expireOrphans();
     // Lands this supervisor was running for another laptop died with it (ADR 0020 §6): lost, the placer told once registered.
-    this.landHost.lostAtStart((to, body) => this.store.addOutbox(to, reply(withholdBody(body, this.detect)), "remote", { inReplyTo: null, ttlSeconds: REMOTE_ANSWER_TTL_S }));
+    this.landHost.lostAtStart((to, body) => this.store.addOutbox(to, reply(remoteBody(body, this.detect)), "remote", { inReplyTo: null, ttlSeconds: REMOTE_ANSWER_TTL_S }));
     // Requests this supervisor sent whose tool died with it (§14): no wait is left, so reconcile tells what ran.
     this.store.remoteSentAtStart();
     // Remote requests this supervisor died handling: whether they ran, list says (ADR 0007 §2).
@@ -1583,7 +1637,7 @@ export class Supervisor {
         out = { ok: false, op, error: (err as Error).message };
       }
     }
-    const sent = withholdBody(out, this.detect);
+    const sent = remoteBody(out, this.detect);
     const text = reply(sent);
     this.store.finishRemote(msg.id, text);
     const worker = (out["worker"] as { id?: string } | undefined)?.id ?? (typeof sent["worker"] === "string" ? sent["worker"] : null);
@@ -2569,7 +2623,7 @@ export class Supervisor {
     const { v: _v, event: _e, req: _r, ...detail } = body;
     this.store.audit(requester, "remote:upgrade", null, { message: req, ...detail });
     if (requester === "orchestrator") this.notify(upgradeNotice(this.laptop ?? "this laptop", body));
-    else this.sendRemote(requester, reply(withholdBody(body, this.detect)));
+    else this.sendRemote(requester, reply(remoteBody(body, this.detect)));
   }
 
   /** From the switch to the exit (§4): no queued worker is launched and no run slot given, so the drain cuts none. */
@@ -2662,7 +2716,7 @@ export class Supervisor {
     const { v: _v, event: _e, req: _r, ...detail } = body;
     this.store.audit(requester, "remote:config", null, { message: req, ...detail });
     if (requester === "orchestrator") this.notify(configNotice(this.laptop ?? "this laptop", body));
-    else this.sendRemote(requester, reply(withholdBody(body, this.detect)));
+    else this.sendRemote(requester, reply(remoteBody(body, this.detect)));
   }
 
   /**
@@ -2862,7 +2916,7 @@ export class Supervisor {
     if (!w.spawned_by?.includes("@")) return;
     // A v: 2 spawn's worker: its events say so and name the spawn that made it (ADR 0007 §2).
     const v2 = w.spawn_req ? { v: 2, event: event["event"], worker: w.id, spawn_req: w.spawn_req } : { event: event["event"], worker: w.id };
-    this.sendRemote(w.spawned_by, reply(withholdBody({ ...v2, ...event }, this.detect)));
+    this.sendRemote(w.spawned_by, reply(remoteBody({ ...v2, ...event }, this.detect)));
   }
 
   /**
@@ -2872,7 +2926,7 @@ export class Supervisor {
   private v2Event(w: WorkerRow, fields: Record<string, unknown> & { event: string }): boolean {
     if (!isV2(w)) return false;
     const { event, ...rest } = fields;
-    const body = withholdBody({ v: 2, event, worker: w.id, spawn_req: w.spawn_req, ...rest }, this.detect);
+    const body = remoteBody({ v: 2, event, worker: w.id, spawn_req: w.spawn_req, ...rest }, this.detect);
     this.store.addOutbox(w.spawned_by!, reply(body), "remote", { inReplyTo: null, ttlSeconds: REMOTE_ANSWER_TTL_S });
     if (this.registered) this.flushOutbox();
     return true;
@@ -4479,8 +4533,9 @@ export class Supervisor {
   /**
    * Replies and events to other laptops' supervisors (ADR 0007 §2): verbatim, in the order made, each
    * removed once the broker has it. A reply whose request the broker has swept goes again once without
-   * in_reply_to; one refused as a credential gives its place to a short `withheld` event. Any other
-   * refusal for good is logged, audited and dropped, so it can't hold up the rest. One the broker
+   * in_reply_to; one refused as a credential gives its place to a short `withheld` event, and a land's
+   * refused for its size to its outcome without the output (BOB-378). Any other refusal for good is
+   * dropped, so it can't hold up the rest; each refusal is logged and audited. One the broker
    * can't take now waits, with all behind it.
    */
   private async flushRemote(): Promise<void> {
@@ -4506,10 +4561,10 @@ export class Supervisor {
           }
           this.log.error("a reply or event can't be sent; dropped", { to: row.to_name, code, err: (err as Error).message });
           this.store.audit("supervisor", "remote:undeliverable", null, { to: row.to_name, code, message: (err as Error).message, in_reply_to: row.in_reply_to });
-          const withheld = code === "secret_detected" ? withheldBody(row.body) : null;
-          if (!withheld) break;
-          this.store.updateOutbox(row.seq, { body: withheld });
-          row = { ...row, body: withheld };
+          const instead = code === "secret_detected" ? withheldBody(row.body) : SIZE_ERRORS.has(code) ? landWithoutOutput(row.body) : null;
+          if (!instead) break;
+          this.store.updateOutbox(row.seq, { body: instead });
+          row = { ...row, body: instead };
         }
       }
       this.store.removeOutbox(item.seq);

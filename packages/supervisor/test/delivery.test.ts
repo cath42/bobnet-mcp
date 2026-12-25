@@ -2,12 +2,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { type Envelope, findSecret } from "@bobnet/protocol";
+import { type Envelope, findSecret, LIMITS } from "@bobnet/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GhCiPoll } from "../src/ci-poll.ts";
 import { Policy } from "../src/policy.ts";
 import { Store } from "../src/store.ts";
-import { type RemoteOutcome, Supervisor } from "../src/supervisor.ts";
+import { type RemoteOutcome, remoteBody, Supervisor } from "../src/supervisor.ts";
 import { fakeQuery, quiet, testConfig, tick, until } from "./fakes.ts";
 import { FakeNetwork, type FakeLink } from "./network.ts";
 
@@ -246,6 +246,39 @@ describe("final codes (criterion 2)", () => {
     expect(net.refused).toEqual([{ from: SUP_UBU, to: ["supervisor@nowhere"], code: "unknown_peer" }]);
     expect(ubu.store.auditLog(20).filter((a) => a.action === "remote:undeliverable").map((a) => JSON.parse(a.detail).code)).toEqual(["too_long", "unknown_peer"]);
     expect(ubu.store.outbox()).toEqual([]);
+  });
+
+  it("a land's event or land_status reply refused for its size goes without its output, its outcome kept, and the refusal is audited (BOB-378)", async () => {
+    const net = new FakeNetwork();
+    const mbp = await scripted(net, "mbp-1");
+    const at = newStore();
+    const loud = "x".repeat(23_000);
+    // As a release before the fix left them queued; the last is within our limit, but the broker's is lower.
+    const landed = { v: 2, event: "land", req: "m_1", stage: "ended", outcome: "failed", code: 1, output: loud };
+    at.store.addOutbox(SUP_MBP, JSON.stringify(landed), "remote", { ttlSeconds: 86_400 });
+    at.store.addOutbox(SUP_MBP, JSON.stringify({ v: 2, re: "land_status", req: "m_2", ok: true, id: "m_1", stage: "ended", outcome: "landed", output: loud }), "remote", { ttlSeconds: 86_400 });
+    at.store.addOutbox(SUP_MBP, JSON.stringify({ ...landed, req: "m_3", output: "short" }), "remote", { ttlSeconds: 86_400 });
+    net.link("ubu1").failSend = (f) => (f.body.includes('"short"') ? "frame_too_large" : null);
+    const ubu = await boot(net, "ubu1", "mbp-1", at);
+    await until(() => mbp.got.length === 3);
+    const output = "[the output was too big to send; the outcome stands]";
+    expect(mbp.got.map((m) => JSON.parse(m.body))).toEqual([
+      { ...landed, output },
+      { v: 2, re: "land_status", req: "m_2", ok: true, id: "m_1", stage: "ended", outcome: "landed", output },
+      { ...landed, req: "m_3", output },
+    ]);
+    expect(ubu.store.auditLog(20).filter((a) => a.action === "remote:undeliverable").map((a) => JSON.parse(a.detail).code)).toEqual(["frame_too_large", "too_long", "too_long"]);
+    expect(ubu.store.outbox()).toEqual([]);
+  });
+
+  it("remoteBody leaves a body that fits as it is, and cuts any other's long strings to their start and end, the ids kept (BOB-378)", () => {
+    const small = { v: 2, re: "spawn", req: "m_1", ok: false, error: "x".repeat(16_000) };
+    expect(remoteBody(small)).toEqual(small);
+    for (const long of ["\u001b", '"', "é", "\n"]) {
+      const out = remoteBody({ v: 2, re: "spawn", req: "m_1", ok: false, error: `git worktree add failed: ${long.repeat(40_000)} the end` });
+      expect(out).toMatchObject({ v: 2, re: "spawn", req: "m_1", ok: false, truncated: true, error: expect.stringMatching(/^git worktree add failed: [\s\S]+…[\s\S]+ the end$/) });
+      expect(JSON.stringify(out).length).toBeLessThanOrEqual(LIMITS.bodyChars);
+    }
   });
 
   it("keeps a row, and all behind it, while the broker can't be reached", async () => {

@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Logger } from "@bobnet/client/log";
-import type { BoardOpInput } from "@bobnet/protocol";
+import { type BoardOpInput, LIMITS } from "@bobnet/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { GhCiPoll } from "../src/ci-poll.ts";
 import { parseSupervisorConfig } from "../src/config.ts";
@@ -46,7 +46,8 @@ const g = (cwd: string, ...args: string[]) => execFileSync("git", ["-C", cwd, "-
 /**
  * A bare origin with v2, the seed clone that moves it, the host's clone and the worker's worktree on
  * luigi/work. The host's land script does what `mode` says: ok pushes HEAD to v2; held, flaky and fail
- * exit 4, 3 and 1; move pushes a commit to v2 from the seed, then fails; gate waits for the go file,
+ * exit 4, 3 and 1; loudfail and loudok print the
+ * loud file first, then fail and push; move pushes a commit to v2 from the seed, then fails; gate waits for the go file,
  * then pushes; freed waits for the free file,
  * prints BOBNET_FREE_SLOT twice, then does as gate. prepare.sh fails while prepare-fails exists.
  */
@@ -83,6 +84,8 @@ case $mode in
   held) echo "held by the hold"; exit 4;;
   flaky) echo "a flake"; exit 3;;
   fail) echo "tests failed"; exit 1;;
+  loudfail) cat ${root}/loud; echo "tests failed"; exit 1;;
+  loudok) cat ${root}/loud; git push -q origin HEAD:v2 && echo "landed: $(git rev-parse --short HEAD)";;
   move) git -C ${seed} pull -q --rebase origin v2 && echo moved > ${seed}/moved && git -C ${seed} add moved && git -C ${seed} -c user.name=Seed -c user.email=s@x commit -qm moved && git -C ${seed} push -q origin HEAD:v2; echo "tests failed"; exit 1;;
   gate) while [ ! -f ${root}/go ]; do sleep 0.05; done; [ -f ${root}/abort ] && exit 9; git push -q origin HEAD:v2 && echo "landed: $(git rev-parse --short HEAD)";;
   freed) while [ ! -f ${root}/free ]; do sleep 0.05; done; echo BOBNET_FREE_SLOT; echo BOBNET_FREE_SLOT; while [ ! -f ${root}/go ]; do sleep 0.05; done; git push -q origin HEAD:v2 && echo "landed: $(git rev-parse --short HEAD)";;
@@ -333,6 +336,45 @@ describe("the host, running (ADR 0020 §4 steps 4-5, §6; BOB-292)", SLOW, () =>
     f.mode(mode);
     expect(await p.ended(await p.send(landOf(f)))).toMatchObject({ stage: "ended", outcome, code, timed_out: false, pushed: null, output: expect.stringMatching(output) });
     expect(f.tip()).toBe(before);
+  });
+
+  /** 30,000 characters of a test run's output, much of it what JSON escapes: colour codes, quotes, tabs, newlines, emoji. */
+  const LOUD = Array.from({ length: 600 }, (_, i) => `\u001b[31m✗\u001b[39m\t"case ${i}" 😀 \\path\\to`).join("\n").padStart(30_000, "=") + "\n";
+
+  it.each([
+    ["failed", "loudfail", 1, /tests failed\n$/],
+    ["landed", "loudok", 0, /landed: [0-9a-f]+\n$/],
+  ])("%s with output well past the broker's limit: the ended event and land_status both arrive, with the outcome and the output's tail (BOB-378)", async (outcome, mode, code, tail) => {
+    const { f, net, ubu, p } = await host();
+    writeFileSync(join(f.root, "loud"), LOUD);
+    f.commit(f.worker, "a.txt", "a\n");
+    f.mode(mode);
+    const id = await p.send(landOf(f));
+    const e = await p.ended(id);
+    expect(e).toMatchObject({ outcome, code, timed_out: false, output: expect.stringMatching(tail) });
+    const status = await p.replyTo(await p.send({ v: 2, op: "land_status", id }));
+    expect(status).toMatchObject({ ok: true, id, stage: "ended", outcome, code, output: expect.stringMatching(tail) });
+    for (const out of [e, status]) {
+      const output = String(out["output"]);
+      // Cut at its start only, and to what fits, not to a stub.
+      expect(output).toMatch(/^…/);
+      expect(LOUD + output.slice(output.lastIndexOf("\n", output.length - 2) + 1)).toContain(output.slice(1));
+      expect(JSON.stringify(out).length).toBeGreaterThan(LIMITS.bodyChars - 1100);
+    }
+    for (const b of net.between("supervisor@ubu1", "supervisor@mbp-1")) expect(b.length).toBeLessThanOrEqual(LIMITS.bodyChars);
+    expect(ubu.store.auditLog(100).filter((a) => a.action === "remote:undeliverable")).toEqual([]);
+  });
+
+  it("refused with git's own long error: its ended event arrives, with the error's tail (BOB-378)", async () => {
+    const { f, net, p } = await host();
+    f.commit(f.worker, "a.txt", "a\n");
+    // The checkout of the land worktree fails with a long message: a hook's output, which git's error carries.
+    const hook = join(f.host, ".git", "hooks", "post-checkout");
+    writeFileSync(hook, `#!/bin/sh\ni=0; while [ $i -lt 900 ]; do echo "hook line $i of a long failure" >&2; i=$((i+1)); done; exit 1\n`);
+    chmodSync(hook, 0o755);
+    const e = await p.ended(await p.send(landOf(f)));
+    expect(e).toMatchObject({ outcome: "refused", output: expect.stringMatching(/hook line 899 of a long failure/) });
+    for (const b of net.between("supervisor@ubu1", "supervisor@mbp-1")) expect(b.length).toBeLessThanOrEqual(LIMITS.bodyChars);
   });
 
   it("BOBNET_FREE_SLOT frees the slot while the command runs on; its end is the land's outcome (BOB-347)", async () => {
@@ -612,6 +654,15 @@ describe("the placer (ADR 0020 §2-§5, design §3, §4 step 6, §5; BOB-293)", 
     expect(await s.land()).toMatchObject({ ok: false, output: expect.stringMatching(/^Ran on ubu1 [^\n]+\n\nThe land command on ubu1 exited 1\n\n[\s\S]*tests failed/) });
     expect(await s.land()).toMatchObject({ ok: false, output: expect.stringMatching(/^Not landed\. Nothing has changed since your last land was refused/) });
     expect(s.sent("ubu1", "land")).toHaveLength(2);
+  });
+
+  it("a failed run there with output well past the broker's limit is a refused land here with the output's tail, not a lost one (BOB-378)", async () => {
+    const s = await placing();
+    writeFileSync(join(s.f.root, "loud"), 'a "quoted" line\n'.repeat(2000));
+    s.f.commit(s.f.worker, "a.txt", "a\n");
+    s.f.mode("loudfail");
+    expect(await s.land()).toMatchObject({ ok: false, output: expect.stringMatching(/^Ran on ubu1 [^\n]+\n\nThe land command on ubu1 exited 1\n\n…[\s\S]*tests failed\n$/) });
+    expect(s.sent("ubu1", "land_status")).toHaveLength(0);
   });
 });
 

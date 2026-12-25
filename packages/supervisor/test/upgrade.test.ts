@@ -1141,7 +1141,8 @@ describe("bin.ts check: the preflight (AC 4)", () => {
     expect(existsSync(claudeBinary())).toBe(true);
     const sdk = temp("bobnet-sdk-");
     writeFileSync(join(sdk, "sdk.mjs"), "");
-    expect(() => claudeBinary(join(sdk, "sdk.mjs"), "linux", "x64")).toThrow(/claude-agent-sdk-linux-x64 or @anthropic-ai\/claude-agent-sdk-linux-x64-musl not installed/);
+    // An arch no package has: pnpm's shims set NODE_PATH, through which a laptop's own platform package is found from any folder (BOB-378).
+    expect(() => claudeBinary(join(sdk, "sdk.mjs"), "linux", "none")).toThrow(/claude-agent-sdk-linux-none or @anthropic-ai\/claude-agent-sdk-linux-none-musl not installed/);
     const { dir, env } = configFolder();
     const missing = () => claudeBinary(join(sdk, "sdk.mjs"), "freebsd", "arm64");
     expect(preflight(dir, release(">=24"), "24.1.0", env, missing)).toEqual([expect.stringMatching(/^claude binary: @anthropic-ai\/claude-agent-sdk-freebsd-arm64 not installed/)]);
@@ -1155,13 +1156,15 @@ describe("bin.ts check: the preflight (AC 4)", () => {
   it("the real bin.ts check exits 0 on a good config, opening no db and taking no pid file, and 1 on a bad one", () => {
     const { dir, env } = configFolder();
     const bin = fileURLToPath(new URL("../src/bin.ts", import.meta.url));
-    const ok = spawnSync(process.execPath, [bin, "check"], { env, encoding: "utf8", timeout: 60_000 });
+    // Node 24.14 (ubu1) warns on stderr that node:sqlite is experimental, 24.16 does not (BOB-378); anything else there is ours.
+    const check = ["--disable-warning=ExperimentalWarning", bin, "check"];
+    const ok = spawnSync(process.execPath, check, { env, encoding: "utf8", timeout: 60_000 });
     expect(ok.stderr).toBe("");
     expect(ok.status).toBe(0);
     expect(ok.stdout).toMatch(/^ok: \d+\.\d+\.\d+/);
     expect(existsSync(join(dir, "state"))).toBe(false);
     writeFileSync(join(dir, "policy.yaml"), "default: allow\n");
-    const bad = spawnSync(process.execPath, [bin, "check"], { env, encoding: "utf8", timeout: 60_000 });
+    const bad = spawnSync(process.execPath, check, { env, encoding: "utf8", timeout: 60_000 });
     expect(bad.status).toBe(1);
     expect(bad.stderr).toMatch(/^policy\.yaml: /);
   }, 60_000);
