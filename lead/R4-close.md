@@ -1,6 +1,7 @@
-# R4 "Runs without you": complete, waits for Casper's approval (2026-12-25)
+# R4 "Runs without you": complete and approved (2026-12-25)
 
-All 9 features are Done. The release stays open on the board until Casper approves it.
+All 9 features are Done. Casper, in Mario's session, 2026-12-25: "Looks good, R4 approved, I'll start using it and come back if I
+find anything i don't like or want to change but close it for now".
 
 ## What it delivered
 1. **The team pauses before the usage limit.** You set a percentage (you asked for 97% of the week); work holds there and starts
@@ -20,12 +21,12 @@ All 9 features are Done. The release stays open on the board until Casper approv
 - Not checked today: whether the 97% is set on each laptop.
 - One land failed on ubu1 this morning on a test that waited too short a time. Cause found and fixed the same hour (4b316e1).
 
-## Next: the scope to approve
+## Next: the scope, asked on the board (Casper's words above name R4 only)
 **R10 "One look, at a glance"** (R4.1): a professional dashboard whose Overview shows usage, progress and questions at a glance.
 - BOB-359, the Overview: Done and live. It was started before R4 closed, on Casper's word of 2026-12-24.
 - **BOB-363, one professional look across the whole dashboard: what is left.** The prototype is approved (Q-41). It also takes the
   small visual points from the review of BOB-359.
 
-**Recommendation:** approve R4 and let R10 go on with BOB-363.
+**Recommendation:** let R10 go on with BOB-363.
 
 After R10: R11, asking BobNet by voice (one feature, not designed yet), then R5, routine upkeep. Each has its own go.
