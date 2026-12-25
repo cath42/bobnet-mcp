@@ -50,6 +50,35 @@ Read top to bottom: "Helix R13, 16 of 27, 59%; the 17th; design to review B done
 
 A name is on two lines on a phone (kind, then label), on one from 520 px of panel. Real labels can be longer than the sample's: cut them with an ellipsis at the stop's width, whole in the feature's steps. Not drawn: between two sessions nothing is marked now, and the sentence names the next one ("Next build C"), or says "Nothing running" with no plan.
 
+### Cases live data has (settled with Luigi for BOB-373)
+
+The same drawing, no new parts. Not in the prototype.
+
+| Case | What the row shows |
+|---|---|
+| several features open | A panel each, stacked, in the board's order. Their blocks, done + 1 and on, are all drawn open, and the panels are numbered on: 17th, 18th. Only the first has the point |
+| an open feature of another release, or of none | Its panel has **‹R4›** or **no release** where the number goes, no point, and marks no block. The current release's panels come first |
+| several sessions at once | Each is a "now" stop. Stops are in start order, so a done one may stand after one going on |
+| between two sessions | No stop is now. The feature keeps its panel and its block, though the board then has no feature open |
+| no session declared yet | The panel with ref and name, no line |
+| an earlier release all done, not closed | Above the current one's figures, one amber box per release: **‹R4› all done.** **Waits for your approval**. It goes to that release's approval ask if there is one, else to the Roadmap. The current release all done: as Harbor in 01 |
+| no feature Ready | **Next** **Nothing Ready yet**, in grey, to the Roadmap |
+| no open release | **No open release** in the dashed box, no figures |
+| "Waits on you", top right | Goes to the oldest ask that holds work. The amber edge is on the panel of the feature that ask names; if it names none, no panel has it. With no ask holding work there is no link. It may show with no feature open |
+
+The sentence in each:
+
+| Sessions | More may be added | The plan is final | No plan |
+|---|---|---|---|
+| several now, more planned | **Now build A and build B, then 2 more planned. More may be added.** | **Now build A and build B, then 2 more planned. The plan is final.** | |
+| several now, none after | **Now build A and build B, last planned. More may be added.** | **Now build A and build B, the last ones. The plan is final.** | **Now build A, build B and review A. No plan recorded.** |
+| none now, more planned | **Next build C, then 2 more planned. More may be added.** | **Next build C, then 2 more planned. The plan is final.** | |
+| none now, one planned | **Next build C, last planned. More may be added.** | **Next build C, the last one. The plan is final.** | |
+| none now, none planned | **Nothing running, nothing more planned. More may be added.** | **Nothing running. The plan is final, and all of it is done.** | **Nothing running. No plan recorded.** |
+| none declared | | | **No session yet. No plan recorded.** |
+
+A project's Progress has the same figures, blocks and panels inside its "Current release" card, in place of the old bar, without the project's name, "Next" or "Waits on you".
+
 In the prototype: "Helix" in its bar switches the states (on a phone under More). The bare link opens at Helix's row; `#overview` opens at the top. "sample names" and the bar are the prototype's, not the design. The names are invented; Helix's figures and sessions are Casper's. Agents, Needs you and Problems keep the approved sample, so they still name Helix 8.0 and a review 1 on HLX-57.
 
 ## An agent
@@ -87,7 +116,8 @@ On its line in the Overview an unknown shows nothing: no flag and no note. Its p
 | no usual (21) | in a session, no row in `usual` | no token flag | **‹0.3M›** **no usual to compare with yet**; under it **No ‹design› session by a ‹designer› has closed in ‹Fieldnotes› in the last 30 days.** No bar: there is nothing to draw it against |
 | under 5 sessions (22) | `usual.sessions` is 1 to 4 | no token flag, however far over | **‹2.4M›** **too few sessions to compare with**; the bar with **usual ‹1.0M›**, no "twice" tick, never amber; under it **Usual: the middle of only ‹3› ‹design› sessions by a ‹reviewer›. It takes 5 to compare.** With one: **Usual: the only ‹design› session by a ‹reviewer›. It takes 5 to compare.** |
 | outside a session (23) | the agent has no session | no token flag | the heading is **Tokens this run**, then **‹2.6M›** **no usual outside a session**. No bar, no note |
-| idle (20, 23) | `idle`, and nothing waits on Casper | **idle, waits for a message**, in grey, with a hollow grey dot | the same words beside its name |
+| idle, its project's lead (20, 23) | `idle`, and nothing waits on Casper | **idle, waits for a message**, in grey, with a hollow grey dot | the same words beside its name |
+| idle, any other agent | the same, and it isn't its project's lead | **waits for its background work**, drawn the same: it goes on by itself when that ends | the same words beside its name |
 
 - **State, the first that is true:** waits on you, stalled, waits for the run slot, idle, working. An idle lead is counted under "Agents running", is never under Problems, and keeps its context flag.
 - An older supervisor sends no `idle` or `stalled`: the state is then **working**, never a guess from quiet time.
