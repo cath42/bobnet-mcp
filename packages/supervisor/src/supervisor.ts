@@ -5090,9 +5090,11 @@ export function askOf(r: RequestRow, detect: Detect = findSecret): PendingAsk | 
  */
 export function boardAnswerText(a: BoardAnswerEvent): string {
   const session = (s: { feature: string; kind: string; label: string }) => `session ${s.feature} ${s.kind} ${s.label}`;
-  const held = [...a.holds.items, ...a.holds.sessions.map(session)];
+  // Its releases are said to be held, never free: what else holds one isn't known here (ADR 0022 §4).
+  const work = [...a.holds.items, ...a.holds.sessions.map(session)];
+  const held = [...work, ...(a.holds.releases ?? []).map((r) => `release ${r}`)];
   const still = a.still_held.map((x) => ({ what: x.item ?? (x.session ? session(x.session) : ""), by: x.by }));
-  const free = held.filter((h) => !still.some((x) => x.what === h));
+  const free = work.filter((h) => !still.some((x) => x.what === h));
   const who = a.by === "owner" ? "Casper" : `Casper (recorded by ${a.by})`;
   const said = [a.key !== null ? `${a.key}${a.option !== null ? `: ${a.option}` : ""}` : null, a.words !== null ? `"${a.words}"` : null].filter((x) => x !== null).join(", ");
   const what = `${a.project} ${a.ref}`;

@@ -79,6 +79,10 @@ const fullSha = z.string().regex(/^[0-9a-f]{40}$/);
 export const SessionRef = z.object({ feature: ItemRef, kind: BoardSessionKind, label: z.string().trim().min(1).max(40) });
 export type SessionRef = z.infer<typeof SessionRef>;
 
+/** A session of a feature's plan (ADR 0022 §1): the kind and label its spawn will declare. */
+export const PlannedSession = SessionRef.omit({ feature: true });
+export type PlannedSession = z.infer<typeof PlannedSession>;
+
 /** What a supervisor says about the worker it speaks for (§4): the board stamps it on every event. */
 export const BoardCtx = z.object({
   worker: z.string().min(1).max(40),
@@ -184,6 +188,7 @@ const QuestionOptions = z
   .max(10);
 const QuestionHolds = z.array(ItemRef).max(20);
 const QuestionHoldsSessions = z.array(SessionRef).max(10);
+const QuestionHoldsReleases = z.array(ReleaseRef).max(10);
 const NeededBefore = z.union([z.object({ item: ItemRef }), z.object({ release: ReleaseRef }), z.object({ text: z.string().trim().min(1).max(100) })]);
 
 const project = { project: ProjectKey };
@@ -397,6 +402,19 @@ export const BoardOp = z.discriminatedUnion("op", [
     handoff: z.object({ path: z.string().min(1).max(500), text: z.string().max(HANDOFF_MAX) }),
     commit: sha.optional(),
   }),
+  /**
+   * A feature's session plan (ADR 0022 §1): its sessions in order, replacing the plan whole; `final` when
+   * no more will be added. An empty final one says nothing comes after the sessions declared so far. The
+   * `sessions` flag's.
+   */
+  z.object({
+    op: z.literal("plan_sessions"),
+    ...project,
+    feature: ItemRef,
+    sessions: z.array(PlannedSession).max(40),
+    final: z.boolean(),
+    reason: reason.optional(),
+  }),
   /** A question or action only Casper can answer or do (§7). */
   z.object({
     op: z.literal("ask"),
@@ -405,9 +423,12 @@ export const BoardOp = z.discriminatedUnion("op", [
     text: z.string().trim().min(1).max(4000),
     context: text.nullable().optional(),
     options: QuestionOptions.default([]),
-    /** What it holds up: items, and sessions. */
+    /** What it holds up: items (a feature is one), sessions, and releases. */
     holds: QuestionHolds.default([]),
     holds_sessions: QuestionHoldsSessions.default([]),
+    holds_releases: QuestionHoldsReleases.default([]),
+    /** The asker's mark (ADR 0022 §4): it can't wait, whether or not it holds anything. */
+    urgent: z.boolean().default(false),
     needed_before: NeededBefore.optional(),
   }),
   /**
@@ -426,6 +447,8 @@ export const BoardOp = z.discriminatedUnion("op", [
         options: QuestionOptions,
         holds: QuestionHolds,
         holds_sessions: QuestionHoldsSessions,
+        holds_releases: QuestionHoldsReleases,
+        urgent: z.boolean(),
         needed_before: NeededBefore.nullable(),
       })
       .partial()
@@ -681,7 +704,7 @@ export interface BacklogCounts {
 
 /**
  * One thing that waits on Casper (§7, waiting-on-casper 1), derived on read. `blocking`: it holds up a
- * named task, session or feature (notes 22, 35): a question or action with holds or a session waiting
+ * named task, session, feature or release (notes 22, 35; ADR 0022 §4): a question or action with holds or a session waiting
  * on it, a review gate (it holds its item), a bug that blocks use. A session closed on a question is
  * folded onto it (`waiting_sessions`, notes 23).
  */
@@ -696,7 +719,8 @@ export interface WaitRecord {
   recommended: { key: string; text: string } | null;
   /** The question's or action's context, whole (≤ 16 KB); null when it has none, and for a review gate or a bug. */
   context: string | null;
-  holds: { items: string[]; sessions: SessionRef[] };
+  /** `releases`: an older broker sends none. */
+  holds: { items: string[]; sessions: SessionRef[]; releases?: string[] };
   waiting_sessions: SessionRef[];
   needed_before: QuestionRecord["needed_before"];
   /** Who asked, or who captured the bug; null for a review gate. */
@@ -704,6 +728,8 @@ export interface WaitRecord {
   /** Since when it waits: asked, captured, or put In Review. */
   since: string;
   blocking: boolean;
+  /** Its asker's mark (ADR 0022 §4); false for a review gate, a bug and an ask from before it, absent from an older broker. */
+  urgent?: boolean;
   /** A question's or action's edits since it was asked (BOB-119), oldest first; none for a review gate or a bug. An older broker sends no field. */
   edits: QuestionEdit[];
   /**
@@ -738,6 +764,34 @@ export interface AnsweredRecord {
   at: string;
 }
 
+/** A feature's session plan as written (ADR 0022 §1), for its lead to edit: `by` and `at` are its last change's. */
+export interface SessionPlan {
+  sessions: PlannedSession[];
+  final: boolean;
+  by: string;
+  at: string;
+}
+
+/** A session on a feature's track: declared (`current` while open, else `done`), or planned and not declared yet, with no times. */
+export interface TrackSession {
+  kind: BoardSessionKind;
+  label: string;
+  state: "done" | "current" | "planned";
+  started_at: string | null;
+  ended_at: string | null;
+}
+
+/**
+ * How a feature's plan meets its declared sessions (ADR 0022 §1): the declared ones by start, then the
+ * planned ones no declared session matches by kind and label, in the plan's order. `plan`: null with none.
+ */
+export interface FeatureTrack {
+  feature: string;
+  title: string;
+  sessions: TrackSession[];
+  plan: { final: boolean; by: string; at: string } | null;
+}
+
 /** A project on the overview (spec: Overview, Projects). Who is on a feature now is the snapshot's. */
 export interface OverviewRow {
   project: ProjectRecord;
@@ -748,6 +802,11 @@ export interface OverviewRow {
   done_unclosed?: Array<{ ref: string; title: string }>;
   /** Its open features: `open_since` set and not Done (notes 15). */
   open: ItemSummary[];
+  /**
+   * The track of each open feature, in `open`'s order (ADR 0022 §1); with none open, of the feature of the
+   * project's last closed session, if it is in the current release and not Done or archived. An older broker sends none.
+   */
+  tracks?: FeatureTrack[];
   /** The next Ready feature that isn't open: by release order, then the board's order. */
   next_ready: ItemSummary | null;
   /** The oldest wait that holds work up, if any. */
@@ -862,6 +921,9 @@ export interface ItemRecord extends ItemSummary {
   captured_by: string | null;
   casper_words: string | null;
   sessions: SessionSummary[];
+  /** A feature's track, and its plan as written, null with none (ADR 0022 §1); any other item, or an older broker's, has neither. */
+  track?: FeatureTrack;
+  session_plan?: SessionPlan | null;
   created_at: string;
   updated_at: string;
 }
@@ -946,6 +1008,9 @@ export interface QuestionRecord {
   options: Array<{ key: string; text: string; recommended: boolean }>;
   holds: string[];
   holds_sessions: SessionRef[];
+  /** The releases it holds, and its asker's mark (ADR 0022 §4); an older broker sends neither. */
+  holds_releases?: string[];
+  urgent?: boolean;
   state: "open" | "answered" | "done" | "withdrawn";
   answer: { key: string | null; words: string | null; by: string; at: string; via: "dashboard" | "conversation" } | null;
   created_at: string;
@@ -1174,6 +1239,8 @@ export interface ProjectPage {
   done_unclosed: Array<{ ref: string; title: string }>;
   /** waitsOf(p): the list the waits read gives for it. */
   waits: WaitRecord[];
+  /** As the Overview's row for it (ADR 0022 §1). */
+  tracks?: FeatureTrack[];
   /** The status read's backlog health for it, by the same code. */
   backlog: StatusRow["backlog"];
   ci: CiWorkflow[];
@@ -1250,6 +1317,7 @@ export interface BoardResults {
   revoke: BoardWritten;
   capture: BoardWritten & { duplicate: boolean; dropped: string[] };
   close_session: BoardWritten & { tasks_moved: SessionRecord["tasks_moved"]; tokens: TokenTotals };
+  plan_sessions: BoardWritten;
   ask: BoardWritten;
   /** `existing`: the key was asked before, and `ref` is that row's. */
   supervisor_ask: BoardWritten & { existing: boolean };

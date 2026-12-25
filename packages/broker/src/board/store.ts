@@ -14,9 +14,11 @@ import {
   type BoardWritten,
   type CriterionRecord,
   type CriterionRuling,
+  type FeatureTrack,
   type GrantField,
   type GrantRecord,
   type OverviewRow,
+  type PlannedSession,
   type ItemRecord,
   type ItemSummary,
   type ProjectRecord,
@@ -27,6 +29,7 @@ import {
   type RunOutcome,
   type RunRecord,
   type CiRunRecord,
+  type SessionPlan,
   type SessionRecord,
   type SessionRef,
   type SessionSummary,
@@ -289,6 +292,7 @@ interface QuestionRow {
   answer_key: string | null;
   answer_words: string | null;
   answered_via: "dashboard" | "conversation" | null;
+  urgent: number;
   [k: string]: SqlStorageValue;
 }
 
@@ -558,6 +562,7 @@ export class BoardStore {
       captured_by: row.captured_by,
       casper_words: row.casper_words,
       sessions,
+      ...(row.kind === "feature" ? { track: this.trackOf(row), session_plan: this.planOf(row.pk) } : {}),
       created_at: row.created_at,
       updated_at: row.updated_at,
     };
@@ -571,6 +576,59 @@ export class BoardStore {
       )
       .toArray()
       .map((s) => ({ feature: ref, ...s }));
+  }
+
+  /** A feature's session plan as written (ADR 0022 §1), or null: none, which an empty one isn't. */
+  private planOf(feature: number): SessionPlan | null {
+    const plan = this.sql.exec<{ final: number; by: string; at: string }>("SELECT final, by, at FROM session_plans WHERE feature = ?", feature).toArray()[0];
+    if (!plan) return null;
+    const sessions = this.sql.exec<{ kind: PlannedSession["kind"]; label: string }>("SELECT kind, label FROM planned_sessions WHERE feature = ? ORDER BY ord", feature).toArray();
+    return { sessions, final: plan.final === 1, by: plan.by, at: plan.at };
+  }
+
+  /**
+   * How a feature's plan meets its declared sessions (ADR 0022 §1), the one place that says so: every
+   * declared one by start, then each planned one that no declared session matches by kind and label.
+   */
+  private trackOf(feature: Pick<ItemRow, "pk" | "title">): FeatureTrack {
+    const ref = this.refOf(feature.pk);
+    const declared = this.sessionsOf(feature.pk, ref);
+    const plan = this.planOf(feature.pk);
+    const left = (plan?.sessions ?? []).filter((s) => !declared.some((d) => d.kind === s.kind && d.label === s.label));
+    return {
+      feature: ref,
+      title: feature.title,
+      sessions: [
+        ...declared.map((d) => ({ kind: d.kind, label: d.label, state: d.ended_at === null ? ("current" as const) : ("done" as const), started_at: d.started_at, ended_at: d.ended_at })),
+        ...left.map((s) => ({ kind: s.kind, label: s.label, state: "planned" as const, started_at: null, ended_at: null })),
+      ],
+      plan: plan && { final: plan.final, by: plan.by, at: plan.at },
+    };
+  }
+
+  /** A project's open features (`open_since` set and not Done, notes 15), in the board's order. */
+  private openFeatures(p: ProjectRow): SummaryRow[] {
+    return this.sql
+      .exec<SummaryRow>(`${SUMMARY} WHERE i.project = ? AND i.kind = 'feature' AND i.open_since IS NOT NULL AND i.status != 'Done' AND i.archived_at IS NULL ${ORDERED}`, p.pk)
+      .toArray();
+  }
+
+  /**
+   * The tracks a project's row shows (ADR 0022 §1): each open feature's; with none open, the last closed
+   * session's feature's, if it is in the current release and not Done or archived, since closing the last
+   * open session clears `open_since` between a build and its review.
+   */
+  private tracksOf(p: ProjectRow, current: ReleaseRecord | null, open: ItemRow[] = this.openFeatures(p)): FeatureTrack[] {
+    if (open.length > 0) return open.map((f) => this.trackOf(f));
+    const last = this.sql
+      .exec<ItemRow>(
+        "SELECT i.* FROM items i WHERE i.pk = (SELECT s.feature FROM sessions s WHERE s.project = ? AND s.ended_at IS NOT NULL ORDER BY s.ended_at DESC, s.pk DESC LIMIT 1)",
+        p.pk,
+      )
+      .toArray()[0];
+    if (!last || last.status === "Done" || last.archived_at !== null) return [];
+    if (current === null || last.release === null || this.releaseRef(last.release) !== current.ref) return [];
+    return [this.trackOf(last)];
   }
 
   private releaseRecord(r: ReleaseRow): ReleaseRecord {
@@ -664,12 +722,13 @@ export class BoardStore {
         recommended: recommended ? { key: recommended.key, text: recommended.text } : null,
         // Blank is none (BOB-31 ruling): the dashboard offers Show context exactly when there is one.
         context: q.context?.trim() ? q.context : null,
-        holds: { items: q.holds, sessions: q.holds_sessions },
+        holds: { items: q.holds, sessions: q.holds_sessions, releases: q.holds_releases ?? [] },
         waiting_sessions: waiting,
         needed_before: q.needed_before,
         asked_by: q.asked_by,
         since: q.created_at,
-        blocking: q.holds.length > 0 || q.holds_sessions.length > 0 || waiting.length > 0,
+        blocking: q.holds.length > 0 || q.holds_sessions.length > 0 || (q.holds_releases ?? []).length > 0 || waiting.length > 0,
+        urgent: q.urgent === true,
         edits: this.questionEdits(pk),
         fix: null,
         ...this.aging(p, "questions", pk, q.ref, q.created_at, agentAddress(q.asked_by)),
@@ -692,7 +751,7 @@ export class BoardStore {
           row.pk,
         )
         .one().at;
-      const wait = { ...this.itemWait(p, row, "review_gate"), holds: { items: [ref], sessions: [] }, asked_by: null, since: since ?? row.updated_at };
+      const wait = { ...this.itemWait(p, row, "review_gate"), holds: { items: [ref], sessions: [], releases: [] }, asked_by: null, since: since ?? row.updated_at };
       waits.push({ ...wait, ...this.aging(p, "items", row.pk, ref, wait.since, poOf(p)) });
     }
     const bugs = this.sql
@@ -742,12 +801,13 @@ export class BoardStore {
       text: row.title,
       recommended: null,
       context: null,
-      holds: { items: [], sessions: [] },
+      holds: { items: [], sessions: [], releases: [] },
       waiting_sessions: [],
       needed_before: null,
       asked_by: null,
       since: row.created_at,
       blocking: true,
+      urgent: false,
       edits: [],
       fix: null,
       stale: null,
@@ -790,9 +850,7 @@ export class BoardStore {
     return {
       projects: this.readableProjects(caller, op.project).map((p): OverviewRow => {
         const current = this.currentRelease(p);
-        const open = this.sql
-          .exec<SummaryRow>(`${SUMMARY} WHERE i.project = ? AND i.kind = 'feature' AND i.open_since IS NOT NULL AND i.status != 'Done' AND i.archived_at IS NULL ${ORDERED}`, p.pk)
-          .toArray();
+        const open = this.openFeatures(p);
         const ready = this.sql
           .exec<SummaryRow>(
             `${SUMMARY} LEFT JOIN releases rel ON rel.pk = i.release
@@ -807,6 +865,7 @@ export class BoardStore {
           release_number: current.number,
           done_unclosed: current.done_unclosed,
           open: open.map(summary),
+          tracks: this.tracksOf(p, current.release, open),
           next_ready: ready ? summary(ready) : null,
           waits_on_you: this.waitsOf(p).find((w) => w.blocking)?.ref ?? null,
           backlog: this.backlogCounts("project = ?", p.pk),
@@ -1258,6 +1317,7 @@ export class BoardStore {
       release: current.release && { ...current.release, number: current.number! },
       done_unclosed: current.done_unclosed,
       waits: this.waitsOf(p),
+      tracks: this.tracksOf(p, current.release),
       backlog: this.backlogHealth(p, cap(STATUS_MAX)),
       ci: this.ciOf(p),
       sessions: list("sessions", sessions).map((s): ProjectSession => {
@@ -1658,6 +1718,8 @@ export class BoardStore {
         return this.capture(tx, op);
       case "close_session":
         return this.closeSession(tx, op);
+      case "plan_sessions":
+        return this.planSessions(tx, op);
       case "ask":
         return this.ask(tx, op);
       case "supervisor_ask":
@@ -2540,6 +2602,34 @@ export class BoardStore {
     return { ref: name, seq, tasks_moved: this.tasksMoved(s.pk), tokens: this.sessionTokens(s.pk) };
   }
 
+  /**
+   * A feature's session plan (ADR 0022 §1), replaced whole. One event on the feature, the plan before and
+   * after in words; a plan that is already so writes nothing, and keeps who set it.
+   */
+  private planSessions(tx: Tx, op: Op<"plan_sessions">): BoardWritten {
+    const p = tx.project(this.project(op.project));
+    this.rules.requireFlag(tx.caller, p, "sessions");
+    const feature = this.feature(p, op.feature);
+    const ref = this.refOf(feature.pk);
+    const names = op.sessions.map((s) => `${s.kind} ${s.label}`);
+    const twice = names.find((n, i) => names.indexOf(n) !== i);
+    if (twice !== undefined) throw new BoardError("invalid", `${ref}'s plan names ${twice} twice: a session is one kind and label`);
+    const was = this.planOf(feature.pk);
+    const same = was?.final === op.final && was.sessions.length === op.sessions.length && was.sessions.every((s, i) => s.kind === op.sessions[i]!.kind && s.label === op.sessions[i]!.label);
+    if (same) return { ref, seq: 0 };
+    this.sql.exec("DELETE FROM planned_sessions WHERE feature = ?", feature.pk);
+    this.sql.exec(
+      "INSERT INTO session_plans (feature, project, final, by, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (feature) DO UPDATE SET final = excluded.final, by = excluded.by, at = excluded.at",
+      feature.pk,
+      p.pk,
+      op.final ? 1 : 0,
+      tx.who,
+      tx.at,
+    );
+    op.sessions.forEach((s, i) => this.sql.exec("INSERT INTO planned_sessions (feature, ord, kind, label) VALUES (?, ?, ?, ?)", feature.pk, i + 1, s.kind, s.label));
+    return { ref, seq: tx.event("plan_sessions", "items", feature.pk, ref, [["session_plan", was && planShown(was), planShown(op)]], op.reason) };
+  }
+
   private ask(tx: Tx, op: Op<"ask">): BoardWritten {
     const p = tx.project(this.project(op.project));
     this.rules.requireFlag(tx.caller, p, "questions");
@@ -2560,19 +2650,20 @@ export class BoardStore {
     }
     const had = this.sql.exec<{ ref: string }>("SELECT ref FROM questions WHERE project = ? AND ask_key = ?", p.pk, op.key).toArray()[0];
     if (had) return { ref: had.ref, seq: 0, existing: true };
-    return { ...this.newQuestion(tx, p, { ...op, options: [] }, op.key), existing: false };
+    return { ...this.newQuestion(tx, p, { ...op, options: [], holds_releases: [], urgent: false }, op.key), existing: false };
   }
 
   /** A new question or action, numbered in its project, with its options and what it holds; `askKey` is a supervisor's. */
   private newQuestion(
     tx: Tx,
     p: ProjectRow,
-    op: Pick<Op<"ask">, "kind" | "text" | "context" | "options" | "holds" | "holds_sessions" | "needed_before">,
+    op: Pick<Op<"ask">, "kind" | "text" | "context" | "options" | "holds" | "holds_sessions" | "holds_releases" | "urgent" | "needed_before">,
     askKey: string | null,
   ): BoardWritten {
     const holds = this.items(p, op.holds);
     // One row per session held: the table's UNIQUE can't see a repeat, its item being NULL.
     const holdSessions = [...new Map(op.holds_sessions.map((s) => this.session(p, s)).map((s) => [s.pk, s])).values()];
+    const holdReleases = this.releasesToHold(p, op.holds_releases);
     const nb = op.needed_before;
     const nbItem = nb && "item" in nb ? this.item(p, nb.item) : null;
     const nbRelease = nb && "release" in nb ? this.release(p, nb.release) : null;
@@ -2586,8 +2677,8 @@ export class BoardStore {
     const ref = `${op.kind === "question" ? "Q" : "A"}-${n}`;
     const pk = this.sql
       .exec<{ pk: number }>(
-        `INSERT INTO questions (project, ref, kind, text, context, asked_by, session, needed_before_item, needed_before_release, needed_before_text, created_at, ask_key)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING pk`,
+        `INSERT INTO questions (project, ref, kind, text, context, asked_by, session, needed_before_item, needed_before_release, needed_before_text, created_at, ask_key, urgent)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING pk`,
         p.pk,
         ref,
         op.kind,
@@ -2600,10 +2691,12 @@ export class BoardStore {
         nbText,
         tx.at,
         askKey,
+        op.urgent ? 1 : 0,
       )
       .one().pk;
     const changes: Change[] = [["kind", null, op.kind], ["text", null, op.text], ["context", null, op.context], ["asked_by", null, tx.who]];
     if (askKey !== null) changes.push(["ask_key", null, askKey]);
+    if (op.urgent) changes.push(["urgent", null, true]);
     if (nb) changes.push(["needed_before", null, nbItem ? this.refOf(nbItem.pk) : (nbRelease?.ref ?? nbText)]);
     op.options.forEach((o, i) => {
       this.sql.exec("INSERT INTO question_options (question, ord, key, text, recommended) VALUES (?, ?, ?, ?, ?)", pk, i + 1, o.key, o.text, o.recommended ? 1 : 0);
@@ -2617,7 +2710,25 @@ export class BoardStore {
       this.sql.exec("INSERT INTO question_holds (project, question, session) VALUES (?, ?, ?)", p.pk, pk, s.pk);
       changes.push(["holds", null, this.sessionName(s)]);
     }
+    for (const r of holdReleases) this.sql.exec("INSERT INTO question_releases (project, question, release) VALUES (?, ?, ?)", p.pk, pk, r.pk);
+    if (holdReleases.length) changes.push(["holds_releases", null, holdReleases.map((r) => r.ref).join(", ")]);
     return { ref, seq: tx.event(askKey === null ? "ask" : "supervisor_ask", "questions", pk, ref, changes) };
+  }
+
+  /** The releases an ask is to hold, each once (ADR 0022 §4). A closed one has nothing left to hold up, even if it was held before. */
+  private releasesToHold(p: ProjectRow, refs: string[]): ReleaseRow[] {
+    const releases = [...new Set(refs)].map((r) => this.release(p, r));
+    const closed = releases.find((r) => r.status === "closed");
+    if (closed) throw new BoardError("conflict", `${closed.ref} is closed: an ask holds only a release that isn't`);
+    return releases;
+  }
+
+  /** The releases an ask holds, by ref, in the order it named them. */
+  private releasesHeldBy(question: number): string[] {
+    return this.sql
+      .exec<{ ref: string }>("SELECT r.ref FROM question_releases h JOIN releases r ON r.pk = h.release WHERE h.question = ? ORDER BY h.rowid", question)
+      .toArray()
+      .map((r) => r.ref);
   }
 
   /**
@@ -2665,6 +2776,13 @@ export class BoardStore {
     // One row per session held: the table's UNIQUE can't see a repeat, its item being NULL.
     const sessions = set.holds_sessions === undefined ? null : { was: holdsOf("session"), now: [...new Set(set.holds_sessions.map((s) => this.session(p, s).pk))] };
     if (sessions && sessions.was.join() !== sessions.now.join()) changes.push(["holds_sessions", heldSessions(sessions.was), heldSessions(sessions.now)]);
+    const releases = set.holds_releases === undefined ? null : { was: this.releasesHeldBy(q.pk).join(", "), now: this.releasesToHold(p, set.holds_releases) };
+    const releasesNow = releases && releases.now.map((r) => r.ref).join(", ");
+    if (releases && releases.was !== releasesNow) changes.push(["holds_releases", releases.was || null, releasesNow || null]);
+    if (set.urgent !== undefined && set.urgent !== (q.urgent === 1)) {
+      cols["urgent"] = set.urgent ? 1 : 0;
+      changes.push(["urgent", q.urgent === 1, set.urgent]);
+    }
     let options = false;
     if (set.options !== undefined) {
       if (q.kind === "action" && set.options.length) throw new BoardError("invalid", ACTION_OPTIONS);
@@ -2702,6 +2820,10 @@ export class BoardStore {
     if (sessions && sessions.was.join() !== sessions.now.join()) {
       this.sql.exec("DELETE FROM question_holds WHERE question = ? AND session IS NOT NULL", q.pk);
       for (const pk of sessions.now) this.sql.exec("INSERT INTO question_holds (project, question, session) VALUES (?, ?, ?)", p.pk, q.pk, pk);
+    }
+    if (releases && releases.was !== releasesNow) {
+      this.sql.exec("DELETE FROM question_releases WHERE question = ?", q.pk);
+      for (const r of releases.now) this.sql.exec("INSERT INTO question_releases (project, question, release) VALUES (?, ?, ?)", p.pk, q.pk, r.pk);
     }
     if (options) {
       this.sql.exec("DELETE FROM question_options WHERE question = ?", q.pk);
@@ -2946,7 +3068,8 @@ export class BoardStore {
    * The board's message about a question (§7), as a notice row in the write's transaction (ADR 0009 §1):
    * the text to the project's lead, and to whoever asked if that is someone else, never to `except`, who
    * made the write; the JSON (§3) for the broker to send the project's supervisor. The text says what
-   * the question holds, and what else still holds it. Whom the text goes to.
+   * the question holds, and what else still holds it, which its releases aren't asked for (ADR 0022 §4).
+   * Whom the text goes to.
    */
   private notify(tx: Tx, p: ProjectRow, q: QuestionRow, seq: number, said: Said, lines: string[], except?: BoardCaller): string[] {
     const to = new Map<string, string>();
@@ -2959,6 +3082,7 @@ export class BoardStore {
     const holds = this.sql.exec<{ item: number | null; session: number | null }>("SELECT item, session FROM question_holds WHERE question = ? ORDER BY rowid", q.pk).toArray();
     const items = holds.flatMap((h) => (h.item !== null ? [this.refOf(h.item)] : []));
     const sessions = holds.flatMap((h) => (h.session !== null ? [this.sessionRef(h.session)!] : []));
+    const releases = this.releasesHeldBy(q.pk);
     // The other open questions that hold anything this one holds, as they stand now.
     const others = this.sql
       .exec<{ item: number | null; session: number | null; ref: string }>(
@@ -2978,7 +3102,7 @@ export class BoardStore {
       else stillHeld.set(name, { ...what, by: [o.ref] });
       byQuestion.set(o.ref, [...(byQuestion.get(o.ref) ?? []), name]);
     }
-    const held = [...items, ...sessions.map((x) => `session ${sessionShown(x)}`)];
+    const held = [...items, ...sessions.map((x) => `session ${sessionShown(x)}`), ...releases.map((r) => `release ${r}`)];
     if (held.length) lines.push(`Holds: ${held.join("; ")}`);
     if (byQuestion.size) lines.push(`Still held by: ${[...byQuestion].map(([ref, what]) => `${ref} (${what.join("; ")})`).join(", ")}`);
     const notice: BoardAnswerEvent = {
@@ -2997,7 +3121,7 @@ export class BoardStore {
       via: said.via,
       asked_by: address(q.asked_by),
       lead: address(p.lead),
-      holds: { items, sessions },
+      holds: { items, sessions, releases },
       still_held: [...stillHeld.values()],
       at: tx.at,
     };
@@ -3613,6 +3737,7 @@ export class BoardStore {
         answered_at: string | null;
         answered_via: "dashboard" | "conversation" | null;
         created_at: string;
+        urgent: number;
       }>("SELECT * FROM questions WHERE pk = ?", pk)
       .one();
     const holds = this.sql.exec<{ item: number | null; session: number | null }>("SELECT item, session FROM question_holds WHERE question = ? ORDER BY rowid", pk).toArray();
@@ -3637,6 +3762,8 @@ export class BoardStore {
         .map((o) => ({ key: o.key, text: o.text, recommended: o.recommended === 1 })),
       holds: holds.flatMap((h) => (h.item !== null ? [this.refOf(h.item)] : [])),
       holds_sessions: holds.flatMap((h) => (h.session !== null ? [this.sessionRef(h.session)!] : [])),
+      holds_releases: this.releasesHeldBy(pk),
+      urgent: q.urgent === 1,
       state: q.state,
       answer:
         q.answered_at === null
@@ -3973,6 +4100,11 @@ function ghRun(caller: BoardCaller, op: Op<"ci_run">): Op<"ci_run"> {
 
 function oldestFirst(a: WaitRecord, b: WaitRecord): number {
   return a.since.localeCompare(b.since) || a.project.localeCompare(b.project) || a.ref.localeCompare(b.ref, undefined, { numeric: true });
+}
+
+/** A session plan as its history shows it: "build A, review A; more may be added". */
+function planShown(plan: Pick<SessionPlan, "sessions" | "final">): string {
+  return `${plan.sessions.map((s) => `${s.kind} ${s.label}`).join(", ") || "no sessions"}; ${plan.final ? "final" : "more may be added"}`;
 }
 
 function openRelease(r: ReleaseRow): void {

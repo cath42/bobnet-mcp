@@ -11,6 +11,7 @@ import {
   ItemRef,
   ItemStatus,
   ItemType,
+  PlannedSession,
   ProjectKey,
   QuestionRef,
   ReleaseRef,
@@ -103,6 +104,8 @@ const Item = z.object({
   labels: z.array(z.string().min(1)),
   deps: z.array(ItemRef),
   criteria: z.array(Criterion),
+  /** A feature's session plan (ADR 0022 §1); null, or left out by an older document, is no plan. */
+  session_plan: z.object({ sessions: z.array(PlannedSession), final: z.boolean(), by: z.string(), at }).nullable().optional(),
   created_at: at,
   updated_at: at,
 });
@@ -146,6 +149,9 @@ const Question = z.object({
   holds: z.array(z.union([z.object({ item: ItemRef }), z.object({ session: SessionRef })])),
   /** A supervisor's ask's key (ADR 0019 §3); an older document has none. */
   ask_key: z.string().min(1).max(200).nullable().optional(),
+  /** Its asker's mark, and the releases it holds (ADR 0022 §4); an older document has neither, read as not urgent and none. */
+  urgent: z.boolean().optional(),
+  holds_releases: z.array(ReleaseRef).optional(),
 });
 
 const Run = z.object({

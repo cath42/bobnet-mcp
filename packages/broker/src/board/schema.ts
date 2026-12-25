@@ -594,4 +594,34 @@ export const BOARD_MIGRATIONS: readonly string[] = [
   ALTER TABLE grant_fields_new RENAME TO grant_fields;
   CREATE UNIQUE INDEX grants_agent ON grants (ifnull(project, 0), lower(agent), lower(laptop));
   `,
+  // 13: what the new Overview needs recorded (ADR 0022 §7). A feature's session plan, its sessions in order; no row
+  // is no plan, which an empty one isn't. An ask's urgent mark, false for every ask before it, and the releases it
+  // holds, apart from question_holds, whose CHECK allows an item or a session only.
+  `
+  CREATE TABLE session_plans (
+    feature INTEGER PRIMARY KEY,
+    project INTEGER NOT NULL REFERENCES projects (pk),
+    final   INTEGER NOT NULL CHECK (final IN (0, 1)),
+    by      TEXT NOT NULL,
+    at      TEXT NOT NULL,
+    FOREIGN KEY (project, feature) REFERENCES items (project, pk)
+  );
+  CREATE TABLE planned_sessions (
+    feature INTEGER NOT NULL REFERENCES session_plans (feature),
+    ord     INTEGER NOT NULL CHECK (ord > 0),
+    kind    TEXT NOT NULL CHECK (kind IN ('design', 'build', 'review', 'retro')),
+    label   TEXT NOT NULL CHECK (length(label) > 0),
+    PRIMARY KEY (feature, ord),
+    UNIQUE (feature, kind, label)
+  );
+  ALTER TABLE questions ADD COLUMN urgent INTEGER NOT NULL DEFAULT 0 CHECK (urgent IN (0, 1));
+  CREATE TABLE question_releases (
+    project  INTEGER NOT NULL REFERENCES projects (pk),
+    question INTEGER NOT NULL,
+    release  INTEGER NOT NULL,
+    PRIMARY KEY (question, release),
+    FOREIGN KEY (project, question) REFERENCES questions (project, pk),
+    FOREIGN KEY (project, release) REFERENCES releases (project, pk)
+  );
+  `,
 ];

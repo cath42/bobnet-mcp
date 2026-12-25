@@ -81,6 +81,10 @@ Every column of `items`, plus what hangs off it:
   `by`, `at`, and `event`, the act's `seq`). A document from before them has none of the three: each
   criterion is live, with no rulings.
 - `blocks_use` is a boolean.
+- `session_plan`: a feature's planned sessions (ADR 0022 §1): `sessions` (`{kind, label}`, in order),
+  `final`, and who last changed it and when (`by`, `at`). Null is no plan, which an empty `sessions`
+  isn't. Always null for a task or a backlog item; an import refuses one there. A document from before
+  it has none, and imports as no plan.
 
 The schema's rules hold: a feature is the only `increment`, a task has a parent and no release, a
 backlog item has no parent, and so on (ADR 0001 §2). An import that breaks one is refused whole.
@@ -96,6 +100,8 @@ and its close: `need`, `minors_fixed`, `summary`, `handoff_path`, `handoff_text`
 
 Its text and context, who asked it and in which session, `needed_before` (`{item}`, `{release}` or
 `{text}`), its state and answer, `options` in their order, and `holds` (`{item}` or `{session}`).
+`urgent` is its asker's mark, and `holds_releases` the refs of the releases it holds (ADR 0022 §4). A
+document from before them has neither: the ask imports as not urgent, holding no release.
 
 ### A run
 

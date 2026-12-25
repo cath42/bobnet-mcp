@@ -192,6 +192,48 @@ describe("import (ADR 0001 §11)", () => {
     expect(await ok(serving, ask)).toMatchObject({ ref: "A-2", existing: false });
   });
 
+  it("carries a feature's session plan, and an ask's urgent mark and releases, through a round trip; an older document has none (ADR 0022 §1, §4; BOB-362 AC 2)", async () => {
+    const { r1, f1, t1 } = await helix();
+    await ok(agent("Picard"), { op: "plan_sessions", project: "helix", feature: f1, sessions: [{ kind: "review", label: "1" }, { kind: "build", label: "2" }], final: false });
+    await ok(owner, { op: "create", project: "helix", kind: "feature", type: "increment", title: "Planned to end", release: r1 });
+    await ok(owner, { op: "plan_sessions", project: "helix", feature: "LAND-4", sessions: [], final: true });
+    await ok(agent("Picard"), { op: "ask", project: "helix", text: "Ship it?", urgent: true, holds_releases: [r1] });
+    const doc = await exported();
+    const [p] = doc.projects;
+    expect(p!.items.map((i) => [i.ref, i.session_plan])).toEqual([
+      [f1, { sessions: [{ kind: "review", label: "1" }, { kind: "build", label: "2" }], final: false, by: "Picard@mbp-1", at: expect.any(String) }],
+      [t1, null],
+      ["LAND-3", null],
+      ["LAND-4", { sessions: [], final: true, by: "owner@example.com", at: expect.any(String) }],
+    ]);
+    expect(p!.questions.map((q) => [q.ref, q.urgent, q.holds_releases])).toEqual([["Q-1", false, []], ["Q-2", true, [r1]]]);
+    await reset();
+    expect(await imported(doc)).toMatchObject({ ok: true });
+    expect(comparable(await exported())).toEqual(comparable(doc));
+    expect((await ok(owner, { op: "get", project: "helix", ref: f1 })).item!.track!.sessions.map((s) => `${s.kind} ${s.label} ${s.state}`)).toEqual(["build 1 current", "review 1 planned", "build 2 planned"]);
+    expect((await ok(owner, { op: "waits", project: "helix" })).waits).toMatchObject([{ ref: "Q-2", urgent: true, blocking: true, holds: { releases: [r1] } }]);
+
+    // A document from before migration 13 has none of the three.
+    const older = {
+      ...doc,
+      projects: doc.projects.map((x) => ({ ...x, items: x.items.map(({ session_plan: _, ...i }) => i), questions: x.questions.map(({ urgent: _, holds_releases: __, ...q }) => q) })),
+    };
+    expect(older.projects[0]!.items[0]).not.toHaveProperty("session_plan");
+    await reset();
+    expect(await imported(older)).toMatchObject({ ok: true });
+    const [again] = (await exported()).projects;
+    expect(again!.items.map((i) => i.session_plan)).toEqual([null, null, null, null]);
+    expect(again!.questions.map((q) => [q.urgent, q.holds_releases])).toEqual([[false, []], [false, []]]);
+    expect((await ok(owner, { op: "get", project: "helix", ref: f1 })).item).toMatchObject({ session_plan: null, track: { plan: null } });
+
+    // A plan on a task, and a hold on a release the document lacks, are refused.
+    await reset();
+    const with_ = (change: (x: ExportProject) => ExportProject) => ({ ...doc, projects: doc.projects.map(change) });
+    const plan = p!.items[0]!.session_plan!;
+    expect(await imported(with_((x) => ({ ...x, items: x.items.map((i) => (i.ref === t1 ? { ...i, session_plan: plan } : i)) })))).toMatchObject({ ok: false, code: "invalid", message: expect.stringContaining("not a feature") });
+    expect(await imported(with_((x) => ({ ...x, questions: x.questions.map((q) => ({ ...q, holds_releases: ["R9"] })) })))).toMatchObject({ ok: false, code: "invalid", message: expect.stringContaining("R9 is not in the export") });
+  });
+
   it("rebuilds an empty board from its export, history kept, plus one event saying where it came from", async () => {
     const { f1 } = await helix();
     const doc = await exported();

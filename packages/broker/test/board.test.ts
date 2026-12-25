@@ -1484,7 +1484,7 @@ describe("answer notices (ADR 0009 §1, §3; BOB-111 AC1, AC3)", () => {
     expect(n.notice).toEqual({
       v: 2, event: "answer", seq, project: "helix", ref: "Q-1", kind: "question", state: "answered", key: "a", option: "Bars", words: "Bars, thin",
       by: "owner", via: "dashboard", asked_by: "Picard@mbp-1", lead: "Picard@mbp-1",
-      holds: { items: [t1], sessions: [session] }, still_held: [{ session, by: ["Q-2"] }], at: expect.any(String),
+      holds: { items: [t1], sessions: [session], releases: [] }, still_held: [{ session, by: ["Q-2"] }], at: expect.any(String),
     });
     // The owner's email is never in a message.
     expect(JSON.stringify(n)).not.toContain("owner@example.com");

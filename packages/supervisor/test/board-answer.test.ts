@@ -127,6 +127,14 @@ describe("the forwarded text", () => {
     expect(boardAnswerText({ ...ANSWER, holds: { items: [], sessions: [] } } as never)).toMatch(/It held nothing on the board\.$/);
   });
 
+  it("says which releases it held, and never that one can start: what else holds it isn't known (ADR 0022 §4)", () => {
+    const only = { ...ANSWER, holds: { items: [], sessions: [], releases: ["R3"] } };
+    expect(boardAnswerText(only as never)).toMatch(/It held release R3\.$/);
+    const both = { ...ANSWER, holds: { items: ["LAND-56"], sessions: [], releases: ["R3"] } };
+    expect(boardAnswerText(both as never)).toMatch(/It held LAND-56 and release R3\. Nothing else holds LAND-56 now: it can start\.$/);
+    expect(boardAnswerText({ ...only, state: "withdrawn" } as never)).toMatch(/It holds release R3 again\.$/);
+  });
+
   it("says a withdrawal is one, and a done mark with its note", () => {
     expect(boardAnswerText({ ...ANSWER, state: "withdrawn" } as never)).toBe(
       'Casper withdrew his answer to helix Q-282 (accept: Accept the prototype, "Ship it"); it is open again. It holds session LAND-56 design B again.',

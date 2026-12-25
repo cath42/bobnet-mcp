@@ -194,6 +194,30 @@ describe("Waits is never stale (ADR 0011; BOB-49)", () => {
   });
 });
 
+describe("plan_sessions, and an ask's urgent mark and releases (ADR 0022 §1, §4; BOB-362)", () => {
+  it("takes a feature's sessions in order, up to 40, none too, and says whether they are final; it is an agent's write", () => {
+    const plan = { op: "plan_sessions", project: "helix", feature: "LAND-49", sessions: [{ kind: "build", label: " A " }, { kind: "review", label: "A" }], final: false };
+    expect(BoardOp.parse(plan)).toMatchObject({ sessions: [{ kind: "build", label: "A" }, { kind: "review", label: "A" }], final: false });
+    expect(BoardOp.safeParse({ ...plan, sessions: [], final: true }).success).toBe(true);
+    const many = (n: number) => Array.from({ length: n }, (_, i) => ({ kind: "build", label: String(i) }));
+    expect(BoardOp.safeParse({ ...plan, sessions: many(40) }).success).toBe(true);
+    for (const bad of [{ sessions: many(41) }, { sessions: [{ kind: "fix", label: "A" }] }, { sessions: [{ kind: "build", label: " " }] }, { final: undefined }, { feature: "R1" }]) {
+      expect(BoardOp.safeParse({ ...plan, ...bad }).success, JSON.stringify(bad)).toBe(false);
+    }
+    expect([...BOARD_READS, ...SUPERVISOR_OPS]).not.toContain("plan_sessions");
+  });
+
+  it("reads an ask without them as not urgent, holding no release; an edit sets only what it names", () => {
+    const ask = { op: "ask", project: "helix", text: "Ship it?" };
+    expect(BoardOp.parse(ask)).toMatchObject({ urgent: false, holds_releases: [] });
+    expect(BoardOp.parse({ ...ask, urgent: true, holds_releases: ["R3"] })).toMatchObject({ urgent: true, holds_releases: ["R3"] });
+    expect(BoardOp.safeParse({ ...ask, holds_releases: Array.from({ length: 11 }, (_, i) => `R${i + 1}`) }).success).toBe(false);
+    const edit = { op: "edit_question", project: "helix", ref: "Q-1", set: { text: "Ship it now?" } };
+    expect(BoardOp.parse(edit)).toEqual(edit);
+    expect(BoardOp.parse({ ...edit, set: { urgent: false, holds_releases: [] } })).toMatchObject({ set: { urgent: false, holds_releases: [] } });
+  });
+});
+
 describe("supervisor_ask (ADR 0019; BOB-271)", () => {
   const ask = { op: "supervisor_ask", project: "bobnet", key: "usage-limit:weekly:2026-12-05T09:00:00.000Z", text: "Weekly usage limit reached. Nothing resumes by itself." };
 
@@ -212,7 +236,7 @@ describe("supervisor_ask (ADR 0019; BOB-271)", () => {
 
   it("is additive: ask, and an older client's ops, parse as before", () => {
     const old = { op: "ask", project: "bobnet", text: "Accept ADR 0019?" };
-    expect(BoardOp.parse(old)).toEqual({ ...old, kind: "question", options: [], holds: [], holds_sessions: [] });
+    expect(BoardOp.parse(old)).toEqual({ ...old, kind: "question", options: [], holds: [], holds_sessions: [], holds_releases: [], urgent: false });
     expect(BoardOp.parse({ op: "session_join", project: "bobnet", session: { feature: "BOB-188", kind: "build", label: "B" } })).toMatchObject({ op: "session_join" });
     expect(SUPERVISOR_OPS).not.toContain("ask");
   });

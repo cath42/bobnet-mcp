@@ -36,7 +36,7 @@ const SAYS: Record<GrantField, string> = {
   release: "organize releases (the 'release' field)",
 };
 
-const FLAGS = { sessions: "close sessions", questions: "ask Casper or record his answers", admin: "change the rules" } as const;
+const FLAGS = { sessions: "plan or close sessions", questions: "ask Casper or record his answers", admin: "change the rules" } as const;
 export type Flag = keyof typeof FLAGS;
 
 export class Rules {

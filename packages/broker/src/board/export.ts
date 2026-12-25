@@ -120,6 +120,14 @@ export function exportBoard(sql: SqlStorage, by: Reader, source: string | null =
       admin: bool(g["admin"]),
     }));
 
+  /** A feature's session plan (ADR 0022 §1); null with none. */
+  const planOf = (feature: unknown): ExportItem["session_plan"] => {
+    const plan = all<Rows<{ final: number; by: string; at: string }>>("SELECT final, by, at FROM session_plans WHERE feature = ?", feature)[0];
+    if (!plan) return null;
+    const sessions = all<Rows<{ kind: SessionRef["kind"]; label: string }>>("SELECT kind, label FROM planned_sessions WHERE feature = ? ORDER BY ord", feature);
+    return { sessions: sessions.map((s) => ({ kind: s.kind, label: s.label })), final: bool(plan.final), by: plan.by, at: plan.at };
+  };
+
   const events = (where: string, ...args: unknown[]): ExportEvent[] =>
     all<Row>(`SELECT * FROM events WHERE ${where} ORDER BY seq`, ...args).map((e) => ({
       seq: e["seq"] as number,
@@ -213,6 +221,7 @@ export function exportBoard(sql: SqlStorage, by: Reader, source: string | null =
             event: r["event"] as number,
           })),
         })),
+        session_plan: i["kind"] === "feature" ? planOf(i["pk"]) : null,
         created_at: i["created_at"] as string,
         updated_at: i["updated_at"] as string,
       })),
@@ -261,6 +270,8 @@ export function exportBoard(sql: SqlStorage, by: Reader, source: string | null =
           h.item !== null ? { item: ref(h.item)! } : { session: session(h.session)! },
         ),
         ask_key: str(q["ask_key"]),
+        urgent: bool(q["urgent"]),
+        holds_releases: all<Rows<{ release: number }>>("SELECT release FROM question_releases WHERE question = ? ORDER BY rowid", q["pk"]).map((h) => releaseRef.get(h.release)!),
       })),
       runs: all<Row>("SELECT * FROM runs WHERE project = ? ORDER BY pk", pk).map((r) => ({
         id: r["id"] as string,
@@ -556,6 +567,13 @@ function importProject(sql: SqlStorage, p: ExportProject, doc: BoardExport, at: 
       );
     }
   }
+  for (const i of p.items) {
+    if (!i.session_plan) continue;
+    if (i.kind !== "feature") bad(`${i.ref} is a ${i.kind}, not a feature, and has a session plan`);
+    const { sessions, final, by, at } = i.session_plan;
+    sql.exec("INSERT INTO session_plans (feature, project, final, by, at) VALUES (?, ?, ?, ?, ?)", itemPk.get(i.ref)!, project, final ? 1 : 0, by, at);
+    sessions.forEach((s, n) => sql.exec("INSERT INTO planned_sessions (feature, ord, kind, label) VALUES (?, ?, ?, ?)", itemPk.get(i.ref)!, n + 1, s.kind, s.label));
+  }
   // A moved criterion's pointers, once every item's criteria are in (ADR 0018).
   const criterionPk = (r: { item: string; section: string; n: number }, what: string) =>
     sql.exec<{ pk: number }>("SELECT pk FROM criteria WHERE item = ? AND section = ? AND ord = ?", pkOf(item(r.item, what).ref), r.section, r.n).toArray()[0]?.pk ??
@@ -617,8 +635,8 @@ function importProject(sql: SqlStorage, p: ExportProject, doc: BoardExport, at: 
     const pk = sql
       .exec<{ pk: number }>(
         `INSERT INTO questions (project, ref, kind, text, context, asked_by, session, needed_before_item, needed_before_release, needed_before_text, state,
-                                answer_key, answer_words, answered_by, answered_at, answered_via, created_at, ask_key)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING pk`,
+                                answer_key, answer_words, answered_by, answered_at, answered_via, created_at, ask_key, urgent)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING pk`,
         project,
         q.ref,
         q.kind,
@@ -637,6 +655,7 @@ function importProject(sql: SqlStorage, p: ExportProject, doc: BoardExport, at: 
         q.answered_via,
         q.created_at,
         q.ask_key ?? null,
+        q.urgent ? 1 : 0,
       )
       .one().pk;
     questionPk.set(q.ref, pk);
@@ -644,6 +663,9 @@ function importProject(sql: SqlStorage, p: ExportProject, doc: BoardExport, at: 
     for (const h of q.holds) {
       if ("item" in h) sql.exec("INSERT INTO question_holds (project, question, item) VALUES (?, ?, ?)", project, pk, pkOf(item(h.item, `${q.ref}'s hold`).ref));
       else sql.exec("INSERT INTO question_holds (project, question, session) VALUES (?, ?, ?)", project, pk, sessionOf(h.session, `${q.ref}'s hold`));
+    }
+    for (const r of new Set(q.holds_releases ?? [])) {
+      sql.exec("INSERT INTO question_releases (project, question, release) VALUES (?, ?, ?)", project, pk, releasePk.get(r) ?? bad(`${q.ref}'s hold ${r} is not in the export`));
     }
   }
   for (const s of p.sessions) {
