@@ -16,6 +16,8 @@ export class FakeSocket extends EventTarget {
   static readonly OPEN = 1;
   readyState = 1;
   readonly sent: Sent[] = [];
+  /** How many frames went either way: a page that is done has none. */
+  frames = 0;
   constructor(readonly url: string) {
     super();
     FakeSocket.last = this;
@@ -23,6 +25,7 @@ export class FakeSocket extends EventTarget {
   send(data: string): void {
     if (data === '{"t":"ping"}') return;
     const f = JSON.parse(data) as Sent;
+    this.frames++;
     this.sent.push(f);
     if (f.t === "dashboard") queueMicrotask(() => this.frame({ t: "ok", rid: f.rid, result: world.dashboard() }));
     const answer = f.t === "board_op" ? world.reads[f.op!.op] : undefined;
@@ -30,6 +33,7 @@ export class FakeSocket extends EventTarget {
   }
   close(): void {}
   frame(f: unknown): void {
+    this.frames++;
     this.dispatchEvent(Object.assign(new Event("message"), { data: JSON.stringify(f) }));
   }
 }
@@ -114,7 +118,12 @@ export async function open(hash = ""): Promise<Record<string, unknown>> {
     document.addEventListener = listenDoc;
   }
   FakeSocket.last.frame({ t: "welcome", v: 1, identity: { kind: "owner", email: "owner@example.com" } });
-  // The projects, then what the page reads with them, each drawn after the debounce.
-  await settle(800);
+  // The projects, then what the page reads with them, each drawn after the debounce: until a whole debounce brings nothing
+  // more, however slow the laptop is. A fixed time ran out on a loaded one (BOB-190).
+  await settle(480);
+  for (let seen = -1, n = 0; seen !== FakeSocket.last.frames && n < 20; n++) {
+    seen = FakeSocket.last.frames;
+    await settle();
+  }
   return app;
 }
