@@ -174,7 +174,7 @@ The label is always **Feature held**, with the project and the age. BobNet knows
 A phone just taken out shows what it last read, and says from when. It never blames a laptop, and says nothing is "now".
 
 - The Overview: **This is from ‹04:22›.** under each part, Projects too. The menu's "Needs you" has no number.
-- An agent's page and a project's: one banner, **BobNet can't be reached.** **This is from ‹04:22›.** The agent's state is **not known**, its figure **at ‹04:22›**, with no growth flag, Stop or Reset.
+- An agent's page, a project's and Efficiency: one banner, **BobNet can't be reached.** **This is from ‹04:22›.** The agent's state is **not known**, its figure **at ‹04:22›**, with no growth flag, Stop or Reset.
 
 ## Interaction
 

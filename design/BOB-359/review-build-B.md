@@ -1,8 +1,8 @@
 # Review of build B (BOB-377)
 
-Daisy, 2026-12-25, on f032603. Efficiency (BOB-376) isn't in it: see Part 2.
+Daisy, 2026-12-25. Part 1 on f032603; Part 2, Efficiency (BOB-376), on bb25971.
 
-**Verdict: right in content and structure, and it can stay live. No blockers; 3 majors to fix before BOB-359 closes, 8 minors.**
+**Verdict: right in content and structure, and it can stay live. No blockers; 4 majors to fix before BOB-359 closes (M4 is Efficiency's, in Part 2), 9 minors.**
 
 Seen: the committed shots of BOB-372 to 375 (nearly every state of 373, 374 and 375 at 390, six at 1440, one of them dark; the others I only checked are there), and the live screens on a private copy of the real board at 390, 768, 1024 and 1440. There I also held back, failed and cut each read, and followed 19 links and 14 old addresses. Every link led to the right place, and Back returned to the same spot each time. No page scrolled sideways.
 
@@ -118,7 +118,7 @@ In `packages/broker/test-ui/shots/`, each at 390 and 1440.
 | 4 | `BOB-375/overview-agents`, `-none`, `-long` | Complete |
 | 5 | `BOB-373/rows` | Complete |
 | 7 | `BOB-375/agent-*`, 13 states | Complete; add one of the page offline (M1) |
-| 8 | none | Part 2 |
+| 8 | `BOB-376/`, all 38 | Complete for what is built; retake after M4 (Part 2) |
 | 9 | all of them | Complete |
 | 10 | `BOB-373/helix-ahead` and `-long` (may grow), `-final`, `-none` | Complete |
 | 13 | `BOB-372/progress`, `roadmap`, `roadmap-gates`, `features`, `triage` | Complete |
@@ -141,7 +141,73 @@ In `packages/broker/test-ui/shots/`, each at 390 and 1440.
 
 ## Part 2: Efficiency (BOB-376)
 
-To be added when it is built: AC 8, its link in both places, its shots, and M1 to M3 looked at again.
+**Right in content, wording and drawing. No blockers, one major (M4), one minor.** Seen: 19 of the 38 committed shots (390, 768, 1440, light and dark, each state at least once), and on a private copy of the real board the Role split at 390, Model at 1440, and the text and height of all four at both widths. No sideways scroll, nothing cut off, no error.
+
+### M4. On real data what matters drowns (390 above all)
+
+| Split | Rows | Something came back | Height at 390 |
+|---|---|---|---|
+| Role | 31 | 13 | 5,773 px |
+| Model | 4 | 3 | 1,381 px |
+| Effort | 4 | 3 | 1,381 px |
+| All three | 94 | 18 | 17,334 px |
+
+- Most rows are five zeros, and most of those have too few runs to mean anything.
+- What qualifies the whole page stands after all of them: the findings with no builder, nearly as many as those in the rows, and "it isn't shown that one causes the other".
+- A role with one run and one major reads **10.0** in large figures.
+
+Change wanted: `spec.md`, "Long lists: what gets a row" and the two points on the findings and the caveat above it. In short: a row only where something came back, those with 10 runs or more first; the rest are two lines that open; under 10 runs the counts have no rate; the findings with no builder and the caveat go above the table. That leaves 13 rows by role and 18 with All three; Model and Effort stay whole.
+
+### Minor
+
+| | Screen, width | What is wrong | Change wanted |
+|---|---|---|---|
+| m9 | Efficiency, all | With the page cut off, nothing says from when the figures are (read in the code, not tried) | The banner of M1. In the spec now |
+
+### Criterion AC 8, and BOB-376's own
+
+| Asked | |
+|---|---|
+| What went to fixes, by role, model, effort or all three | Met |
+| Each row: runs, share and tokens against the average, the four counts | Met. M4 changes which get a row |
+| Under 10 runs marked too few | Met: words and hatching |
+| It says these go together, not that one causes the other | Met; M4 moves it up |
+| Findings with no builder, and "about" | Met |
+| Opened from beside Agents running and from Agents | Met: "Efficiency →" is in both, at 390 and 1440, on the real board too |
+| Tokens, never money; no sideways scroll at 390 | Met |
+| Nothing untrue while unfinished, failed, or from an older broker | Met. A failed read keeps what was read, and says from when |
+
+### Luigi's decisions (w_3cefe669)
+
+| Decision | |
+|---|---|
+| Back reads "‹ Agents" | Yes |
+| The split is in the address, but the browser's Back leaves the page | Yes. It is a way of looking, not a place |
+| A role's row names its project, where there is more than one | Yes |
+| By share, the largest first; one scale in every split | Yes to the scale. The order changes with M4: 10 runs or more first |
+| Never 0% of something or 100% of less than all | Yes |
+| No fixes: no tick, and no note of it | Yes |
+| A set-up that only fixed earlier work: "–" and its words | Yes; in an opened line, "all on earlier work" |
+| "Default model", "default effort" | Yes |
+| No runs: the findings without a builder are still told | Yes. Their words now start the same everywhere, without "more" |
+| The older broker's sentence | Yes |
+| Open question, "at least": lost runs aren't counted | Not for this build. Backlog, below |
+| Off scope: an agent's page at 600 to 959 px has a 20 px "‹ Agents" | Should be 44 there too; with the next change to that page |
+
+### Shots
+
+`packages/broker/test-ui/shots/BOB-376/`, each at 390 and 1440: the four splits, long names and many rows (`wide-*`), `no-fixes`, `no-runs`, `no-review`, `reading`, `failed`, `older-broker`, and the link in both places (`from-overview`, `from-agents`). After M4: retake those with a table, and add the two lines closed and open, at both widths.
+
+### M1 to M4 looked at again
+
+*To be filled in once BOB-390 to 393 and M4 are built: the screens on real data, at 390 and 1440.*
+
+| | Fixed in | Seen |
+|---|---|---|
+| M1 page offline | | |
+| M2 what's next | | |
+| M3 Projects on a phone | | |
+| M4 Efficiency's long lists | | |
 
 ## Outside both specs, for the backlog
 
@@ -152,3 +218,5 @@ To be added when it is built: AC 8, its link in both places, its shots, and M1 t
 - Asks show raw Markdown backticks on Needs you and Progress.
 - Needs you on a desktop sets the "Kept by …" note flush right over several lines; it reads better flush left.
 - Progress on a phone is up to 9,600 px, most of it closed sessions with every run open. BOB-363 folds them (its choice 5).
+- Efficiency leaves out runs whose tokens were lost and can't say how many. A `lost` count in the read (Toad) would let it say so.
+- Efficiency capitalises agents' names ("Web-bff", "Mcp-hub", "Qa") where the Agents screen has them as they are.
