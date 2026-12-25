@@ -45,7 +45,9 @@ function fakeBroker(state) {
     ["field", "full-stack-engineer-for-the-import-and-the-export", "claude-opus-5-5-preview-long-context-20261101", "xhigh", 1204, 48_250, 9120.4, 131, 1248, 402, 377],
     ["field", "Donaudampfschifffahrtsgesellschaftskapitän", "some-other-vendor/a-model-with-a-long-name-v12", "max", 3, 0.9, 0.9, 1, 2, 0, 1],
     ["helix", "qa", null, null, 9, 12, 0, 0, 0, 0, 0], ["helix", "product owner", "claude-haiku-5-5", "low", 10, 0.04, 0.0001, 0, 1, 0, 1], ["bobnet", "lead", "claude-fable-5-2", "high", 2, 0, 0, 0, 0, 0, 0],
-    ...["marvin", "howard", "rosa", "nils", "bea", "finn", "vera", "tess", "piet", "ada"].map((r, i) => [i % 2 ? "helix" : "field", r, i % 3 ? O : S, ["low", "medium", "high", "xhigh"][i % 4], 4 + i * 3, 20 + i * 11, i * 1.3, i % 3, i, i % 4, i % 5])];
+    ...["marvin", "howard", "rosa", "nils", "bea", "finn", "vera", "tess", "piet", "ada"].map((r, i) => [i % 2 ? "helix" : "field", r, i % 3 ? O : S, ["low", "medium", "high", "xhigh"][i % 4], 4 + i * 3, 20 + i * 11, i * 1.3, i % 3, i, i % 4, i % 5]),
+    // Nothing came back: over enough runs, one role in two projects, and too few to say (BOB-393).
+    ...[["helix", "scout", 31, 22], ["bobnet", "scout", 12, 9.5], ["field", "translator-of-the-reports-for-the-northern-offices", 18, 156.5], ["helix", "librarian", 25, 14], ["bobnet", "accountant", 11, 3], ["bobnet", "guest", 1, 0], ["field", "guest", 2, 1.1], ["helix", "clerk", 4, 0.8]].map(([p, role, runs, all]) => [p, role, O, "high", runs, all, 0, 0, 0, 0, 0])];
   if (state === "none") set = set.map((x) => [...x.slice(0, 6), 0, 0, 0, 0, 0]);
   if (state.startsWith("no-")) set = [];
   const add = (t, [, , , , runs, all, fixes, b, m, s, f]) => Object.assign(t, { runs: t.runs + runs, built: t.built + (all - fixes) * M, fixes: t.fixes + fixes * M, blockers: t.blockers + b, majors: t.majors + m, sent_back: t.sent_back + s, fix_sessions: t.fix_sessions + f });
@@ -98,7 +100,7 @@ const small = (at) => [...document.querySelectorAll(`${at} :is(a, button, [role=
   return hit(0) && (r.height >= 43.5 || (hit(-20) && hit(20))) ? [] : [`${el.className || el.tagName} "${el.textContent.slice(0, 40)}" ${Math.round(r.width)}×${Math.round(r.height)}`];
 });
 /** What stands past its own cell or card, which cut it off or ran it into the next. */
-const out_ = () => [...document.querySelectorAll("#view :is(.ef th, .ef td, .ef-un, .ef-top, .ef-notes, .ef-s, .pg-h, .empty-card, .banner)")].flatMap((box) => {
+const out_ = () => [...document.querySelectorAll("#view :is(.ef th, .ef td, .ef-l button, .ef-l li, .ef-say, .ef-un, .ef-top, .ef-notes, .ef-s, .pg-h, .empty-card, .banner)")].flatMap((box) => {
   const edge = box.getBoundingClientRect().right, r = document.createRange();
   r.selectNodeContents(box);
   return [...r.getClientRects()].some((q) => q.right > edge + 1) || box.scrollWidth > box.clientWidth + 1 ? [`${box.className || box.tagName} "${box.textContent.slice(0, 40)}"`] : [];
@@ -106,7 +108,7 @@ const out_ = () => [...document.querySelectorAll("#view :is(.ef th, .ef td, .ef-
 /** Words over words, by the lines the text itself takes. */
 const over = () => {
   const lines = [], walk = document.createTreeWalker(document.getElementById("view"), NodeFilter.SHOW_TEXT);
-  for (let n = walk.nextNode(); n; n = walk.nextNode()) { if (!n.data.trim()) continue; const r = document.createRange(); r.selectNodeContents(n); for (const q of r.getClientRects()) if (q.width) lines.push([n.data.trim().slice(0, 30), q]); }
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) { if (!n.data.trim()) continue; const r = document.createRange(); r.selectNodeContents(n); const cut = n.parentElement.closest(".ef-lu")?.getBoundingClientRect().bottom ?? Infinity; for (const q of r.getClientRects()) if (q.width && q.top < cut - 2) lines.push([n.data.trim().slice(0, 30), q]); }
   return lines.flatMap(([a, p], i) => lines.slice(i + 1).filter(([, q]) => p.left < q.right - 1 && q.left < p.right - 1 && p.top + 4 < q.bottom && q.top + 4 < p.bottom).map(([b]) => `${a} over ${b}`));
 };
 if (!only) await mkdir(out, { recursive: true });
@@ -115,6 +117,7 @@ const WIDTHS = { 360: 800, 390: 844, 768: 1024, 1024: 768, 1440: 900 };
 const SCREENS = [
   ["efficiency", "", "#efficiency"], ["efficiency-model", "", "#efficiency/model"], ["efficiency-effort", "", "#efficiency/effort"], ["efficiency-all", "", "#efficiency/all"],
   ["wide", "wide", "#efficiency"], ["wide-model", "wide", "#efficiency/model"], ["wide-effort", "wide", "#efficiency/effort"], ["wide-all", "wide", "#efficiency/all"],
+  ["wide-open", "wide", "#efficiency"], ["wide-all-open", "wide", "#efficiency/all"],
   ["no-fixes", "none", "#efficiency"], ["no-runs", "no-runs", "#efficiency"], ["no-review", "no-review", "#efficiency"], ["reading", "reading", "#efficiency"], ["failed", "failed", "#efficiency"], ["older-broker", "older", "#efficiency"],
   ["from-overview", "", "#overview"], ["from-agents", "", "#agents"],
 ];
@@ -134,6 +137,7 @@ const open = async (w, height, state, hash, scheme = "light") => {
 for (const [w, height] of Object.entries(WIDTHS)) {
   for (const [name, state, hash] of SCREENS) {
     const page = await open(w, height, state, hash), link = name.startsWith("from-");
+    if (name.endsWith("-open")) { for (const id of ["quiet", "few"]) await page.locator(`[data-line="${id}"] button`).click(); if (await page.locator(".ef-l ul").count() !== 2) fail("the two lines don't open", name, w); }
     for (const [what, f] of [["cut off", out_], ["words over words", over]]) { const x = await page.evaluate(f); if (x.length) fail(what, name, w, x.slice(0, 6).join("; ")); }
     if (Number(w) <= 760) { const x = await page.evaluate(() => [...document.querySelectorAll(".ef tbody tr")].filter((r) => new Set([".ef-r b", ".ef-n b", ".ef-c b"].map((s) => Math.round(r.querySelector(s).getBoundingClientRect().left))).size > 1).length); if (x) fail("a card's left edge", name, w, x); }
     if (!only && (w === "390" || w === "1440" || (w === "768" && /^(efficiency|wide-all)$/.test(name)))) {
@@ -156,7 +160,7 @@ await page.locator(".ov-agents .h-link").tap();
 await page.locator(".ef-s button", { hasText: "All three" }).tap();
 await page.waitForTimeout(300);
 const at = await page.evaluate(() => [location.hash, document.querySelectorAll(".ef tbody tr").length]);
-if (at[0] !== "#efficiency/all" || at[1] < 20) fail("a split picked", at.join(" "));
+if (at[0] !== "#efficiency/all" || at[1] < 15) fail("a split picked", at.join(" "));
 await page.goBack();
 await page.waitForTimeout(500);
 if (await page.evaluate(() => location.hash) !== "#overview") fail("Back", await page.evaluate(() => location.hash));

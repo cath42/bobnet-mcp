@@ -3,7 +3,7 @@
 // made: a fix session can fix two set-ups' work, so nothing here adds rows up. Tokens only, and "about" with every cost of fixes.
 
 const DAYS = 30;
-/** Under this many runs a row is marked too few. */
+/** Under this many runs a row is marked too few, and its counts have no rate. */
 export const FEW = 10;
 const cap = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -17,15 +17,32 @@ export function percent(share) {
   return p >= 99.5 && p < 100 ? ">99%" : `${Math.round(p)}%`;
 }
 
+/** Something came back: tokens on fixes, a finding, a task sent back or a fix session. */
+const cameBack = (r) => [r.fixes, r.blockers, r.majors, r.sent_back, r.fix_sessions].some((n) => n > 0);
+/**
+ * Which set-ups get a row and which stand together in a line that opens (spec, "Long lists: what gets a row"): `rows`, what
+ * came back, with enough runs first, each by share; `quiet`, nothing came back over enough runs; `few`, nothing, and too few
+ * runs to say. A line stands for two or more: a single one is a row, after the others.
+ */
+export function listed(all) {
+  const byShare = (a, b) => (shareOf(b) ?? -1) - (shareOf(a) ?? -1), byRuns = (a, b) => b.runs - a.runs, enough = (r) => r.runs >= FEW;
+  const back = all.filter(cameBack).sort(byShare), none = all.filter((r) => !cameBack(r)).sort(byRuns);
+  const quiet = none.filter(enough), few = none.filter((r) => !enough(r)), alone = [quiet, few].filter((l) => l.length === 1).flat();
+  return { rows: [...back.filter(enough), ...back.filter((r) => !enough(r)), ...alone], quiet: quiet.length > 1 ? quiet : [], few: few.length > 1 ? few : [] };
+}
+
 /** On the dashboard's own helpers and state. */
 export function efficiencyPage(app) {
   const { h, button, svc, keptRead, unread, cutBanner, render, setPath, hashPath, viewName, projectName, modelLabel, fmtTokens, plural, clock } = app;
   const role = (r) => cap(r.role), model = (r) => (r.model ? modelLabel(r.model) : "default model"), effort = (r) => r.effort ?? "default effort";
-  /** Per split: its button, its column's head, the read's rows, and what a row is called. */
+  /** Per split: its button, its column's head, the read's rows, what a row is called, and what several are. */
   const SPLITS = {
-    role: ["Role", "Role", "by_role", role], model: ["Model", "Model", "by_model", (r) => cap(model(r))], effort: ["Effort", "Effort", "by_effort", (r) => cap(effort(r))],
-    all: ["All three", "Role, model, effort", "by_setup", (r) => `${role(r)}, ${model(r)}, ${effort(r)}`],
+    role: ["Role", "Role", "by_role", role, "roles"], model: ["Model", "Model", "by_model", (r) => cap(model(r)), "models"], effort: ["Effort", "Effort", "by_effort", (r) => cap(effort(r)), "efforts"],
+    all: ["All three", "Role, model, effort", "by_setup", (r) => `${role(r)}, ${model(r)}, ${effort(r)}`, "set-ups"],
   };
+  /** The lines he opened, "quiet" and "few": kept over a new read, closed by another split or by leaving the page. */
+  const opened = new Set();
+  window.addEventListener("hashchange", () => opened.clear());
   const splitNow = () => (Object.hasOwn(SPLITS, hashPath()[1] ?? "") ? hashPath()[1] : "role");
   const read = (again = false) => keptRead({ op: "efficiency", days: DAYS }, null, () => viewName() === "efficiency", again);
 
@@ -40,7 +57,7 @@ export function efficiencyPage(app) {
   /** `scale`: the share a full bar stands for, the same in every split, so the tick stays where it is. */
   function row(r, name, { avg, scale, projects }) {
     const share = shareOf(r), few = r.runs < FEW, at = (x) => `${Math.min(100, (x / scale) * 100).toFixed(1)}%`;
-    const count = (label, n) => h("td", { class: "ef-c", dataset: { label } }, h("b", null, r.runs ? ((n / r.runs) * 10).toFixed(1) : "–"), " ", h("span", null, `${n} in all`));
+    const count = (label, n) => h("td", { class: "ef-c", dataset: { label } }, h("b", null, few ? "–" : ((n / r.runs) * 10).toFixed(1)), " ", h("span", null, `${n} in all`));
     return h("tr", { dataset: { few: String(few), above: String(share !== null && share > avg) } },
       h("th", { scope: "row" }, h("span", { class: "ef-r" }, h("b", null, name), projects && r.project ? [" ", h("span", null, projectName(r.project))] : null), " ", h("span", { class: "ef-runs" }, `${plural(r.runs, "run")}${few ? ", too few" : ""}`)),
       h("td", { class: "ef-b" }, h("span", { class: "ef-n" }, h("b", null, percent(share)), " ",
@@ -50,31 +67,48 @@ export function efficiencyPage(app) {
       count("Blockers", r.blockers), count("Majors", r.majors), count("Sent back", r.sent_back), count("Fix sessions", r.fix_sessions));
   }
 
-  /** The findings that are in no row, the same in every split; nothing with none. `total`: the page's, null where it has no rows. */
+  /** The findings that are in no row, the same in every split, under the total they are left out of; nothing with none. `total`: the page's, null where it has no rows. */
   function unnamed(u, total) {
     const kinds = [[u.blockers, "blocker"], [u.majors, "major"], [u.sent_back, "task sent back", "tasks sent back"]].filter(([n]) => n).map((k) => plural(...k));
     const n = u.blockers + u.majors + u.sent_back, one = n === 1;
     if (!n) return null;
-    return h("p", { class: "ef-un" }, h("b", null, `${n} ${total ? "more " : ""}${one ? "finding" : "findings"} with no builder named:`), ` ${kinds.length > 1 ? `${kinds.slice(0, -1).join(", ")} and ${kinds.at(-1)}` : kinds[0]}. `,
+    return h("p", { class: "ef-un" }, h("b", null, `${n} ${one ? "finding" : "findings"} with no builder named:`), ` ${kinds.length > 1 ? `${kinds.slice(0, -1).join(", ")} and ${kinds.at(-1)}` : kinds[0]}. `,
       u.fixes ? `Fixing ${one ? "it" : "them"} took about ${fmtTokens(u.fixes)}. ` : null, total ? `${one ? "It is" : "They are"} in no row, nor in the ${percent(shareOf(total))}.` : null);
   }
 
+  /** A line that stands for several and opens to a short line each: every figure of theirs but runs and tokens is 0. */
+  function line(id, list, name, projects, say, under) {
+    const open = opened.has(id);
+    return h("div", { class: "ef-l", dataset: { line: id } },
+      h("button", { type: "button", "aria-expanded": String(open), "data-fk": `ef/${id}`, onclick: () => { open ? opened.delete(id) : opened.add(id); render(); } },
+        h("span", null, h("b", null, say), " ", h("span", { class: "ef-lu" }, under)), h("span", { class: "ef-lc", "aria-hidden": "true" }, "›")),
+      open ? h("ul", null, list.map((r) => h("li", null, h("span", { class: "ef-r" }, name(r), projects && r.project ? [" ", h("span", null, projectName(r.project))] : null), " ",
+        h("span", { class: "ef-lf" }, `${plural(r.runs, "run")}, ${r.built + r.fixes > 0 ? fmtTokens(r.built + r.fixes) : "all on earlier work"}`)))) : null);
+  }
+  /** Their names; one there twice, as a role of two projects, with its project. */
+  function namesOf(list, name) {
+    const all = list.map(name);
+    return list.map((r, i) => (all.indexOf(all[i]) !== all.lastIndexOf(all[i]) && r.project ? `${all[i]}, ${projectName(r.project)}` : all[i])).join(" · ");
+  }
+
   function split(e) {
-    const by = splitNow(), [, head, field, name] = SPLITS[by], avg = shareOf(e.total) ?? 0;
+    const by = splitNow(), [, head, field, name, many] = SPLITS[by], avg = shareOf(e.total) ?? 0;
     const most = Math.max(...Object.values(SPLITS).flatMap(([, , f]) => e[f].map((r) => shareOf(r) ?? 0)));
-    const rows = [...e[field]].sort((a, b) => (shareOf(b) ?? -1) - (shareOf(a) ?? -1)), projects = new Set(e.by_role.map((r) => r.project)).size > 1;
+    const { rows, quiet, few } = listed(e[field]), projects = new Set(e.by_role.map((r) => r.project)).size > 1;
     return [
       h("div", { class: "ef-s" }, h("span", null, "Split by"), h("div", { class: "seg", role: "group", "aria-label": "Split by" }, Object.entries(SPLITS).map(([k, [label]]) =>
-        h("button", { type: "button", "aria-pressed": String(k === by), "data-fk": `split/${k}`, onclick: () => { setPath(k === "role" ? "efficiency" : `efficiency/${k}`); render(); } }, label)))),
-      h("div", { class: "box" }, h("table", { class: "ef" }, h("thead", null, h("tr", null, [head, "Tokens spent on fixes, of all it used", "Blockers", "Majors", "Tasks sent back", "Fix sessions"].map((t) => h("th", { scope: "col" }, t)))),
-        h("tbody", null, rows.map((r) => row(r, name(r), { avg, scale: Math.min(1, most * 1.1) || 1, projects })))), unnamed(e.unattributed, e.total)),
+        h("button", { type: "button", "aria-pressed": String(k === by), "data-fk": `split/${k}`, onclick: () => { if (k !== by) opened.clear(); setPath(k === "role" ? "efficiency" : `efficiency/${k}`); render(); } }, label)))),
+      h("p", { class: "ef-say" }, h("b", null, "These go together; it isn’t shown that one causes the other."), " Harder features may be given to one set-up more than another."),
+      h("div", { class: "box" }, rows.length ? h("table", { class: "ef" }, h("thead", null, h("tr", null, [head, "Tokens spent on fixes, of all it used", "Blockers", "Majors", "Tasks sent back", "Fix sessions"].map((t) => h("th", { scope: "col" }, t)))),
+        h("tbody", null, rows.map((r) => row(r, name(r), { avg, scale: Math.min(1, most * 1.1) || 1, projects })))) : null,
+        quiet.length ? line("quiet", quiet, name, projects, `Nothing came back from ${quiet.length} ${many}`, namesOf(quiet, name)) : null,
+        few.length ? line("few", few, name, projects, `${few.length} ${rows.length || quiet.length ? "more " : ""}${many} with too few runs to say`, "Under 10 runs each, and nothing came back.") : null),
     ];
   }
 
   function notes(e) {
     return h("div", { class: "ef-notes" }, e.total.fixes || e.unattributed.fixes ? h("p", null, "“About”, because a run’s tokens are split evenly over the tasks it took on.") : null,
-      h("p", null, `Blockers, majors, tasks sent back and fix sessions are per 10 runs, with the count under each.${e.total.fixes ? " The tick is the average of all runs; amber is above it." : ""}`),
-      h("p", null, h("b", null, "These go together; it isn’t shown that one causes the other."), " Harder features may be given to one set-up more than another."));
+      h("p", null, `Blockers, majors, tasks sent back and fix sessions are per 10 runs, with the count under each; under 10 runs, only the count.${e.total.fixes ? " The tick is the average of all runs; amber is above it." : ""}`));
   }
 
   /** No run to tell of: no review, or none whose work is known by its runs. Findings in no row are told all the same. */
@@ -93,7 +127,7 @@ export function efficiencyPage(app) {
     return [
       cutBanner(),
       r.error ? h("div", { class: "banner down" }, h("b", null, "Efficiency couldn’t be read"), h("span", null, e ? `${r.error} What shows is from ${clock(new Date(r.read).toISOString())}.` : r.error), button("Retry", "", () => { read(true); render(); })) : null,
-      e ? (e.total.runs ? [top(e.total), split(e), notes(e)] : none(e)) : r.error ? null : h("div", { class: "empty-card" }, "Reading what went to fixes…"),
+      e ? (e.total.runs ? [top(e.total), unnamed(e.unattributed, e.total), split(e), notes(e)] : none(e)) : r.error ? null : h("div", { class: "empty-card" }, "Reading what went to fixes…"),
     ];
   }
 

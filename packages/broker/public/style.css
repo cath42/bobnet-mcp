@@ -451,10 +451,17 @@ a.wk:hover { border-color: var(--accent); } a.wk:focus-visible { outline: 2px so
 .ef-m { position: relative; display: block; height: 10px; margin-top: 5px; border-radius: 5px; background: color-mix(in srgb, var(--line) 60%, transparent); } .ef-m u { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text); box-shadow: 0 0 0 1.5px var(--surface); }
 .ef-m i { --e: color-mix(in srgb, var(--accent) 60%, var(--surface)); position: absolute; inset: 0 auto 0 0; background: var(--e); border-radius: 5px; } .ef [data-above="true"] .ef-m i { --e: var(--warn); }
 .ef [data-few="true"] .ef-m i { background: repeating-linear-gradient(135deg, var(--e) 0 3px, transparent 3px 6px); box-shadow: inset 0 0 0 1px var(--e); }
-.ef-un { margin: 0; padding: 12px 16px; font-size: 13.5px; color: var(--muted); } .ef + .ef-un { border-top: 1px solid var(--line); } .ef-un b { color: var(--text); font-weight: 600; }
+.ef-un { margin: 0; padding: 12px 16px; font-size: 13.5px; color: var(--muted); } .ef-pg > .ef-un { padding: 0; } .ef-say { margin: 0; font-size: 13.5px; color: var(--muted); max-width: 76ch; } :is(.ef-un, .ef-say) b { color: var(--text); font-weight: 600; }
 .ef-notes { display: grid; gap: 4px; font-size: 13.5px; color: var(--muted); max-width: 76ch; } .ef-notes p { margin: 0; } .ef-notes b { color: var(--text); font-weight: 600; }
 @media (min-width: 761px) and (max-width: 959px) { .ef :is(th, td) { padding: 12px 10px; } .ef :is(th, td):first-child { padding-left: 16px; } }
 @media (max-width: 959px) { .ef-pg button { min-height: 44px; } .pg > .back { min-height: 44px; display: inline-flex; align-items: center; margin-block: -10px; } }
+/* What had nothing come back: a line for all of them, that opens to a short line each. */
+:is(.ef, .ef-l) + .ef-l { border-top: 1px solid var(--line); } .ef-l > button { display: flex; width: 100%; min-height: 44px; gap: 12px; align-items: center; justify-content: space-between; padding: 11px 16px; border: 0; border-radius: 0; background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; white-space: normal; }
+.ef-l > button:hover { background: color-mix(in srgb, var(--accent) 5%, var(--surface)); } .ef-l > button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; border-radius: 8px; } .ef-l > button > span:first-child { min-width: 0; } .ef-l b { font-weight: 600; }
+.ef-lu { font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.ef-lc { flex: none; color: var(--muted); font-size: 17px; } [aria-expanded="true"] > .ef-lc { transform: rotate(90deg); }
+.ef-l ul { list-style: none; margin: 0; padding: 0 16px 10px; } .ef-l li { display: flex; gap: 2px 14px; justify-content: space-between; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--line); font-size: 13.5px; } .ef-l li > .ef-r { min-width: 0; }
+.ef-lf { flex: none; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 /* On a phone a row is a card: its name and runs, its share, then the four counts side by side. */
 @media (max-width: 760px) {
   .ef, .ef tbody, .ef tbody :is(th, td) { display: block; } .ef thead { display: none; } .ef tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 8px; padding: 14px 16px; } .ef tr + tr { border-top: 1px solid var(--line); }

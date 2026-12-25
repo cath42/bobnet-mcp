@@ -75,8 +75,9 @@ describe("what went to fixes, and the splits (c1, c4)", () => {
     expect(counts(rows()[0]!)).toEqual(["Blockers 1.7 17 in all", "Majors 6.0 62 in all", "Sent back 2.4 25 in all", "Fix sessions 3.9 40 in all"]);
     expect(rows().map((r) => r.dataset["above"])).toEqual(["true", "false", "false"]);
     expect(texts(".ef-notes p")).toEqual(["“About”, because a run’s tokens are split evenly over the tasks it took on.",
-      "Blockers, majors, tasks sent back and fix sessions are per 10 runs, with the count under each. The tick is the average of all runs; amber is above it.",
-      "These go together; it isn’t shown that one causes the other. Harder features may be given to one set-up more than another."]);
+      "Blockers, majors, tasks sent back and fix sessions are per 10 runs, with the count under each; under 10 runs, only the count. The tick is the average of all runs; amber is above it."]);
+    // What qualifies all of it stands right above the table.
+    expect([text(".ef-say"), view().querySelector(".ef-say")!.nextElementSibling!.querySelector(".ef")]).toEqual(["These go together; it isn’t shown that one causes the other. Harder features may be given to one set-up more than another.", view().querySelector(".ef")]);
   });
 
   it("splits by model, effort or all three, in the address, the average's tick in its place and the read asked once", async () => {
@@ -87,7 +88,7 @@ describe("what went to fixes, and the splits (c1, c4)", () => {
     await pick("Effort");
     expect([location.hash, text(".ef thead th"), names()]).toEqual(["#efficiency/effort", "Effort", ["Medium", "High", "Default effort"]]);
     await pick("All three");
-    expect([location.hash, text(".ef thead th"), names()]).toEqual(["#efficiency/all", "Role, model, effort", ["Builder, Sonnet 5.5, medium BobNet", "Designer, Sonnet 5.5, medium Helix", "Builder, Opus 5.5, high BobNet", "Designer, default model, default effort Helix"]]);
+    expect([location.hash, text(".ef thead th"), names()]).toEqual(["#efficiency/all", "Role, model, effort", ["Builder, Sonnet 5.5, medium BobNet", "Builder, Opus 5.5, high BobNet", "Designer, Sonnet 5.5, medium Helix", "Designer, default model, default effort Helix"]]);
     expect(left(view().querySelector(".ef-m u"))).toBe(tick);
     await pick("Role");
     expect([location.hash, pressed()]).toEqual(["#efficiency", ["Role"]]);
@@ -121,31 +122,87 @@ describe("what went to fixes, and the splits (c1, c4)", () => {
 describe("too few runs (c2)", () => {
   it("marks a row under 10 runs, not one with 10, and says that these go together, in every split", async () => {
     await open("#efficiency/all");
-    expect(rows().map((r) => [text(".ef-runs", r), r.dataset["few"]])).toEqual([["44 runs", "false"], ["9 runs, too few", "true"], ["38 runs", "false"], ["10 runs", "false"]]);
+    expect(rows().map((r) => [text(".ef-runs", r), r.dataset["few"]])).toEqual([["44 runs", "false"], ["38 runs", "false"], ["9 runs, too few", "true"], ["10 runs", "false"]]);
     for (const label of ["Role", "Model", "Effort", "All three"]) {
       await pick(label);
-      expect(text(".ef-notes p:last-child b")).toBe("These go together; it isn’t shown that one causes the other.");
+      expect(text(".ef-say b")).toBe("These go together; it isn’t shown that one causes the other.");
     }
   });
 });
 
+describe("long lists: what gets a row (BOB-393; spec, Efficiency 24)", () => {
+  const r = (project: string, role: string, counts: Counts) => ({ project, role, ...counts });
+  const lines = () => [...view().querySelectorAll<HTMLElement>(".ef-l")].map((l) => [l.dataset["line"], text("button b", l), text(".ef-lu", l), l.querySelector("button")!.getAttribute("aria-expanded"), texts("li", l)]);
+  const back = [r("bobnet", "few-high", c(3, [10, 9])), r("bobnet", "low", c(20, [100, 5])), r("helix", "found", c(1, [4, 0], [0, 1, 0, 0])), r("bobnet", "high", c(12, [50, 20], [1, 2, 0, 1]))];
+  const quiet = [r("bobnet", "scout", c(11, [30, 0])), r("bobnet", "reader", c(18, [156.5, 0])), r("helix", "scout", c(14, [20, 0]))];
+  const few = [r("bobnet", "guest", c(2, [1, 0])), r("helix", "fixer", c(1, [0, 0])), r("helix", "clerk", c(9, [7, 0]))];
+
+  it("a row for what came back, those with enough runs first, each by share; the rest are two lines, closed", async () => {
+    reply.by_role = [...few, ...back, ...quiet];
+    await open("#efficiency");
+    expect(rows().map((x) => [text(".ef-r b", x), x.dataset["few"]])).toEqual([["High", "false"], ["Low", "false"], ["Few-high", "true"], ["Found", "true"]]);
+    expect(lines()).toEqual([
+      ["quiet", "Nothing came back from 3 roles", "Reader · Scout, Helix · Scout, BobNet", "false", []], ["few", "3 more roles with too few runs to say", "Under 10 runs each, and nothing came back.", "false", []],
+    ]);
+    // Under 10 runs there is no rate, only the count.
+    expect(counts(rows()[3]!)).toEqual(["Blockers – 0 in all", "Majors – 1 in all", "Sent back – 0 in all", "Fix sessions – 0 in all"]);
+    expect(counts(rows()[0]!)[1]).toBe("Majors 1.7 2 in all");
+  });
+
+  it("opens to a short line each, most runs first; stays so over a new read, and another split or leaving closes it", async () => {
+    reply.by_role = [...back, ...quiet, ...few];
+    await open("#efficiency");
+    const press = (id: string) => click(view().querySelector(`[data-line="${id}"] button`));
+    await press("quiet");
+    await press("few");
+    const both = [["Reader BobNet 18 runs, 156.5M", "Scout Helix 14 runs, 20.0M", "Scout BobNet 11 runs, 30.0M"], ["Clerk Helix 9 runs, 7.0M", "Guest BobNet 2 runs, 1.0M", "Fixer Helix 1 run, all on earlier work"]];
+    expect(lines().map((l) => [l[3], l[4]])).toEqual([["true", both[0]], ["true", both[1]]]);
+    changed("bobnet");
+    await settle();
+    expect(lines().map((l) => l[3])).toEqual(["true", "true"]);
+    await press("few");
+    expect(lines().map((l) => l[3])).toEqual(["true", "false"]);
+    await pick("Model");
+    await pick("Role");
+    expect(lines().map((l) => l[3])).toEqual(["false", "false"]);
+    await press("few");
+    await go("#agents");
+    await go("#efficiency");
+    expect(lines().map((l) => l[3])).toEqual(["false", "false"]);
+  });
+
+  it("a line stands for two or more: one alone is a row after the others; the noun is the split's", async () => {
+    reply.by_role = [few[0]!, quiet[0]!, back[1]!];
+    reply.by_setup = [...quiet, ...few].map((x) => ({ ...x, model: OPUS, effort: "high" }));
+    await open("#efficiency");
+    expect([texts(".ef-r b"), lines()]).toEqual([["Low", "Scout", "Guest"], []]);
+    // Nothing came back anywhere: no column heads, the lines alone.
+    await pick("All three");
+    expect([view().querySelector(".ef"), lines().map((l) => l[1])]).toEqual([null, ["Nothing came back from 3 set-ups", "3 more set-ups with too few runs to say"]]);
+    reply.by_setup = few.map((x) => ({ ...x, model: OPUS, effort: "high" }));
+    changed("bobnet");
+    await settle();
+    expect(lines().map((l) => l[1])).toEqual(["3 set-ups with too few runs to say"]);
+  });
+});
+
 describe("findings with no builder named (c4)", () => {
-  it("counts them with what fixing them took, the last line of the card in every split", async () => {
+  it("counts them with what fixing them took, under the total and above the splits, in every split", async () => {
     await open("#efficiency");
     for (const label of ["Role", "Model", "Effort", "All three"]) {
       await pick(label);
-      expect([view().querySelector(".ef")!.nextElementSibling!.className, text(".ef-un")]).toEqual(["ef-un", "9 more findings with no builder named: 1 blocker, 6 majors and 2 tasks sent back. Fixing them took about 3.2M. They are in no row, nor in the 16%."]);
+      expect([view().querySelector(".ef-top")!.nextElementSibling!.className, view().querySelector(".ef-un")!.nextElementSibling!.className, text(".ef-un")]).toEqual(["ef-un", "ef-s", "9 findings with no builder named: 1 blocker, 6 majors and 2 tasks sent back. Fixing them took about 3.2M. They are in no row, nor in the 16%."]);
     }
   });
 
   it("leaves out a kind with none and a cost of 0, says one as one, and has no line with none", async () => {
     reply.unattributed = { ...NONE, majors: 1, fixes: 0.3 * M };
     await open("#efficiency");
-    expect(text(".ef-un")).toBe("1 more finding with no builder named: 1 major. Fixing it took about 300k. It is in no row, nor in the 16%.");
+    expect(text(".ef-un")).toBe("1 finding with no builder named: 1 major. Fixing it took about 300k. It is in no row, nor in the 16%.");
     reply.unattributed = { ...NONE, blockers: 2, sent_back: 1 };
     changed("bobnet");
     await settle();
-    expect(text(".ef-un")).toBe("3 more findings with no builder named: 2 blockers and 1 task sent back. They are in no row, nor in the 16%.");
+    expect(text(".ef-un")).toBe("3 findings with no builder named: 2 blockers and 1 task sent back. They are in no row, nor in the 16%.");
     reply.unattributed = NONE;
     changed("bobnet");
     await settle();
@@ -158,7 +215,7 @@ describe("what there is none of, or isn't known", () => {
     Object.assign(reply, { total: c(14, [24, 0]), by_role: [{ project: "bobnet", role: "builder", ...c(14, [24, 0]) }], by_model: [], by_effort: [], by_setup: [], unattributed: NONE });
     await open("#efficiency");
     expect([text(".ef-big"), view().querySelector(".ef-bar i"), view().querySelector(".ef-m > *")]).toEqual(["0% of tokens went to fixing what a review sent back: none of 24.0M, over 14 runs", null, null]);
-    expect(texts(".ef-notes p")[0]).toBe("Blockers, majors, tasks sent back and fix sessions are per 10 runs, with the count under each.");
+    expect(texts(".ef-notes p")[0]).toBe("Blockers, majors, tasks sent back and fix sessions are per 10 runs, with the count under each; under 10 runs, only the count.");
     expect(view().textContent).not.toMatch(/about/i);
   });
 
