@@ -151,7 +151,7 @@ describe("Now's parts on the Overview (BOB-5 as built 3)", () => {
     expect($("conn").dataset["state"]).toBe("live");
     expect([...$("tabs").children].map((a) => [a.tagName, a.textContent!.replace(/\d+$/, "").trim()])).toEqual([["A", "Overview"], ["A", "Agents"], ["A", "Needs you"], ["A", "Usage"]]);
     expect($("tabs").querySelector("[aria-current]")!.getAttribute("href")).toBe("#overview");
-    expect($("working").textContent).toContain("records-agent");
+    expect($("running").textContent).toContain("records-agent");
     expect(view().textContent).not.toMatch(/\$\d/);
   });
 
@@ -522,7 +522,7 @@ describe("the roadmap from the board, and Casper's gates (BOB-7)", () => {
     // The first read's, answered as the page connected.
     for (const f of pending("projects")) answered.add(f.rid);
     await go("#overview");
-    expect($("working").textContent).toContain("helix");
+    expect($("running").textContent).toContain("helix");
     FakeSocket.last.frame({ t: "board_changed", project: "bobnet", seq: 1, refs: [] });
     reply(pending("projects")[0]!, { projects: [{ key: "bobnet", name: "BobNet", prefix: "BOB", draft_prefix: null, lead: "Mario@mbp-1", po: "Peach@mbp-1", repos: [] }] });
     await settle();
@@ -1227,19 +1227,14 @@ describe("the overview: needs you, working now, projects (BOB-3 #7)", () => {
     expect($("needs-n").textContent).toBe("5");
   });
 
-  it("lists who is working on what from their declared sessions, and others as Other work", async () => {
+  it("lists who is working on what from their declared sessions, one of none by whether it leads", async () => {
     await go("#overview");
-    const all = [...$("working").querySelectorAll("li")];
-    // A group per project, the service's first; helix isn't in it here.
-    expect(all.map((l) => [l.closest<HTMLElement>(".now-p")!.dataset["project"], l.querySelector(".l-who b")!.textContent])).toEqual([["bobnet", "Luigi"], ["bobnet", "Mario"], ["helix", "records-agent"]]);
-    const lines = [all[2], all[0], all[1]];
-    expect(lines[0]!.querySelector(".dot")!.classList.contains("warn")).toBe(true);
-    expect(lines[0]!.querySelector(".l-m")!.textContent).toBe("waiting on you · 1.5M tokens");
-    expect(lines[0]!.querySelector(".l-path")!.textContent).toBe("LAND-41build 3 › LAND-41.18land: tracts take updates");
-    expect(lines[0]!.querySelector(".l-path a.id")!.getAttribute("href")).toBe("#feature/helix/LAND-41");
-    expect(lines[1]!.querySelector(".l-path")!.textContent).toBe("BOB-3build A");
-    expect(lines[1]!.querySelector(".l-m")!.textContent).toBe("2.4M tokens");
-    expect(lines[2]!.querySelector(".l-path")!.textContent).toBe("Other work (no session)");
+    const all = [...$("running").querySelectorAll("li")];
+    // One list in the projects' order, the service's first; helix isn't in it here.
+    expect(all.map((l) => [l.querySelector(".ag-n b")!.textContent, l.querySelector(".ag-on")!.textContent, l.querySelector(".ag-s")!.textContent])).toEqual([
+      ["Luigi", "BobNet · build A", "working"], ["Mario", "BobNet · lead", "working"], ["records-agent", "helix · build 3", "waits on you"]]);
+    expect(all[2]!.querySelector<HTMLElement>(".sd")!.dataset["tone"]).toBe("warn");
+    expect(all[0]!.querySelector("a.ag")!.getAttribute("href")).toBe("#agent/Luigi@mbp-1");
   });
 
   it("gives each project the overview has a row: release, what is open, what waits, next; none for a laptop's board alone", () => {
@@ -1266,8 +1261,8 @@ describe("the overview: needs you, working now, projects (BOB-3 #7)", () => {
     expect(view().querySelector(".ov-needs .st-empty.ok")!.textContent).toBe("Nothing needs you. Anything new shows here within a minute.");
     // Nothing waits: the count leaves the tab.
     expect($("needs-n").textContent).toBe("");
-    expect([...$("working").querySelectorAll(".a-line")]).toEqual([]);
-    expect($("working").textContent).toContain("Nobody is running.");
+    expect([...$("running").querySelectorAll("li")]).toEqual([]);
+    expect($("running").textContent).toBe("No agent is running. One shows here as soon as it starts.");
     const row1 = view().querySelector('.pj[data-project="bobnet"]')!;
     expect(row1.querySelector(".pj-ask")).toBeNull();
     expect(row1.querySelector(".pj-0")!.textContent).toBe("No feature open");
@@ -2148,12 +2143,12 @@ describe("the steps view: a feature's sessions, outcomes and tasks (BOB-4)", () 
     const now = $("on-now");
     expect(now.querySelectorAll(".a-line")).toHaveLength(1);
     const line = now.querySelector(".a-line")!;
-    expect(line.querySelector(".l-who")!.textContent).toBe("Luigi luigi · waiting on CI · 700k tokens");
+    expect(line.querySelector(".l-who")!.textContent).toBe("Luigi luigi · waits on CI · 700k tokens");
     expect(line.querySelector(".l-m")!.textContent).toBe("Fixes › BOB-42BOB-42 title · BOB-43BOB-43 title");
     const rows = [...$("all-tasks").querySelectorAll(".tasks li.on")];
     expect(rows.map((li) => li.querySelector(".id")!.textContent)).toEqual(["BOB-42", "BOB-43"]);
     // One state per agent, everywhere; the session by its step name (spec, BOB-4 as built).
-    expect(rows[0]!.querySelector(".who")!.textContent).toBe("Luigi luigi · waiting on CI · 700k tokens · Fixes");
+    expect(rows[0]!.querySelector(".who")!.textContent).toBe("Luigi luigi · waits on CI · 700k tokens · Fixes");
     expect(rows[0]!.querySelector(".who .dot")!.classList.contains("run")).toBe(true);
     // A consult and a lead show nowhere on the feature: they declared no session.
     expect(now.textContent).not.toContain("Toad");
@@ -2312,28 +2307,19 @@ describe("the steps view: a feature's sessions, outcomes and tasks (BOB-4)", () 
     ($("capture") as HTMLDialogElement).close();
   });
 
-  it("opens an agent's line on the Overview too: quiet in its state, a lead's permission as waiting on Mario with Allow and Deny, the queued named", async () => {
+  it("has a line per agent on the Overview, a lead's permission as waiting on Mario, its Allow and Deny on the agent's page, the queued named", async () => {
     await go("#overview");
-    const line = (name: string) => [...$("working").querySelectorAll(".a-line")].find((li) => li.querySelector(".l-who b")!.textContent === name)!;
-    // 23 min before the file loaded; the clock is held there, however long the suite has run (BOB-160).
-    expect(line("Toad").querySelector(".l-m")!.textContent).toBe("quiet 23 min · 1.5M tokens");
-    expect(line("Toad").querySelector(".a-st")!.classList.contains("warn")).toBe(true);
-    expect(line("Daisy").querySelector(".l-m")!.textContent).toBe("waiting on Mario · 1.5M tokens");
-    expect(line("Daisy").querySelector(".a-st")!.classList.contains("muted")).toBe(true);
+    const line = (name: string) => [...$("running").querySelectorAll("li")].find((li) => li.querySelector(".ag-n b")!.textContent === name)!;
+    // 23 min without a turn, and its supervisor doesn't call it stalled: it works (BOB-375).
+    expect(line("Toad").querySelector(".ag-s")!.textContent).toBe("working");
+    expect(line("Daisy").querySelector(".ag-s")!.textContent).toBe("waits on Mario");
+    expect(line("Daisy").querySelector<HTMLElement>(".ag-s")!.dataset["tone"]).toBe("idle");
     expect($("needs")?.textContent ?? "").not.toContain("Daisy");
-    (line("Daisy").querySelector(".a-btn") as HTMLElement).click();
-    expect([...line("Daisy").querySelectorAll(".a-detail button")].map((b) => b.textContent)).toEqual(["Allow", "Deny", "Stop", "Reset"]);
-    // Two groups: Allow · Deny, then Stop · Reset, never Stop beside Deny (spec, BOB-4 as built).
-    expect([...line("Daisy").querySelectorAll(".a-detail .grp")].map((g) => g.textContent)).toEqual(["AllowDeny", "StopReset"]);
-    // Working now names the session by its step, and its tasks apart.
-    expect(line("Luigi").querySelector(".l-path")!.textContent).toBe("BOB-4Fixes › BOB-42 · BOB-43");
+    expect(line("Luigi").querySelector(".ag-on")!.textContent).toBe("BobNet · Fixes");
     expect(view().querySelector(".more.queued")!.textContent).toBe("1 queued: Yoshi");
-    // Context per call from the Overview goes to the feature, its session card's panel open on the agent.
-    (line("Luigi").querySelector(".a-btn") as HTMLElement).click();
-    ([...line("Luigi").querySelectorAll(".a-detail button")].find((b) => b.textContent === "Context per call") as HTMLButtonElement).click();
-    await settle();
-    expect(location.hash).toBe("#feature/bobnet/BOB-4");
-    expect(view().querySelectorAll(".steps > li.step")[3]!.querySelector('.ctxp .seg [aria-pressed="true"]')!.textContent).toBe("Luigi");
+    await go(line("Daisy").querySelector("a")!.getAttribute("href")!);
+    // Two groups: Allow · Deny with its question, then Stop · Reset at the foot, never Stop beside Deny (spec, BOB-4 as built).
+    expect([...view().querySelectorAll(".dt > *")].map((x) => [...x.querySelectorAll("button")].map((b) => b.textContent)).filter((x) => x.length)).toEqual([["Allow", "Deny"], ["Stop", "Reset"]]);
     FakeSocket.last.frame({ t: "report", laptop: "mbp-2", at: iso(0), snapshot: { ...snapshot, workers: [], pending: [] } });
   });
 });
@@ -2361,15 +2347,15 @@ describe("the laptop mark (BOB-44; design/BOB-44/laptop-mark.md)", () => {
     FakeSocket.last.frame({ t: "report", laptop: "mbp-1", at: iso(0), snapshot: mbp });
   };
   const ask = (id: string, worker_id: string, name: string, tier: string) => ({ id, worker_id, name, kind: "approval", tool: "Bash", tier, created_at: iso(1), preview: "git push" });
-  const line = (id: string) => $("working").querySelector(`li[data-worker="${id}"]`)!;
+  const line = (id: string) => $("running").querySelector(`li[data-worker="${id}"]`)!;
 
   it("marks each worker of a project that spans laptops, local ones too, and none of a one-laptop project's", async () => {
     report(0, [ask("r_1", "w_l", "Luigi", "human"), ask("r_2", "w_d", "Daisy", "orchestrator"), ask("r_3", "w_t", "Toad", "orchestrator")]);
     await go("#overview");
-    expect(line("w_l").querySelector(".l-who .who-at")!.textContent).toBe("Luigi@ubu1");
+    expect(line("w_l").querySelector(".who-at")!.textContent).toBe("Luigi@ubu1");
     expect(line("w_l").querySelector(".lap")!.getAttribute("title")).toBe("Runs on ubu1");
-    expect(line("w_m").querySelector(".l-who .who-at")!.textContent).toBe("Mario@mbp-1");
-    expect(line("w_1").querySelector(".l-who .who-at")!.textContent).toBe("records-agent");
+    expect(line("w_m").querySelector(".who-at")!.textContent).toBe("Mario@mbp-1");
+    expect(line("w_1").querySelector(".who-at")!.textContent).toBe("records-agent");
     expect(line("w_1").querySelector(".lap")).toBeNull();
     // Queued waits for that laptop's slot.
     expect(view().querySelector(".queued")!.textContent).toBe("1 queued: Peach@ubu1");
@@ -2380,21 +2366,18 @@ describe("the laptop mark (BOB-44; design/BOB-44/laptop-mark.md)", () => {
   });
 
   it("waits on a remote spawn's spawner, poe@mbp-1; an older supervisor's worker waits on the lead as before", async () => {
-    expect(line("w_d").querySelector(".a-st")!.textContent).toBe("waiting on poe@mbp-1");
-    expect(line("w_t").querySelector(".a-st")!.textContent).toBe("waiting on Mario");
+    expect(line("w_d").querySelector(".ag-s")!.textContent).toBe("waits on poe@mbp-1");
+    expect(line("w_t").querySelector(".ag-s")!.textContent).toBe("waits on Mario");
   });
 
-  it("says who spawned it under the detail row, and nothing for an older supervisor's worker (AC 3)", async () => {
-    (line("w_d").querySelector(".a-btn") as HTMLElement).click();
-    await settle();
-    expect(line("w_d").querySelector(".a-detail .spawned")!.textContent).toBe("spawned by poe@mbp-1");
-    expect(line("w_d").querySelector(".a-detail")!.textContent).toContain("· ubu1 ·");
-    (line("w_t").querySelector(".a-btn") as HTMLElement).click();
-    await settle();
-    expect(line("w_t").querySelector(".a-detail")).not.toBeNull();
-    expect(line("w_t").querySelector(".a-detail .spawned")).toBeNull();
-    (line("w_t").querySelector(".a-btn") as HTMLElement).click();
-    await settle();
+  it("says who spawned it on its page, and nothing for an older supervisor's worker (AC 3)", async () => {
+    await go("#agent/Daisy@ubu1");
+    expect(view().querySelector(".spawned")!.textContent).toBe("spawned by poe@mbp-1");
+    expect(view().querySelector(".pg-h p")!.textContent).toBe("BobNet · on ubu1");
+    await go("#agent/Toad@ubu1");
+    expect(view().querySelector(".dt-i")).not.toBeNull();
+    expect(view().querySelector(".spawned")).toBeNull();
+    await go("#overview");
   });
 
   it("turns a quiet laptop's mark warn with its minutes, in every project", async () => {
@@ -2762,7 +2745,7 @@ describe("a project the service doesn't have (ADR 0012 §2, BOB-193)", () => {
     snap.pending = [{ id: "r_s", worker_id: "w_s", name: "Writer", kind: "approval", tool: "Bash", tier: "human", created_at: iso(1), preview: "ls" }] as never;
     FakeSocket.last.frame({ t: "report", laptop: "mbp-1", at: new Date().toISOString(), snapshot: snap });
     await go("#overview");
-    expect($("working").textContent).toContain("Writer");
+    expect($("running").textContent).toContain("Writer");
     expect($("needs").textContent).toContain("Writer wants Bash");
     FakeSocket.last.frame({ t: "report", laptop: "mbp-1", at: new Date().toISOString(), snapshot: { ...snap, workers: [], pending: [] } });
     await settle();
@@ -3227,7 +3210,7 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
       expect(foot()).toBe("Howard stopped when mbp-1 restarted. Deny starts it again, with your note. It can't be taken back.");
       shows([mbp()]);
       await go("#overview");
-      expect(view().querySelector("#working .a-line")).toBeNull();
+      expect(view().querySelector("#running li")).toBeNull();
       expect(view().querySelector('.ov-needs [data-ref="r_o"] .nd-h')!.textContent).toBe("Stopped by a restart");
       await go("#needs");
     });
@@ -3444,7 +3427,7 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
     expect(item("Q-1").querySelector(".l-m")!.textContent).toBe("BobNet › BOB-3 · holds up BOB-3 · from Mario");
     await go("#overview");
     expect([...$("plist").querySelectorAll(".pj")].map((r) => r.getAttribute("data-project"))).toEqual(["bobnet", "helix"]);
-    expect($("working").querySelector(".l-path")!.textContent).toBe("LAND-50build 2");
+    expect($("running").querySelector(".ag-on")!.textContent).toMatch(/ · build 2$/);
     await go("#needs");
     expect(segs()).toEqual(["All projects 1", "BobNet 1", "Helix 0"]);
     down = [];
@@ -3559,7 +3542,7 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
     });
   });
 
-  describe("an agent's row: its detail, and a worker's question whole (BOB-177; BOB-121 AC14)", () => {
+  describe("an agent's page: its detail, and a worker's question whole (BOB-177; BOB-121 AC14)", () => {
     const opt = (label: string, description = "") => ({ label, description });
     const four = [
       { question: "Which account owns a shared lease?", header: "Account", multi: false, options: [opt("The first grantee", "As the recorder indexes it."), opt("Both", "With a join table.")] },
@@ -3570,8 +3553,8 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
     const marvin = worker({ id: "w_m", name: "Marvin", project: "helix", role: "engineer", state: "waiting-answer", session: "LAND-50 build 2", task_ref: null, checkpoint: "migration written", remote_url: "https://claude.ai/code/x" });
     const asked = (over: Record<string, unknown> = {}) => ask("r_q", 6, { worker_id: "w_m", name: "Marvin", kind: "question", tool: "AskUserQuestion", tier: "orchestrator", preview: "Which account owns", ask: { text: four[0]!.question, cut: false, questions: four }, ...over });
     const human = ask("r_h", 14);
-    const line = (name: string) => [...$("working").querySelectorAll(".a-line")].find((l) => l.querySelector(".l-who")!.textContent!.startsWith(name))!;
-    const detail = (name: string) => line(name).querySelector(".a-detail")!;
+    /** The agent's page: what waits on its lead, whole. */
+    const lead = () => view().querySelector(".dt-lead")!;
     const now2 = (pending: unknown[]) => report("mbp-1", 0, { workers: [howard, marvin], pending });
 
     beforeAll(async () => {
@@ -3581,11 +3564,13 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
       await answer();
     });
 
-    it("shows its detail on a tap: model, laptop, context, checkpoint, its links and buttons, and the question folded to its first", () => {
-      click(line("Marvin").querySelector(".a-btn"));
-      const d = detail("Marvin");
-      expect(d.querySelector(":scope > .muted")!.textContent).toMatch(/^opus · high · mbp-1 · worked 25m · context 61k · 3 calls$/);
-      expect(d.querySelector(".checkpoint")!.textContent).toBe("migration written");
+    it("shows on a tap what it is doing, its links and buttons, and the question first, folded to its first", async () => {
+      expect($("needs").textContent).not.toContain("Marvin");
+      await go([...$("running").querySelectorAll("a")].find((a) => a.textContent!.startsWith("Marvin"))!.getAttribute("href")!);
+      expect(location.hash).toBe("#agent/Marvin@mbp-1");
+      const d = lead(), facts = [...view().querySelectorAll(".dt dl > div")].map((x) => [x.querySelector("dt")!.textContent, x.querySelector("dd")!.textContent]);
+      expect(view().querySelector(".dt")!.firstElementChild).toBe(d);
+      expect(Object.fromEntries(facts)).toMatchObject({ "Model, effort": "opus, high", "Last checkpoint": "migration written when isn’t known", "Waiting request": "On Bob, 6\u00a0min" });
       expect(d.querySelector(".ask-h")!.textContent).toBe("Marvin asks · 6m · Helix's lead, Bob, answers");
       expect(d.querySelector(".ask")!.classList.contains("folded")).toBe(true);
       expect([...d.querySelectorAll(".qt")].map((x) => x.textContent)).toEqual([four[0]!.question]);
@@ -3593,16 +3578,15 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
       expect(d.querySelectorAll(".opts, .pick")).toHaveLength(0);
       const more = d.querySelector(".ask-more") as HTMLButtonElement;
       expect([more.textContent, more.hidden, more.getAttribute("aria-expanded")]).toEqual(["Show all", false, "false"]);
-      expect([...d.querySelectorAll(".actions a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Open in Claude ↗", "https://claude.ai/code/x"], ["Its session →", "#feature/helix/LAND-50"]]);
-      expect([...d.querySelectorAll(".grp")].map((g) => g.textContent)).toEqual(["Deny", "StopReset"]);
+      expect([".rc", ".dt dd a"].map((q) => view().querySelector(q)!).map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Open in Remote Control ↗", "https://claude.ai/code/x"], ["LAND-50 build 2", "#feature/helix/LAND-50"]]);
+      expect([d.querySelector(".grp")!.textContent, view().querySelector(".dt-i .actions")!.textContent]).toEqual(["Deny", "StopReset"]);
       // It lives here, not on Needs you: its lead answers it.
-      expect($("needs").textContent).not.toContain("Marvin");
       expect($("needs-n").textContent).toBe("1");
     });
 
     it("opens every question on Show all, with its header, Pick one or Pick any and every option, to read and not to pick, and folds back", () => {
-      click(detail("Marvin").querySelector(".ask-more"));
-      const d = detail("Marvin");
+      click(lead().querySelector(".ask-more"));
+      const d = lead();
       expect([...d.querySelectorAll(".aq")].map((q) => [q.querySelector(".hd")?.textContent ?? null, q.querySelector(".qt")!.textContent, q.querySelector(".pick")!.textContent])).toEqual([
         ["1 · Account", four[0]!.question, "Pick one"], ["2 · Shown", four[1]!.question, "Pick any"], ["3 · Note", four[2]!.question, "Pick one"], [null, four[3]!.question, "Pick one"],
       ]);
@@ -3614,54 +3598,49 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
       expect(d.querySelector(".later")!.textContent).toBe("Picking an option here is BOB-161, planned for later. Today its lead answers it; Deny sends Marvin on without an answer.");
       expect(d.querySelector(".ask-more")!.textContent).toBe("Show less");
       click(d.querySelector(".ask-more"));
-      expect(detail("Marvin").querySelectorAll(".aq")).toHaveLength(1);
-      expect(detail("Marvin").querySelector(".later")).toBeNull();
+      expect(lead().querySelectorAll(".aq")).toHaveLength(1);
+      expect(lead().querySelector(".later")).toBeNull();
     });
 
-    it("stays open across redraws, one detail row at a time", async () => {
-      click(detail("Marvin").querySelector(".ask-more"));
+    it("stays open across redraws, and as he left it on the way back", async () => {
+      click(lead().querySelector(".ask-more"));
       now2([asked(), human]);
       await settle();
       await reread();
-      expect(detail("Marvin").querySelectorAll(".aq")).toHaveLength(4);
-      click(line("Howard").querySelector(".a-btn"));
-      expect(view().querySelectorAll(".a-detail")).toHaveLength(1);
-      expect(detail("Howard")).not.toBeNull();
-      // Closed and opened again, the question is as he left it.
-      click(line("Marvin").querySelector(".a-btn"));
-      expect(view().querySelectorAll(".a-detail")).toHaveLength(1);
-      expect(detail("Marvin").querySelectorAll(".aq")).toHaveLength(4);
+      expect(lead().querySelectorAll(".aq")).toHaveLength(4);
+      await go("#agent/Howard@mbp-1");
+      await go("#agent/Marvin@mbp-1");
+      expect(lead().querySelectorAll(".aq")).toHaveLength(4);
     });
 
-    it("points to Needs you for his own request, with no Allow or Deny there", () => {
-      click(line("Howard").querySelector(".a-btn"));
-      const d = detail("Howard");
-      expect(d.querySelector(".ask-h")!.textContent).toBe("Howard wants Bash · 14m · on Needs you →");
-      expect(d.querySelector(".ask-h a")!.getAttribute("href")).toBe("#needs");
-      expect(d.querySelector(".ask")).toBeNull();
-      expect([...d.querySelectorAll(".grp")].map((g) => g.textContent)).toEqual(["StopReset"]);
-      click(line("Marvin").querySelector(".a-btn"));
+    it("points to Needs you for his own request, first on the page, with no Allow or Deny there", async () => {
+      await go("#agent/Howard@mbp-1");
+      const first = view().querySelector(".dt")!.firstElementChild!;
+      expect(first.textContent).toMatch(/^Waits on you for 14\smin Howard wants Bash: .* Answer →$/);
+      expect(first.getAttribute("href")).toBe("#needs/r_h");
+      expect([...view().querySelectorAll(".pg button")].map((b) => b.textContent)).toEqual(["Stop", "Reset"]);
+      await go("#agent/Marvin@mbp-1");
     });
 
     it("says a clipped ask was cut, and shows only the preview when the laptop withheld it or is older", async () => {
       now2([asked({ ask: { text: "Which…", cut: true, questions: [{ ...four[0]!, question: "Which account owns…" }] } })]);
       await settle();
-      expect(detail("Marvin").querySelector(".qt")!.textContent).toBe("Which account owns…");
-      expect(detail("Marvin").querySelector(".cutnote")!.textContent).toBe("Cut at the laptop: too long to send whole.");
+      expect(lead().querySelector(".qt")!.textContent).toBe("Which account owns…");
+      expect(lead().querySelector(".cutnote")!.textContent).toBe("Cut at the laptop: too long to send whole.");
       for (const older of [{ ask: null }, { ask: undefined }]) {
         now2([asked(older)]);
         await settle();
-        expect([...detail("Marvin").querySelector(".ask")!.children].map((c) => [c.className, c.textContent])).toEqual([["preview", "Which account owns"]]);
-        expect(detail("Marvin").querySelectorAll(".aq, .ask-more, .later")).toHaveLength(0);
+        expect([...lead().querySelector(".ask")!.children].map((c) => [c.className, c.textContent])).toEqual([["preview", "Which account owns"]]);
+        expect(lead().querySelectorAll(".aq, .ask-more, .later")).toHaveLength(0);
       }
       // An approval its lead answers: the command, and who wants it.
       now2([asked({ kind: "approval", tool: "Bash", ask: { text: "pnpm test", cut: false, questions: [] } })]);
       await settle();
-      expect(detail("Marvin").querySelector(".ask-h b")!.textContent).toBe("Marvin wants Bash");
-      expect(detail("Marvin").querySelector(".ask .preview")!.textContent).toBe("pnpm test");
+      expect(lead().querySelector(".ask-h b")!.textContent).toBe("Marvin wants Bash");
+      expect(lead().querySelector(".ask .preview")!.textContent).toBe("pnpm test");
       // An approval can be allowed; a question, never.
-      expect([...detail("Marvin").querySelectorAll(".grp")].map((g) => g.textContent)).toEqual(["AllowDeny", "StopReset"]);
-      expect(detail("Marvin").querySelector(".later")).toBeNull();
+      expect([...lead().querySelectorAll(".grp")].map((g) => g.textContent)).toEqual(["AllowDeny"]);
+      expect(lead().querySelector(".later")).toBeNull();
     });
 
     it("shows a question of his own whole on Needs you too", async () => {

@@ -228,7 +228,7 @@ describe("Problems (BOB-374 c3; AC 3, 6, 17)", () => {
     await click(view().querySelector(".ov-prob .ov-all"));
     expect(problems()).toEqual([
       ["Land failed", "A land on ubu1 failed", "12 min", "BobNet", "#project/bobnet/progress"],
-      ["Agent stalled", "Rosa hasn’t taken a turn, on HLX-57 build C", "42 min", "Helix", "#project/helix/progress"],
+      ["Agent stalled", "Rosa hasn’t taken a turn, on HLX-57 build C", "42 min", "Helix", "#agent/Rosa@ubu1"],
       ["Laptop quiet", "mini-1 stopped reporting; 1 request for you waits until it does", "38 min", "Toolshed", "#laptops"],
       ["Run failed", "Marvin's run on HLX-50 review 1 failed", "30 min", "Helix", "#feature/helix/HLX-50"],
       ["Run lost", "Data's run on other work was lost", "1 h 30 min", "Helix", "#project/helix/progress"],
@@ -240,10 +240,6 @@ describe("Problems (BOB-374 c3; AC 3, 6, 17)", () => {
     ]);
     // A run's laptop and reason are on its title.
     expect(["run", "stalled"].map((k) => view().querySelector(`[data-kind="${k}"] a`)!.getAttribute("title"))).toEqual(["on ubu1 · exit 1", null]);
-    // Its row opens on Progress: an agent's own page is BOB-375's.
-    await click(view().querySelector('[data-kind="stalled"] a'));
-    await go("#project/helix/progress");
-    expect(text(".prun .a-line.open .l-who b")).toBe("Rosa");
   });
 
   it("a feature held in more than one way has one row, the first", async () => {
@@ -361,22 +357,10 @@ describe("the page (BOB-374 c6; AC 9, 12, 14)", () => {
     const all = view().textContent!;
     for (const gone of ["Since your last visit", "caught up", "Status →", "LeadBOB", "PoBOB", "Library", "13", "backlog", "triage"]) expect([gone, all.includes(gone)]).toEqual([gone, false]);
     expect(view().querySelectorAll(".ov-needs button, form, #ci, .stale-banners")).toHaveLength(0);
-    // Who runs, as before BOB-375, its queued too.
-    expect([text('.now-p[data-project="bobnet"] .l-who b'), text(".more.queued")]).toEqual(["Luigi", "1 queued: Yoshi"]);
+    // Who runs, its queued too.
+    expect([text("#running .ag-n b"), text(".more.queued")]).toEqual(["Luigi", "1 queued: Yoshi"]);
     // No link to a page that isn't there yet.
-    expect([...view().querySelectorAll("a")].some((a) => /^#(agent\/|efficiency|status)/.test(a.getAttribute("href")!))).toBe(false);
-  });
-
-  it("who runs: a group per project in its order, nobody's with who ran last, an agent of no known project last", async () => {
-    world.laptops = [laptop("mbp-1", {}, [worker({ id: "w_p", name: "Picard", project: "helix", session: "HLX-50 build Fixes" }), worker({ id: "w_s", name: "Writer", project: "sandbox" }), worker({ id: "w_d", name: "Daisy", project: "bobnet", session: "BOB-121 design A", state: "done", ended_at: iso(10) })])];
-    await open("#overview");
-    expect([...view().querySelectorAll<HTMLElement>(".now-p")].map((g) => g.dataset["project"])).toEqual(["bobnet", "helix", "shed", "sandbox"]);
-    expect(text('.now-p[data-project="bobnet"] .nobody')).toBe("Nobody is running. Last: Daisy on BOB-121design A, ended 10m ago.");
-    // One detail row, kept over a redraw.
-    await click(view().querySelector('.now-p[data-project="sandbox"] .a-btn'));
-    report("mbp-1", snapshot([worker({ id: "w_s", name: "Writer", project: "sandbox" })]));
-    await settle();
-    expect(view().querySelectorAll(".a-detail")).toHaveLength(1);
+    expect([...view().querySelectorAll("a")].some((a) => /^#(efficiency|status)/.test(a.getAttribute("href")!))).toBe(false);
   });
 
   it("cut off, it says what is from when once it is behind, and no quiet laptop's problem", async () => {

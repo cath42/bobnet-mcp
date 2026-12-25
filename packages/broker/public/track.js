@@ -15,12 +15,14 @@ const nth = (n) => `${n}${n % 100 > 10 && n % 100 < 14 ? "th" : (["th", "st", "n
 const NO_PLAN = "No plan recorded.";
 const allDone = (r) => r.features.total > 0 && r.features.done >= r.features.total;
 const listed = (names) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]);
+/** A session by its kind and label ("build A", "review 1"), never repeating the kind; "Fixes" is a build label and stays "Fixes" (spec, BOB-3 gap 5). Every screen names a session by it. */
+export const stepName = (ss) => (ss.label === "Fixes" || ss.label.toLowerCase().startsWith(`${ss.kind} `) ? ss.label : `${ss.kind} ${ss.label}`);
 /** A track's sessions; a planned one only with the plan it is in. */
 const sessionsOf = (t) => t.sessions.filter((s) => s.state !== "planned" || t.plan);
 
 /** What the line says, in one sentence: its bold start, then the rest. */
 export function sayTrack(t) {
-  const all = sessionsOf(t), names = (state) => all.filter((s) => s.state === state).map((s) => `${s.kind} ${s.label}`);
+  const all = sessionsOf(t), names = (state) => all.filter((s) => s.state === state).map(stepName);
   const now = names("current"), left = names("planned");
   const end = t.plan ? (t.plan.final ? "The plan is final." : "More may be added.") : NO_PLAN;
   const rest = (n, last) => (n ? `, then ${n} more planned. ${end}` : t.plan.final ? `, ${last}. ${end}` : `, last planned. ${end}`);
@@ -46,7 +48,7 @@ export function trackDrawing({ h, s, state, featureHref, needsHref }) {
 
   /** The sessions as stops, in order. After the last planned one the line goes on, dotted, to a plus (more may be added) or ends at a bar (final); with no plan it stops at the last declared one. */
   function line(t) {
-    const stops = sessionsOf(t).map((x) => ({ st: STATE[x.state], kind: x.kind, label: x.label }));
+    const stops = sessionsOf(t).map((x) => ({ st: STATE[x.state], kind: x.kind, label: x.label.toLowerCase().startsWith(`${x.kind} `) ? x.label.slice(x.kind.length + 1) : x.label }));
     if (!stops.length) return null;
     if (t.plan) stops.push({ st: t.plan.final ? "final" : "grow" });
     return h("ol", { class: "ss", style: `--n:${stops.length}` }, stops.map((x, i) =>

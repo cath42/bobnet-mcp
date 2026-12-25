@@ -1,6 +1,6 @@
 // The Overview (BOB-374; design/BOB-359/spec.md, "Overview"; design/BOB-363/spec.md, "What the Overview takes from
 // Status"): the week, what needs him, problems, who runs, the projects, and what was done in the last 24 hours. The
-// projects' rows are track.js's; who runs is app.js's until BOB-375. One read of its own, `status` over a fixed day; what
+// projects' rows are track.js's; who runs is agents.js's. One read of its own, `status` over a fixed day; what
 // depends on now or on live workers comes from the laptops' reports (ADR 0022 §2, §4, §6).
 
 import { projectHref, tabHref } from "./addresses.js";
@@ -32,7 +32,7 @@ export function weekOf(readings, now) {
 export function overviewPage(app) {
   const {
     h, button, state, svc, ov, boardOp, boardDown, boardError, loadOverview, scheduleRender, render, brokerNow, pageLate, freshLine, projectName, knownProjects, plural, clock, WD,
-    running, workingNow, projectRow, quietLaptops, livePending, laptopsOf, needsItems, tierOf, needsHref, permText, permId, waitId, waitKindName, sessionOf, declaredStep, heldParts,
+    running, agentsPart, agentHref, projectRow, quietLaptops, livePending, laptopsOf, needsItems, tierOf, needsHref, permText, permId, waitId, waitKindName, sessionOf, declaredStep, heldParts,
     stAge, stAgo, sessName, stepId, stuckRun, stuckCi, featureHref, humanPerms, saveWhole, goPlace, scrollTo, couldntWaits, viewName,
   } = app;
   const live = () => document.getElementById("conn").dataset.state === "live";
@@ -142,7 +142,7 @@ export function overviewPage(app) {
   /** What stands still now, then what failed, then what is only held: past six the rest is folded. */
   const ORDER = ["land", "stalled", "quiet", "run", "ci", "held"];
   /** A project's page, at the card that has the problem. */
-  const progress = (key, cls, agent) => ({ href: projectHref(key), go: goPlace(cls, agent) });
+  const progress = (key, cls) => ({ href: projectHref(key), go: goPlace(cls) });
   const onSession = (key, ss) => ({ href: featureHref(key, ss.feature), go: () => scrollTo(stepId(ss)) });
 
   /** The features held, one row each, by the first of the three ways BobNet knows it; the age is since then, however long ago. */
@@ -161,12 +161,11 @@ export function overviewPage(app) {
     ];
   }
   function problems() {
-    const known = (key) => knownProjects().some((p) => p.key === key);
     const quiet = live() ? quietLaptops() : [], off = new Set(quiet.map((l) => l.laptop)), mine = new Set(humanPerms().map((p) => p.worker_id));
     const all = [
       // Its supervisor's own finding (ADR 0022 §3), never a guess here from how long it has been quiet.
       ...running().filter((w) => w.stalled === true && !off.has(w.laptop) && !mine.has(w.id)).map((w) => { const ss = sessionOf(w); return { kind: "stalled", what: "Agent stalled", key: w.project,
-        text: `${w.name} hasn’t taken a turn${ss ? `, on ${ss.feature} ${declaredStep(w)}` : ""}`, at: w.last_event_at ?? w.started_at, ...(known(w.project) ? progress(w.project, "prun", w.id) : { href: "#agents" }) }; }),
+        text: `${w.name} hasn’t taken a turn${ss ? `, on ${ss.feature} ${declaredStep(w)}` : ""}`, at: w.last_event_at ?? w.started_at, href: agentHref(w) }; }),
       ...quiet.map((l) => { const n = livePending(l).filter((p) => p.tier === "human").length, on = knownProjects().filter((p) => laptopsOf(p.key).includes(l.laptop)).map((p) => p.name);
         return { kind: "quiet", what: "Laptop quiet", where: on.length > 2 ? plural(on.length, "project") : on.join(", "), at: l.at, href: "#laptops",
           text: `${l.laptop} stopped reporting${n ? `; ${plural(n, "request")} for you wait${n === 1 ? "s" : ""} until it does` : ""}` }; }),
@@ -211,12 +210,12 @@ export function overviewPage(app) {
     if (svc.projects && !ov.rows && !ov.loading && !ov.error) loadOverview();
     // Read again on the draw each minute's refresh brings.
     if (live() && (svc.projects || ov.rows) && !day.loading && Date.now() - day.last > 55_000) load();
-    const down = boardError(), on = running().length;
+    const down = boardError();
     return [
       down ? boardDown(down) : null,
       h("div", { class: "ov", dataset: { late: String(pageLate()) } },
         week("#usage"), needs(), problems(),
-        h("section", { class: "ov-agents" }, h("h2", null, "Agents running ", h("span", { class: "count" }, on || "")), workingNow()),
+        agentsPart(),
         h("section", { class: "ov-proj" }, h("h2", null, "Projects"),
           h("div", { class: "plist", id: "plist" }, ov.rows?.length ? ov.rows.map(projectRow)
             : h("div", { class: "empty-card" }, ov.rows && !down ? "No project's board yet." : down ? "The board's projects couldn't be read." : "Reading the board…"))),

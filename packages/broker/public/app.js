@@ -6,8 +6,9 @@
 import { libHref, oldLink as oldLinkOf, projectHref, tabHref } from "./addresses.js";
 import { libraryPages } from "./library.js";
 import { PAGE_DAYS, projectPages } from "./project.js";
+import { agentPages } from "./agents.js";
 import { overviewPage } from "./overview.js";
-import { trackDrawing } from "./track.js";
+import { stepName, trackDrawing } from "./track.js";
 
 const state = {
   peers: [],
@@ -29,6 +30,8 @@ const state = {
   features: { filter: "all", text: "" },
   /** Needs you: the project picked, and the one answer form open with what Casper has put in it so far (notes 40). */
   waitsProject: "all",
+  /** Agents: the project picked. */
+  agentsProject: "all",
   answering: null,
   /** Needs you items shown whole, and those with their context open ("ctx:" + id): kept for the tab's life (BOB-31). */
   whole: new Set(),
@@ -251,10 +254,6 @@ function laptopBoard(key) {
 /** The backlog items a worker or run is on, as its spawn named them (a supervisor before that sends only task_ref). */
 const refsOf = (w) => (w.task_refs?.length ? w.task_refs : w.task_ref ? [w.task_ref] : []);
 
-/** A worker with no activity this long is flagged, never interrupted (Casper, 2026-11-07): you decide. */
-const QUIET_MIN = 15;
-const quietMinutes = (w) => (w.last_event_at ? Math.floor((Date.now() - Date.parse(w.last_event_at)) / 60_000) : 0);
-
 const boardDown = (text) => h("div", { class: "banner down" }, h("b", null, "Board unavailable"), h("span", null, text));
 /** Why the Overview's reads failed, or the list of projects' with none read yet. */
 const boardError = () => ov.error ?? (svc.projects ? null : svc.error);
@@ -377,17 +376,8 @@ function runLine(c) {
       c.usual_ms ? h("span", { class: "muted" }, ` · ${long ? "running long, " : ""}usually about ${Math.max(1, Math.round(c.usual_ms / 60_000))} min`) : null));
 }
 
-/** An agent's state for its line: what it waits on, or quiet, or working (spec, BOB-3 gap 2). */
-function agentState(w, run) {
-  if (run) return { text: run.status === "failed" ? "CI failed" : run.source === "slot" ? "waiting on a run" : "waiting on CI", cls: "run" };
-  const p = pendingAll().find((x) => x.worker_id === w.id);
-  if (p && p.tier === "human") return { text: "waiting on you", cls: "warn" };
-  if (p) return { text: `waiting on ${waitsOnName(w)}`, cls: "muted" };
-  if (w.state !== "running") return { text: waitingText(w), cls: "warn" };
-  const q = quietMinutes(w);
-  if (q >= QUIET_MIN) return { text: `quiet ${q} min`, cls: "warn", title: "No activity from it in that long. Nothing interrupts it: stop or reset it if it's stuck." };
-  return { text: "working", cls: "" };
-}
+/** An agent's dot on a feature's lines, by its state's tone (agents.js, stateOf). */
+const dotOf = (st) => h("i", { class: `dot ${{ warn: "warn", bad: "bad", run: "run", idle: "idle" }[st.tone] ?? "on"}`, "aria-hidden": "true" });
 const leadName = (key) => { const l = knownProjects().find((p) => p.key === key)?.lead; return l ? shortName(l) : "the orchestrator"; };
 
 /**
@@ -416,7 +406,7 @@ function agentDetail(w, ctx) {
       h("a", { href: "#needs", onclick: () => (scrollAfter = `w-${permId(mine)}`) }, "on Needs you →")) : null,
     h("div", { class: "actions" },
       w.remote_url ? h("a", { href: w.remote_url, target: "_blank", rel: "noopener", title: "Follow it and type to it in Claude" }, "Open in Claude ↗") : null,
-      itsSession(w),
+      h("a", { href: agentViews.agentHref(w) }, "Its page →"), itsSession(w),
       ctx ? h("button", { type: "button", class: "ctx-btn", onclick: ctx }, "Context per call") : null),
     // Two groups, never Stop beside Deny (spec, BOB-4 as built).
     h("div", { class: "actions groups" },
@@ -468,20 +458,21 @@ function measureAsks() {
     if (more?.hidden && t && t.scrollHeight > t.clientHeight + 1) more.hidden = false;
   }
 }
-/** Its session's card, on its feature's page. */
-function itsSession(w) {
+/** A link to a worker's or a run's session, its card on its feature's page; null outside a session, or in a project the service doesn't have. */
+function sessionLink(w, text) {
   const ss = sessionOf(w);
   if (!ss || !knownProjects().some((p) => p.key === w.project)) return null;
   const [kind, ...label] = ss.label.split(" "), step = stepId({ kind, label: label.join(" ") }), href = featureHref(w.project, ss.feature);
   // Already on that page, no page change will bring it into view.
-  return h("a", { href, onclick: () => { if (location.hash === href) $(step)?.scrollIntoView({ block: "start" }); else scrollAfter = step; } }, "Its session →");
+  return h("a", { href, onclick: () => { if (location.hash === href) $(step)?.scrollIntoView({ block: "start" }); else scrollAfter = step; } }, text);
 }
+const itsSession = (w) => sessionLink(w, "Its session →");
 /** "spawned by poe@mbp-1", for a worker spawned from another laptop (BOB-44): who answers its requests and gets its result. */
 function spawnedLine(w) {
   const by = spawnerOf(w);
   return by && by.slice(by.indexOf("@") + 1) !== w.laptop ? h("div", { class: "muted spawned" }, `spawned by ${by}`) : null;
 }
-const stateSpan = (st) => h("span", { class: `a-st ${st.cls}`, title: st.title ?? null }, st.text);
+const stateSpan = (st) => h("span", { class: "a-st", dataset: { tone: st.tone }, title: st.title ?? null }, st.text);
 /** Opens a session card's context panel on an agent: on this page, or on its feature's. */
 function openCtx(key, feature, session, agent) {
   state.ctxOpen.set(`${key}/${session}`, { agent });
@@ -548,7 +539,7 @@ function viewServiceFeature(p, ref) {
           const ss = sessions.find((x) => sessionKey(x) === w.session), run = runOf(w);
           const refs = taskRefs(w, f, tasks);
           // The › only before the tasks it is on: an agent on none has its step alone (Daisy, review E minor 5).
-          return agentLine(w, agentWho(w, agentState(w, run)),
+          return agentLine(w, agentWho(w, agentViews.stateOf(w, run)),
             [h("span", { class: "l-m" }, ss ? `${stepName(ss)}${refs.length ? " › " : ""}` : "", refs), run ? runLine(run) : null],
             ss ? () => openCtx(p.key, f.ref, sessionKey(ss), w.name) : null);
         }))) : null,
@@ -668,7 +659,7 @@ function reviewEvidence(p, c, byRef) {
     files.length ? h("div", null, h("b", null, "Reports and shots its close names"), h("ul", null, files.map((x) => h("li", null, file(x))))) : h("p", { class: "muted" }, "Its close names no report or shot."));
 }
 
-const agentWho = (w, st) => h("span", { class: "l-who" }, h("i", { class: `dot ${st.cls === "warn" ? "warn" : st.cls === "run" ? "run" : "on"}`, "aria-hidden": "true" }), whoName(w), h("span", { class: "muted" }, ` ${w.role} · `), stateSpan(st), h("span", { class: "muted" }, ` · ${fmtTokens(workerTokens(w))} tokens`));
+const agentWho = (w, st) => h("span", { class: "l-who" }, dotOf(st), whoName(w), h("span", { class: "muted" }, ` ${w.role} · `), stateSpan(st), h("span", { class: "muted" }, ` · ${fmtTokens(workerTokens(w))} tokens`));
 /** The tasks an agent's spawn named, with their titles; the feature itself is no task. */
 const taskRefs = (w, f, tasks) => refsOf(w).filter((r) => r !== f.ref).map((r, i) => [i ? h("span", { class: "muted tsep" }, " · ") : null, h("span", { class: "tref" }, h("span", { class: "id" }, r), tasks.find((t) => t.ref === r)?.title ?? "")]);
 
@@ -711,7 +702,7 @@ function taskLi(key, t, status, withSession, anchor = false, runOf = () => null)
   return h("li", { class: `${ws.length ? "on " : ""}t-row${opened ? " opened" : ""}`, id: anchor ? `task-${t.ref}` : null, onclick: toggle }, h("span", { class: "id" }, t.ref), h("button", { type: "button", class: "tt", title: t.title, "aria-expanded": String(opened) }, t.title),
     badge(status === "In Review" ? "in review" : status === "In Progress" ? "running" : status.toLowerCase(), status), h("span", { class: "ac" }, total ? `${checked}/${total}` : "–"),
     // One state per agent: the same state, dot and colour as On it now (spec, BOB-4 as built).
-    ws.length ? h("span", { class: "on-it" }, ws.map((w) => { const s = agentState(w, runOf(w)); return h("span", { class: "who", dataset: { state: s.text } }, h("i", { class: `dot ${s.cls === "warn" ? "warn" : s.cls === "run" ? "run" : "on"}`, "aria-hidden": "true" }), whoName(w), ` ${w.role} · `, stateSpan(s), ` · ${fmtTokens(workerTokens(w))} tokens`, withSession && sessionOf(w) ? ` · ${declaredStep(w)}` : ""); })) : null,
+    ws.length ? h("span", { class: "on-it" }, ws.map((w) => { const st = agentViews.stateOf(w, runOf(w)); return h("span", { class: "who", dataset: { tone: st.tone } }, dotOf(st), whoName(w), ` ${w.role} · `, stateSpan(st), ` · ${fmtTokens(workerTokens(w))} tokens`, withSession && sessionOf(w) ? ` · ${declaredStep(w)}` : ""); })) : null,
     opened ? taskMore(key, t) : null);
 }
 
@@ -743,7 +734,7 @@ function stepItem(p, f, ss, sessions, tasks, last, runOf) {
         h("span", { class: "muted" }, `${fmtTokens(usageFigure({ raw: ss.tokens, weighted: ss.weighted ?? totalTokens(ss.tokens) }))} ${tokensWord()}`)) : null,
       agents.length ? h("ul", { class: "lines s-agents" }, agents.map((w) => {
         const run = runOf(w);
-        return agentLine(w, agentWho(w, agentState(w, run)),
+        return agentLine(w, agentWho(w, agentViews.stateOf(w, run)),
           [h("span", { class: "l-m" }, taskRefs(w, f, tasks)), run ? runLine(run) : null, w.checkpoint ? h("span", { class: "l-m cp" }, w.checkpoint) : null],
           () => openCtx(p.key, f.ref, sessionKey(ss), w.name), "step:");
       })) : null,
@@ -1394,24 +1385,15 @@ function waitsOnName(w) {
   return lap === w.laptop ? w.remote_by : `${w.remote_by}@${lap}`;
 }
 
-/** A worker's state when it isn't working: what it waits on, and whose it is. */
-function waitingText(w) {
-  if (w.state === "running") return null;
-  const p = pendingAll().find((x) => x.worker_id === w.id);
-  return p ? (p.tier === "human" ? "waiting on you" : `waiting on ${waitsOnName(w)}`) : w.state === "waiting-answer" ? "waiting on an answer" : "waiting on a permission";
-}
-
 /** On the Overview, a kind in a word. */
 const WAIT_NAME = { question: "Question", action: "Action", review_gate: "Review", bug: "Bug" };
 const WAIT_KIND = { question: ["question", "question"], action: ["action", "action"], review_gate: ["review", "review gate"], bug: ["bug", "bug · blocks use"] };
 /** A wait's badge: a bug whose fix landed no longer blocks use (BOB-49 spec a). */
 const waitKind = (w) => (w.kind === "bug" && w.fix ? ["fixed", "bug · fix landed"] : WAIT_KIND[w.kind]);
-/** A session by its kind and label ("build A", "review 1"), never repeating the kind; "Fixes" is a build label and stays "Fixes" (spec, BOB-3 gap 5). */
-const stepName = (ss) => (ss.label === "Fixes" || ss.label.toLowerCase().startsWith(`${ss.kind} `) ? ss.label : `${ss.kind} ${ss.label}`);
 /** The agents in a board session, from their declared sessions. */
 const inSession = (key, ss) => running().filter((w) => w.project === key && w.session === `${ss.feature} ${ss.kind} ${ss.label}`);
 /** An agent a wait holds up, with its live dot. */
-const heldAgent = (w) => h("span", { class: "who-live" }, h("i", { class: `dot ${agentState(w).cls === "warn" ? "warn" : "on"}`, "aria-hidden": "true" }), whoName(w, false));
+const heldAgent = (w) => h("span", { class: "who-live" }, dotOf(agentViews.stateOf(w)), whoName(w, false));
 /** Agents in a session, each with its dot, then the step: "● Howard, ● Marvin (Fixes)". */
 const heldIn = (ws, step) => [ws.map((w, i) => [i ? ", " : null, heldAgent(w)]), step ? ` (${step})` : null];
 
@@ -1431,21 +1413,6 @@ function heldParts(w) {
   ];
   if (!parts.length) parts.push(w.feature ?? projectName(w.project));
   return [parts.slice(0, 2).map((x, i) => [i ? ", " : null, x]), parts.length > 2 ? ` +${parts.length - 2} more` : null];
-}
-
-/** Working now: a group per project, in project order, with nobody running too; then a group for agents of a project the service doesn't have. */
-function workingNow() {
-  const on = running(), queued = workers().filter((w) => w.state === "queued");
-  const keys = [...new Set([...knownProjects().map((p) => p.key), ...on.map((w) => w.project), ...queued.map((w) => w.project)])];
-  // Who runs is the laptops' to say: before they have, nobody is said to run.
-  if (state.refreshed === null && !on.length) return h("div", { class: "empty-card" }, "Reading who runs…");
-  if (!keys.length) return h("div", { class: "empty-card" }, "No agent is working.");
-  return h("div", { class: "card", id: "working" }, keys.map((key) => {
-    const here = [...new Set(on.filter((w) => w.project === key).map((w) => w.laptop))];
-    return h("div", { class: "now-p", dataset: { project: key } },
-      h("div", { class: "grp-h" }, knownProjects().some((p) => p.key === key) ? h("a", { href: projectHref(key) }, projectName(key)) : h("span", null, key), h("span", { class: "muted" }, here.join(", "))),
-      runningOf(key));
-  }));
 }
 
 /** The laptops that stopped reporting within a day, oldest report first. */
@@ -2028,24 +1995,6 @@ function namedAsk() {
     q && !q.error && q.state !== "open" ? badge("done", q.state) : null, a ? h("span", { class: "age" }, stAgo(a.at)) : null),
     !q ? h("p", { class: "muted" }, "Reading the board…") : q.error ? h("p", { class: "muted" }, `${ref} couldn't be read: ${q.error}`)
       : [h("div", { class: "q" }, q.text), option ? h("div", null, h("span", { class: "muted" }, "You picked "), option) : null, a?.words ? h("blockquote", null, `“${a.words}”`) : null]);
-}
-
-/** An agent working now: who, its state, tokens, then project › feature › session › tasks; it opens its detail row (spec, BOB-3 gap 2). */
-function nowLine(w, named = true) {
-  const ss = sessionOf(w);
-  const st = agentState(w);
-  const items = projects().find((e) => e.board.project === w.project)?.board.backlog?.items ?? [];
-  const tasks = refsOf(w).filter((id) => id !== ss?.feature);
-  const href = ss ? featureHref(w.project, ss.feature) : null;
-  return agentLine(w,
-    [h("span", { class: "l-who" }, h("i", { class: `dot ${st.cls === "warn" ? "warn" : "on"}`, "aria-hidden": "true" }), whoName(w), h("span", { class: "muted" }, ` ${w.role}`)),
-      h("span", { class: "l-path" }, named ? h("span", { class: "muted" }, projectName(w.project), " › ") : null,
-        ss ? [h("a", { class: "id", href }, ss.feature), h("span", { class: "muted" }, `${declaredStep(w)}${tasks.length ? " › " : ""}`),
-            tasks.map((id, i) => [i ? h("span", { class: "muted tsep" }, " · ") : null, h("a", { href, class: "l-task" }, h("span", { class: "id" }, id), items.find((x) => x.id === id)?.title ?? "")])]
-          : h("span", { class: "muted", style: "font-style:italic" }, "Other work (no session)")),
-      h("span", { class: "l-m" }, st.text !== "working" ? [stateSpan(st), " · "] : null, `${fmtTokens(workerTokens(w))} tokens`)],
-    null,
-    ss && svc.projects?.some((p) => p.key === w.project) ? () => openCtx(w.project, ss.feature, w.session, w.name) : null);
 }
 
 /** The asks of a project that hold work up, the oldest first; none while they aren't known. */
@@ -3448,7 +3397,7 @@ function runningOf(key, page = null) {
   const on = running().filter((w) => w.project === key);
   const last = on.length ? null : lastRun(key, page), ss = last && sessionOf(last);
   return [
-    on.length ? h("ul", { class: "lines now-list" }, on.map((w) => nowLine(w, false)))
+    on.length ? agentViews.lines(on, { project: false })
       : h("p", { class: "nobody" }, "Nobody is running.", last ? [" Last: ", h("b", null, last.name),
         ss ? [" on ", h("a", { class: "id", href: featureHref(key, ss.feature) }, ss.feature), declaredStep(last)] : null, ", ended ", ago(last.at), " ago."] : null),
     queuedLine(key),
@@ -3622,11 +3571,18 @@ function rulesSections() {
   ];
 }
 
+// ---------- Who runs: their lines, the Agents screen and an agent's page (agents.js) ----------
+
+const agentViews = agentPages({
+  h, s, button, state, ov, boardOp, scheduleRender, render, act, brokerNow, staleReport, live: () => $("conn").dataset.state === "live", running, workers, workerTokens, pendingAll, knownProjects, projectName, projectHref,
+  whoName, waitsOnName, sessionOf, declaredStep, sessionLink, refsOf, spawnedLine, queuedLine, askOf, permId, permText, quietLaptops, usageTz, liveLine, callAt, modelLabel, fmtTokens, plural, clock, stClock, stAge, stAgo,
+});
+
 // ---------- The Overview (overview.js), and where a problem on it leads ----------
 
 /** A card of a project's Progress to bring into view: the page above it is still being read, so for a few seconds, until he scrolls. */
 let place = null;
-const goPlace = (cls, agent = null) => () => { place = { cls, until: Date.now() + 4000 }; if (agent) state.agentOpen = agent; };
+const goPlace = (cls) => () => { place = { cls, until: Date.now() + 4000 }; };
 for (const type of ["wheel", "touchmove", "keydown"]) window.addEventListener(type, () => { place = null; }, { passive: true });
 function placeScroll() {
   if (!place || screen() !== "progress") return;
@@ -3635,7 +3591,7 @@ function placeScroll() {
 }
 const overview = overviewPage({
   h, button, state, svc, ov, boardOp, boardDown, boardError, loadOverview, scheduleRender, render, brokerNow, pageLate, freshLine, projectName, knownProjects, plural, clock, WD,
-  running, workingNow, projectRow, quietLaptops, livePending, laptopsOf, needsItems, tierOf, needsHref, permText, permId, waitId, waitKindName: (w) => WAIT_NAME[w.kind], sessionOf, declaredStep, heldParts, stAge, stAgo, sessName, stepId,
+  running, agentsPart: agentViews.part, agentHref: agentViews.agentHref, projectRow, quietLaptops, livePending, laptopsOf, needsItems, tierOf, needsHref, permText, permId, waitId, waitKindName: (w) => WAIT_NAME[w.kind], sessionOf, declaredStep, heldParts, stAge, stAgo, sessName, stepId,
   stuckRun, stuckCi, featureHref, humanPerms, saveWhole, goPlace, scrollTo: (id) => (scrollAfter = id), couldntWaits: COULDNT_WAITS, viewName: () => viewName(),
 });
 
@@ -3643,7 +3599,7 @@ const overview = overviewPage({
 
 /** Every address that draws, with the menu's item it is under. A link from before them is followed first (addresses.js). */
 const VIEWS = {
-  overview: [overview.view, "overview"], agents: [viewLaptops, "agents"], needs: [viewNeeds, "needs"], usage: [viewUsage, "usage"],
+  overview: [overview.view, "overview"], agents: [agentViews.viewAgents, "agents"], agent: [agentViews.viewAgent, "agents"], needs: [viewNeeds, "needs"], usage: [viewUsage, "usage"],
   project: [pages.view, "overview"], library: [pages.viewLibrary, "overview"], feature: [viewFeature, "overview"], laptops: [viewLaptops, "agents"],
   // Of the project last looked at, once the projects are read and say which.
   roadmap: [() => [noProjects()], "overview"], features: [() => [noProjects()], "overview"], triage: [() => [noProjects()], "overview"],
@@ -3664,7 +3620,7 @@ function render() {
   drawConn();
   // Capture always has a project (Casper, 2026-11-13): only once the service has one.
   $("capture-open").hidden = !svc.projects?.length;
-  $("view").classList.toggle("wide", ["overview", "feature", "usage", "project", "library"].includes(v));
+  $("view").classList.toggle("wide", ["overview", "agents", "agent", "feature", "usage", "project", "library"].includes(v));
   // The find box keeps its place and caret while he types and while the laptops report: what it finds is drawn under it.
   const find = document.activeElement;
   if (screen() === "features" && find?.id === "find") {
@@ -3677,6 +3633,8 @@ function render() {
   // So does a control that names itself (a graph's bar, its detail's buttons): a live frame must not take the keyboard's place.
   const fk = document.activeElement?.getAttribute?.("data-fk");
   drawView(draw().filter(Boolean));
+  // Before the focus goes back: its line can have it.
+  agentViews.drawn();
   measureAsks();
   usageScroll();
   needsScroll();
@@ -3730,6 +3688,8 @@ $("capture-open").addEventListener("click", () => openCapture());
 /** An element to bring into view after the next view change: the Overview's context link lands on it (BOB-31). */
 let scrollAfter = null;
 let lastView = viewName();
+/** Where the page stood when he followed a link from it, kept on its history entry: Back returns to that place. */
+document.addEventListener("click", (e) => { if (e.target.closest?.('a[href^="#"]')) history.replaceState({ y: window.scrollY }, ""); }, true);
 window.addEventListener("hashchange", (e) => {
   holdRender = false;
   followOldLink();
@@ -3740,7 +3700,7 @@ window.addEventListener("hashchange", (e) => {
   lastView = viewName();
   render();
   // Back or Forward between two views of one diagram moves the frame, not the page.
-  if (!library.inPlace(e.oldURL ?? "", location.href)) window.scrollTo(0, 0);
+  if (!library.inPlace(e.oldURL ?? "", location.href)) window.scrollTo(0, history.state?.y ?? 0);
   if (viewName() === "usage" && hashPath()[1]) state.usageScroll = hashPath()[1];
   usageScroll();
   if (viewName() === "needs") { needsAddress(); needsScroll(); }
@@ -3863,7 +3823,7 @@ function connect() {
         const next = { ...prev, ...f.peer, connected_at: f.event === "joined" ? new Date().toISOString() : f.peer.online ? prev.connected_at : null };
         if (i === -1) state.peers.push(next);
         else state.peers[i] = next;
-        if (screen() === "laptops" || screen() === "agents") scheduleRender();
+        if (["laptops", "agents", "agent"].includes(screen())) scheduleRender();
         break;
       }
       case "report":
@@ -3899,7 +3859,7 @@ function connect() {
         break;
       case "traffic":
         state.traffic = [f.item, ...state.traffic].slice(0, TRAFFIC_MAX);
-        if (screen() === "laptops" || screen() === "agents") scheduleRender();
+        if (screen() === "laptops") scheduleRender();
         break;
     }
   });

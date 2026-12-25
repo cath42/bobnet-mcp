@@ -147,7 +147,7 @@ describe("links, old and new (c2; AC 15)", () => {
     await go($("conn").getAttribute("href")!);
     expect(texts("h2").map((t) => t.replace(/ \d.*$/, "").trim())).toEqual(["Laptops", "Agents", "Rules for every project", "Make an agent global admin"]);
     await go("#agents");
-    expect($("agents")).not.toBeNull();
+    expect([text(".p-h"), view().querySelector(".lap-l")!.getAttribute("href")]).toEqual(["Agents", "#laptops"]);
   });
 });
 
@@ -304,7 +304,7 @@ describe("Progress (c4; AC 17)", () => {
     await open("#project/helix/progress");
     report("mbp-1", snapshot([worker({ project: "helix", session: "LAND-50 build B" })]));
     await settle();
-    expect([text(".prun h3"), text(".prun .l-who")]).toEqual(["Agents running 1", "Luigi luigi"]);
+    expect([text(".prun h3"), text(".prun .ag-n")]).toEqual(["Agents running 1", "Luigi build B"]);
   });
 });
 

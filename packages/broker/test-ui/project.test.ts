@@ -90,8 +90,7 @@ describe("a project's page (BOB-182)", () => {
     expect(text(".p-title .muted")).toBe("Lead LeadLAND, on mbp-1. Product owner PoLAND");
     expect(texts(".prog h3")).toEqual(["Current release", "Needs you 2", "Agents running 1", "Features in R2 5", "Sessions last 14 days", "Checks", "Lands last 24 hours", "Settled by itself last 14 days", "Usage last 14 days"]);
     expect([text(".rel-line"), text(".prel .rl-n")]).toEqual(["R2 Edit and audit", "1 of 6 features done17%"]);
-    expect(text(".prun .l-who")).toBe("Howard howard");
-    expect(text(".prun .l-path")).toBe("LAND-50Fixes");
+    expect(text(".prun .ag-n")).toBe("Howard Fixes");
     // Holds work up first, whichever is older; compact, on the Needs you page they are answered.
     expect(texts(".pwaits .l-t")).toEqual(["Which tract?", "Add the token"]);
     expect(card("pwaits").querySelector(".answer-btn")).toBeNull();
