@@ -1,5 +1,7 @@
 import { execFile } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { dirname, join } from "node:path";
 import { BoardExportV1, type BoardImportReply } from "@bobnet/protocol";
 import type { Logger } from "@bobnet/client/log";
@@ -22,6 +24,8 @@ const GIT_TIMEOUT_MS = 120_000;
 const GIT_MAX_BUFFER = 1024 ** 3;
 /** A fetch that hangs would never settle, and no later night would be scheduled. */
 const FETCH_TIMEOUT_MS = 60_000;
+/** A whole board going up: 42 MB in a minute would take 6 Mbit/s. */
+const IMPORT_TIMEOUT_MS = 10 * 60_000;
 
 export interface BoardBackupOptions {
   repo: string;
@@ -193,17 +197,40 @@ export interface ImportPosted {
   reply: BoardImportReply | null;
 }
 
-/** POST /v1/board/import with this laptop's Access service token (the Backlog.md import's --post). */
-
+/**
+ * POST /v1/board/import with this laptop's Access service token (the Backlog.md import's --post, and board-restore's).
+ * Not fetch: it gives up 300 s after it starts, the upload included, whatever its signal says.
+ */
 export function importPoster(url: string, credentials: { clientId: string; clientSecret: string }): (doc: unknown) => Promise<ImportPosted> {
   const target = new URL("/v1/board/import", url.replace(/^ws/, "http"));
-  return async (doc) => {
-    const res = await fetch(target, {
-      method: "POST",
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      headers: { "content-type": "application/json", "CF-Access-Client-Id": credentials.clientId, "CF-Access-Client-Secret": credentials.clientSecret },
-      body: JSON.stringify(doc),
+  return (doc) =>
+    new Promise((resolve, reject) => {
+      const body = Buffer.from(JSON.stringify(doc));
+      const signal = AbortSignal.timeout(IMPORT_TIMEOUT_MS);
+      const failed = (err: Error) => reject(signal.aborted ? new Error(`nothing in ${IMPORT_TIMEOUT_MS / 60_000} minutes`) : err);
+      const req = (target.protocol === "https:" ? httpsRequest : httpRequest)(
+        target,
+        {
+          method: "POST",
+          signal,
+          headers: { "content-type": "application/json", "content-length": body.length, "CF-Access-Client-Id": credentials.clientId, "CF-Access-Client-Secret": credentials.clientSecret },
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (c: Buffer) => chunks.push(c));
+          res.on("error", failed);
+          res.on("end", () => {
+            let reply: BoardImportReply | null = null;
+            try {
+              reply = JSON.parse(Buffer.concat(chunks).toString("utf8")) as BoardImportReply;
+            } catch {
+              // Not the broker's: a proxy's page, or nothing.
+            }
+            resolve({ status: res.statusCode ?? 0, reply });
+          });
+        },
+      );
+      req.on("error", failed);
+      req.end(body);
     });
-    return { status: res.status, reply: (await res.json().catch(() => null)) as BoardImportReply | null };
-  };
 }

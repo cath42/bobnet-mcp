@@ -1,8 +1,8 @@
 # The board export, version 1
 
 The whole board as one JSON document (ADR 0001 §11). `GET /v1/board/export` returns it, the nightly
-backup commits it as `board.json`, and `POST /v1/board/import` takes it. The Backlog.md import writes
-it too. The zod schema is `BoardExportV1` in `packages/protocol/src/board-export.ts`; this page says
+backup commits it as files ([below](#the-nightly-backup)), and `POST /v1/board/import` takes it. The
+Backlog.md import writes it too. **To get a lost board back, go to [Restoring a backup](#restoring-a-backup).** The zod schema is `BoardExportV1` in `packages/protocol/src/board-export.ts`; this page says
 what the fields mean. A changed shape is a new version number, and the importer reads every version
 it knows (`BoardExport`).
 
@@ -137,6 +137,115 @@ session it ran for, and `tasks`.
 Keys come in the schema's order and rows in the order above, so two exports of an unchanged board
 differ only in `exported_at`, and the nightly diff shows what changed.
 
+## The nightly backup
+
+Every night one laptop's supervisor (`board_backup` in its `supervisor.yaml`) fetches the export and commits
+it to a git repository, which it pushes. GitHub refuses a file over 100 MiB, so the document is cut into
+files of about 4 MB:
+
+```
+board.json                        the list of the files, and everything that isn't a table's rows
+board/helix/events-0001.jsonl     a project's table: one row per line, in the export's order
+board/helix/events-0002.jsonl     the same table goes on: a file ends after the row that takes it to 4,000,000 bytes
+board/helix/items-0001.jsonl
+board/_all/grants-0001.jsonl      the rules for every project, and their events
+```
+
+`board.json` is the document above, with each table's rows replaced by the files that hold them, each with
+its SHA-256 checksum:
+
+```json
+{
+  "format": "bobnet-board-files",
+  "version": 1,
+  "document": {
+    "format": "bobnet-board",
+    "version": 1,
+    "exported_at": "2026-12-26T09:00:00.000Z",
+    "source": "BobNet's board",
+    "last_event_seq": 40704,
+    "grants": { "files": [{ "file": "board/_all/grants-0001.jsonl", "sha256": "…" }] },
+    "events": [],
+    "projects": [{ "key": "helix", "repos": ["helix"], "events": { "files": [] } }]
+  }
+}
+```
+
+(The project is cut short here; it has all the fields of [a project](#a-project).) Any list of objects that
+isn't empty is in files, and everything else stays in `board.json`. A night when only `exported_at` would
+change commits nothing.
+
+Backups from before these files (to December 2026) are one `board.json` that is the whole document. The
+restore reads both.
+
+## Restoring a backup
+
+For when the board is lost, or you need to see an old one. The backup is a git repository on GitHub, and each
+commit named "board backup: …" is the whole board as it was that night. `board-restore` reads one commit, checks that nothing
+in it is missing or damaged, and puts the board into BobNet. Without `--post` it only looks and sends nothing,
+so it is safe to try at any time.
+
+**You need** a computer with git, Node 24 and pnpm, and access to the two repositories: BobNet's code and the
+board's backup. On the laptop that makes the backups, both are there already: skip to step 2.
+
+1. Clone both, and install the code's packages. The code is on the branch `v2`; `main` is an old release
+   without this command.
+
+   ```sh
+   git clone -b v2 https://github.com/cath42/bobnet-mcp.git bobnet
+   git clone https://github.com/cath42/bobnet-board-backup.git board-backup
+   cd bobnet && pnpm install
+   ```
+
+2. From the code's folder, look at the latest backup:
+
+   ```sh
+   node packages/supervisor/src/bin.ts board-restore --repo ../board-backup
+   ```
+
+   ```
+   Backup 1a2b3c4d5e of 2026-12-26, taken 2026-12-26T09:00:00.000Z, through event 40704.
+   It is whole: 52 files, each as it was backed up.
+   It holds 2 projects:
+     bobnet  400 items, 8000 events
+     helix   1600 items, 31000 events
+   and for every project 2 rules, 1 event.
+   Nothing was sent. To put this board into an empty BobNet, run the same command with --post.
+   ```
+
+   If it says a file is missing or damaged, take an earlier backup: list them, and read one by its commit.
+
+   ```sh
+   git -C ../board-backup log --oneline -- board.json
+   node packages/supervisor/src/bin.ts board-restore --repo ../board-backup --ref <commit>
+   ```
+
+3. **BobNet must be running, with an empty board.** A backup never goes over a board that is there, nor merges
+   with it. If BobNet itself is gone, set it up again first, and set this laptop up to reach it: the
+   [README](../README.md#set-up), "Broker" and "Each laptop" up to `config.json`. The supervisor doesn't have
+   to run.
+
+4. Send it: the same command, with `--post`.
+
+   ```sh
+   node packages/supervisor/src/bin.ts board-restore --repo ../board-backup --post
+   ```
+
+   It ends with `Restored:` and the projects. All of the board goes in, or none of it.
+
+| It says | What to do |
+|---|---|
+| `No answer from BobNet` | The board may have gone in all the same. Run the same command again: a `409` saying a project "exists" means it did, and you are done. |
+| `409`, a project "exists" | After a try with no answer: it is restored. Otherwise this BobNet has a board already, and nothing was changed. |
+| `403` | The board isn't empty, or this laptop may not import. Nothing was changed. |
+| `302` or `401` | BobNet's sign-in didn't take this laptop's service token. Nothing was changed. |
+| `413` | The board is larger than one request may be (100 MB on Cloudflare's Free and Pro plans). Nothing was changed. |
+| `which this release doesn't know` | A newer BobNet made the backup: update the code, and run it again. |
+
+`--out <file>` writes the board as one JSON document, the one this page describes. The command waits up to 10
+minutes for BobNet's answer. It exits 0 only when it did what was asked: 1 when the backup isn't whole or was
+refused, 2 when the command was mistyped.
+
 ## Import
 
 `POST /v1/board/import` with the document as the body, from a laptop or from the dashboard's own
@@ -187,7 +296,7 @@ Casper adds it as the owner.
 
 It is a dry run: it posts nothing unless `--post` is given, and even then not while anything in its
 report is unmapped. It exits 0 only when the broker took the import; otherwise it prints the broker's
-status, `code` and `message`, and exits 1. With no answer at all (the network, or its 60 s
+status, `code` and `message`, and exits 1. With no answer at all (the network, or its 10-minute
 timeout) it exits 1 and says the import may have been taken: post again, and a `409` "exists"
 means it was. It reads tasks, completed items, drafts and milestones, archived ones too, and the
 project's `lead/questions.md`. The mapping rules:

@@ -8,6 +8,7 @@ import { createLogger } from "@bobnet/client/log";
 import ownPackage from "../package.json" with { type: "json" };
 import { importBacklogCommand } from "./backlog-import.ts";
 import { BoardBackup, exportFetcher, importPoster } from "./board-backup.ts";
+import { boardRestoreCommand } from "./board-restore.ts";
 import { preflight } from "./check.ts";
 import { configTrial, trialStep } from "./config-restart.ts";
 import { configDir, guardedFolders, loadSupervisorConfig, releaseRoot, strandedState } from "./config.ts";
@@ -23,15 +24,15 @@ import { EXIT_UPGRADE, GitReleases, serviceBin } from "./upgrade.ts";
 const log = createLogger();
 const dir = configDir();
 
+/** The broker's import, as this laptop: its config and credentials are read only when something is posted. */
+const poster = () => {
+  const broker = loadConfig();
+  return importPoster(broker.url, broker.credentials);
+};
 // The one-off Backlog.md import (ADR 0001 §11): a dry run unless --post.
-if (process.argv[2] === "import-backlog") {
-  process.exit(
-    await importBacklogCommand(process.argv.slice(3), () => {
-      const broker = loadConfig();
-      return importPoster(broker.url, broker.credentials);
-    }),
-  );
-}
+if (process.argv[2] === "import-backlog") process.exit(await importBacklogCommand(process.argv.slice(3), poster));
+// A board backup, back into the document it was made from (BOB-384): nothing is sent unless --post.
+if (process.argv[2] === "board-restore") process.exit(await boardRestoreCommand(process.argv.slice(3), poster));
 
 // The preflight of an upgrade (ADR 0008 §4): run by the new release before the switch. Its modules
 // imported to get here; it reads the configs and nothing else.
