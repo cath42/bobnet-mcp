@@ -178,6 +178,16 @@ inside each group.
 "Answered, still holding" (ADR 0005 §2) stays with items and sessions. A release is held by many things, and no one
 run settles it.
 
+**An answer's notice names the releases the ask held** (added 2026-12-25; built in 584cac5). Without that, an ask that
+held only R3 would read "It held nothing on the board" to the lead who waited on it.
+
+- The notice's text says `Holds: …; release R3`. Its JSON (`BoardAnswerEvent`, ADR 0009 §3) has `holds.releases`,
+  optional, absent from an older broker.
+- **Nothing says a release can start.** `still_held` covers items and sessions only, so neither the board nor the
+  supervisor knows what else holds a release. The supervisor lists it as held and leaves it out of what can start.
+- An older supervisor ignores the field: it leaves the releases out, and says an ask that held only those held nothing.
+  The notice's text has it right.
+
 ### 5. The new reads (AC 4, 7, 8, 16)
 
 **Usual tokens**, on the overview read: `OverviewRow.usual`, one row per role and session kind.
