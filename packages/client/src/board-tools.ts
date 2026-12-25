@@ -47,6 +47,7 @@ const WRITES = [
   "reopen_release",
   "keep",
   "withdraw",
+  "plan_sessions",
 ] as const;
 
 async function project(deps: BoardToolDeps, args: Record<string, unknown>): Promise<string> {
@@ -151,7 +152,10 @@ export const BOARD_TOOLS: BoardTool[] = [
       "create_release {title, goal?, spec_url?}, last in the order; update_release {ref, set: {title?, goal?, spec_url?}}; order_releases {refs}, every release once; " +
       "close_release {ref, moves: [{feature, to (null: none)}]}, a destination for every feature not Done; reopen_release {ref, reason?}; " +
       "keep {ref, reason}, a row on Waits of yours is still current, when told it has waited a day unchanged; withdraw {ref, reason}, your open question or action is moot, and leaves Waits. A bug is Done once its fix has landed and its criteria (\"It no longer happens\") are checked, the landed commit as evidence; " +
-      "a bug closed without a fix is archived with a reason.",
+      "a bug closed without a fix is archived with a reason. " +
+      "plan_sessions {feature, sessions: [{kind: design|build|review|retro, label}], final, reason?}, the feature's sessions in order, replacing its plan; " +
+      "the lead's to record, when the feature starts and again whenever the plan changes, a review that sends work back included. " +
+      "Label each as its spawn will declare it. final: true only when no more will be added. Casper's Overview shows it; with no plan it says so.",
     shape: { project: projectArg, op: z.enum(WRITES), fields },
     run: async (deps, a) => deps.op(checked({ ...(a["fields"] as Record<string, unknown>), op: a["op"], project: await project(deps, a) })),
   },
@@ -159,9 +163,11 @@ export const BOARD_TOOLS: BoardTool[] = [
     name: "board_ask",
     description:
       "Ask Casper a question or an action only he can answer or do: {text, kind?: question|action, context?, options?: [{key, text, recommended?}], holds?: [item refs], " +
-      "holds_sessions?, needed_before?: {item}|{release}|{text}}. Or record his answer given in conversation, verbatim: answer {ref, key?, words}. " +
-      "Or edit your own open one (or any, as an admin): edit {ref, set: {text?, context?, options?, holds?, holds_sessions?, needed_before?}, reason?}; " +
+      "holds_sessions?, holds_releases?: [release refs], urgent?, needed_before?: {item}|{release}|{text}}. Or record his answer given in conversation, verbatim: answer {ref, key?, words}. " +
+      "Or edit your own open one (or any, as an admin): edit {ref, set: {text?, context?, options?, holds?, holds_sessions?, holds_releases?, urgent?, needed_before?}, reason?}; " +
       "only what set names changes, an option's key stays once set (change its text or add options), and an answered one isn't edited. Exactly one of ask, answer or edit. " +
+      "Name what the ask holds up: items (a task or a feature) in holds, sessions in holds_sessions, releases in holds_releases. " +
+      "What holds work comes first on Casper's Overview, then what is marked urgent; the rest is only counted. urgent: true is for an ask that can't wait though it holds nothing. " +
       "A lead waiting on Casper asks here, with holds_sessions, never only in plain text.",
     shape: {
       project: projectArg,

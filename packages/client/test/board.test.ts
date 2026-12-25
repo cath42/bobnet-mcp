@@ -280,6 +280,39 @@ describe("the board tools in the channel client", () => {
     expect(broker.ops.at(-1)).toMatchObject({ op: { op: "withdraw", project: "bobnet", ref: "Q-14", reason: "Moot: the laptop moved" } });
   });
 
+  it("offers plan_sessions in board_write, for the lead to record a feature's sessions, checked before sending (ADR 0022 §1; BOB-369)", async () => {
+    let reply: { ok: unknown } | { code: string; message: string } = { ok: { ref: "BOB-359", seq: 5 } };
+    const { client, broker, call } = await session(() => reply);
+    const write = (await client.listTools()).tools.find((t) => t.name === "board_write")!;
+    expect((write.inputSchema.properties as Record<string, { enum?: string[] }>)["op"]!.enum).toContain("plan_sessions");
+    expect(write.description).toContain("plan_sessions {feature, sessions: [{kind: design|build|review|retro, label}], final, reason?}");
+    expect(write.description).toContain("when the feature starts and again whenever the plan changes, a review that sends work back included");
+    const plan = { feature: "BOB-359", sessions: [{ kind: "build", label: "B" }, { kind: "review", label: "B" }], final: false, reason: "Review A sent nothing back" };
+    expect((await call("board_write", { project: "bobnet", op: "plan_sessions", fields: plan })).isError).toBe(false);
+    expect(broker.ops.at(-1)).toMatchObject({ op: { op: "plan_sessions", project: "bobnet", ...plan } });
+    const sent = broker.ops.length;
+    // final has no default: whether more may come is the lead's to say.
+    const { final: _, ...unsaid } = plan;
+    expect(await call("board_write", { project: "bobnet", op: "plan_sessions", fields: unsaid })).toMatchObject({ isError: true, text: expect.stringContaining("bad_arguments: final") });
+    expect(broker.ops).toHaveLength(sent);
+    reply = { code: "forbidden", message: "Luigi may not plan or close sessions on bobnet; Mario may" };
+    expect(await call("board_write", { project: "bobnet", op: "plan_sessions", fields: plan })).toEqual({ isError: true, text: `forbidden: ${reply.message}` });
+  });
+
+  it("takes an urgent mark and a release hold on an ask and on an edit, and says to name what it holds (ADR 0022 §4; BOB-369)", async () => {
+    const { broker, call } = await session(() => ({ ok: { ref: "Q-42", seq: 6 } }));
+    await call("board_ask", { project: "bobnet", ask: { text: "Is R10 done?", holds: ["BOB-359"], holds_releases: ["R10"], urgent: true } });
+    expect(broker.ops.at(-1)).toMatchObject({ op: { op: "ask", holds: ["BOB-359"], holds_releases: ["R10"], urgent: true } });
+    await call("board_ask", { project: "bobnet", edit: { ref: "Q-42", set: { holds_releases: [], urgent: false } } });
+    expect(broker.ops.at(-1)).toMatchObject({ op: { op: "edit_question", ref: "Q-42", set: { holds_releases: [], urgent: false } } });
+    const sent = broker.ops.length;
+    expect((await call("board_ask", { project: "bobnet", ask: { text: "x", holds_releases: ["BOB-359"] } })).text).toMatch(/bad_arguments: holds_releases/);
+    expect(broker.ops).toHaveLength(sent);
+    expect(BOARD_TOOLS.find((t) => t.name === "board_ask")!.description).toContain(
+      "Name what the ask holds up: items (a task or a feature) in holds, sessions in holds_sessions, releases in holds_releases.",
+    );
+  });
+
   it("sends operations as the session's own name, with no ctx, and defaults the project to its only one", async () => {
     const { broker, call } = await session((op) => (op["op"] === "projects" ? { ok: { projects: [{ key: "helix" }] } } : { ok: { items: [], total: 0, cursor: null } }));
     await call("board_list", { of: "backlog" });
@@ -391,7 +424,7 @@ describe("the board tools in the channel client", () => {
     // Its other refusals pass through as they are.
     reply = { code: "invalid", message: "No question A-99 in helix" };
     expect((await call("board_ask", { project: "helix", edit: { ...edit, ref: "A-99" } })).text).toBe("invalid: No question A-99 in helix");
-    expect(BOARD_TOOLS.find((t) => t.name === "board_ask")!.description).toMatch(/edit \{ref, set: \{text\?, context\?, options\?, holds\?, holds_sessions\?, needed_before\?\}, reason\?\}/);
+    expect(BOARD_TOOLS.find((t) => t.name === "board_ask")!.description).toMatch(/edit \{ref, set: \{text\?, context\?, options\?, holds\?, holds_sessions\?, holds_releases\?, urgent\?, needed_before\?\}, reason\?\}/);
   });
 
   it("flushes captures made while the broker was away once it is back", async () => {

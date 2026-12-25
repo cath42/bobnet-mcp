@@ -562,6 +562,9 @@ projects:
     expect(tools["land"]!.description).toMatch(/A commit that fixes a bug carries the trailer Fixes: <REF>\. It may run on another laptop\. You wait the same way\.$/);
     expect(tools["board_ask"]!.description).toContain("A lead waiting on Casper asks here, with holds_sessions, never only in plain text.");
     expect(tools["board_write"]!.description).toMatch(/keep \{ref, reason\}.*withdraw \{ref, reason\}/);
+    // ADR 0022 §7 (BOB-369): a worker's tools say the same as an interactive agent's.
+    expect(tools["board_ask"]!.description).toContain("releases in holds_releases");
+    expect(tools["board_write"]!.description).toContain("plan_sessions {feature, sessions:");
   });
 
   it("clips what it sends to what the board takes: a subject of 200 at most, 20 fixes at most (review A)", async () => {
