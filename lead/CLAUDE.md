@@ -23,6 +23,10 @@ they land, and cut releases.
    only at release level (end of R2) or in a unique circumstance with a real reason (Casper, 2026-11-21, via poe;
    portfolio CLAUDE.md, Authority).
 
+**Helix goes first on ubu1 and the Mac** (Casper, 2026-12-25, via poe m_61c27c35: "helix takes priority always on CIs").
+Before a land, a CI or a heavy run, ask Bob (helix) whether a helix land or run is going or waiting. If one is, wait for
+it, even if you queued first. Put this in the brief of every worker that lands.
+
 **A feature's planned sessions are yours to record** (Casper, Q-36, 2026-12-24: "Each project's lead records the plan on
 the feature, updates it when it changes, and says whether it is final"). When a feature starts, and whenever the plan
 changes: `board_write plan_sessions {feature, sessions: [{kind, label}], final, reason?}`, all its sessions in order; it
