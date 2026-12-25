@@ -112,9 +112,9 @@ All 28 old backups pass today's `BoardExport`, back to 2026-11-16, so every one 
 | Push | a whole commit on this laptop; the next night's push sends it | the "only on this laptop" notice |
 | The supervisor is down at 03:00, or stops during the run | as above | **nobody**: BOB-387's second criterion |
 
-BOB-379's notice covers every failure the run can see, with no change. **It isn't in a release yet:** rc.72 was cut before
-it, so it goes live with this release or one before it, and until then a failed night is only in the log. The last row is not made worse here and is not in
-this build. The third row meets BOB-387's first criterion.
+BOB-379's notice covers every failure the run can see, with no change. **It isn't in a release yet:** rc.72 was cut
+before it, so it goes live with this release or one before it, and until then a failed night is only in the log. The
+last row is not made worse here and is not in this build. The third row meets BOB-387's first criterion.
 
 ## 5. What stops next, and when
 
@@ -137,8 +137,9 @@ send. In outline:
 
 ## 6. Rollout
 
-1. **Supervisor release only**, on mbp-1, the laptop that makes the backup. The release must hold 2bf7630 (BOB-379). No broker deploy, no config change. It works
-   with the broker as it runs today, and the laptops can be on different versions.
+1. **Supervisor release only**, on mbp-1, the laptop that makes the backup. The release must hold 2bf7630 (BOB-379). No
+   broker deploy, no config change. It works with the broker as it runs today, and the laptops can be on different
+   versions.
 2. **Before the first night:** run `board-restore --repo ~/Code/bobnet-board-backup` with the new release. It reads
    04ebd3c or later in the old form, which checks the way back for old backups on the real repo.
 3. **The first night** always commits: `board.json` shrinks to about 18 KB, `board/` appears, about 6 MB is pushed.
