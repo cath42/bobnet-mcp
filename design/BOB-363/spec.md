@@ -117,6 +117,7 @@ Instrument Sans, variable, weights 400 to 700, Latin (æ, ø, å and the accents
 - `letter-spacing` is -.02em on title, -.03em on hero and figures, -.01em on head. `word-spacing: .05em` on the body.
 - `tabular-nums` only on `.num`, in a column. It goes from the 20-odd other rules that have it.
 - Code: `--mono`, 500 13/1.5; in running text .92em.
+- **The sizes have names of their own** in `tokens.css`, seven for the eight steps (body and strong share one): `--z-label`, `-small`, `-body`, `-head`, `-figure`, `-title`, `-hero`. The `--t-…` are made from them. A rule that needs only a size takes the name, never a number.
 
 ### Space, corners, shadow, motion
 
@@ -209,7 +210,7 @@ New file `public/components.css`, after `style.css`: the prototype's `components
 | Piece | Exactly | Today's it replaces |
 |---|---|---|
 | **Header** | `--band` in both themes. The mark, "BobNet" 700 20. Phone: 56 px that scroll away, then the menu, 48 px, which stays. From 760: one row, 64 px. The current item has a 3 px `--signal` line. Needs you's count is an amber pill, dark on it (9.8 to 1), without a number while it isn't known | `header`, `nav a`, `h1` |
-| **Menu's width** | The menu's icons and the long connection ("2 laptops, live", "1 laptop quiet") **only from 960 px**. The prototype showed them from 760, and at 768 it scrolled sideways by 76 px. Under 960: "live", "1 quiet", "no answer". Checked at 360, 760, 768 and 959 with a count of 117 | |
+| **Menu's width** | The menu's icons and the long connection (today's words: "live · 2 laptops", "1 quiet") **only from 960 px**. The prototype showed them from 760, and at 768 it scrolled sideways by 76 px. Under 960: "live", "1 quiet", "no answer". Checked at 360, 760, 768 and 959 with a count of 117 | |
 | **Connection** | live: `--signal` dot. connecting: a ring. quiet, reconnecting, no answer: #ff8a80. The link to Laptops stays | `.conn` |
 | **Band** | A gradient `--band` to `--band-2` over the whole width, with the way back, the screen's name, one line, a button beside it, tabs at its foot. Without tabs the first card crosses its edge by 68 px. The network drawing from 1200 px, only with nothing beside the name | `.p-top`, `.p-tabs`, `.back`, `.p-h` |
 | **Section** | Its name, `--t-head`, on the page above the card, not in it; the count beside it in `--muted` 500; a link at the right with `arrow`, 44 px high | `h2`, `.card-h` |
@@ -396,10 +397,10 @@ One shape for each, whatever the screen:
 
 | Item | Exact change |
 |---|---|
-| **Ages, one way** | One function, `stAge`'s form, for every length of time: under a minute **just now** (a length: **under 1 min**); **42 min**; under 3 h with the minutes from 10 on, **1 h 57 min**; **7 h**; from a day **33 d**. Spaces that don't break. No seconds, no "33 days", no "today", no weeks (the prototype's Triage had them). A time that has ended is rounded, not cut: 5 h 59 min is **6 h**. `duration`, `since`, `age`, `waitAge` go, and the library's own (`library.js`, line 47); `span` uses it ("22 Nov 14:50 to 15:24, 33 min"). All from `brokerNow()`, so a wrong clock on the phone doesn't matter. The exact time is in `title` |
+| **Ages, one way** | One function, `stAge`'s form, for every length of time: under a minute **just now** (a length: **under 1 min**); **42 min**; under 3 h with the minutes from 10 on, **1 h 57 min**; **7 h**; from a day **33 d**. Spaces that don't break. No seconds, no "33 days", no "today", no weeks (the prototype's Triage had them). A time that has ended is rounded, not cut: 5 h 59 min is **6 h**. `duration`, `since`, `age`, `waitAge` go, and the library's own (`library.js`, line 47); `span` uses it ("22 Nov 14:50 to 15:24, 33 min"). All from `brokerNow()`, so a wrong clock on the phone doesn't matter. The exact time is in `title` **A count of calendar days isn't an age and stays**: "ran 23–26 Nov, 4 days", "last 14 days" |
 | Ages that tick | `ago()` holds the whole phrase ("just now", "4 min ago") inside its `data-ago`, since " ago" after "just now" is wrong; the timer writes the phrase |
 | **"open for"** | Progress's session going on: **open for ‹1 h 57 min›** in place of "open since 1h 57m ago" (`project.js`, `latelyLi`) |
-| **Backticks** | A pair of backticks in an ask's words is `code`: built as elements, never as HTML. An odd one stays as typed. Other Markdown too. Everywhere an ask's text, an option, the recommendation, an edit's reason or a kept reason shows: Needs you, Overview, Progress, an agent, a feature's Next, answered today. In the context a fence of three is a block. In a toast, a `title` and the question before Allow the text stays plain, without them |
+| **Backticks** | A pair of backticks in an ask's words is `code`: built as elements, never as HTML. An odd one stays as typed. Other Markdown too. Everywhere an ask's text, an option, the recommendation, an edit's reason or a kept reason shows: Needs you, Overview, Progress, an agent, a feature's Next, answered today. In the context a fence of three is a block. In a toast, a `title` and the question before Allow the text stays plain, without them **A command is never marked up**, wherever it stands, the question before Allow too: it keeps its backticks, else he would see another command than the one he allows |
 | **Flush left** | "Kept by …" and "Unchanged …" leave the right column (`.m-r`) for their own line under it, the item's whole width, left, at every width |
 | **Progress folded** | 2.3, Sessions. 9,661 px at 390 on the real board; I expect about 5,700. Over 6,500 something is wrong |
 | **n1** | `drawConn` sets `data-mute` on "no answer"; the dot is `--bad`, the words stay grey |
@@ -517,3 +518,9 @@ Mine to make, none changes what he approved:
 - Triage's ages in days.
 - Allow, Stop and Reset ask in our own dialog.
 - A long title in the band is smaller, never cut.
+
+From step 3's review (BOB-411, `review-step-3.md`):
+
+- The band says "Overview" until step 4.
+- An open release that isn't the current one has the tone of what is planned, a ring; in its chip grey, "open", no icon. The current one says only "current".
+- Working never turns: its disc is still everywhere, CI too.
