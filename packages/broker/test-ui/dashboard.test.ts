@@ -189,7 +189,7 @@ describe("Laptops (BOB-175)", () => {
     expect($("agents-count").textContent).toBe("1 online of 2");
     const rows = [...$("agents").querySelectorAll("tbody tr")].map((r) => r.querySelector(".client")?.textContent);
     expect(rows).toEqual(["supervisor 0.2.0 · protocol 1", "client version unknown"]);
-    expect([...$("agents").querySelectorAll("tbody tr")].map((r) => r.children[1]!.textContent)).toEqual(["running build 3", "last seen 1h 0m ago"]);
+    expect([...$("agents").querySelectorAll("tbody tr")].map((r) => r.children[1]!.textContent)).toEqual(["running build 3", "last seen 1\u00a0h\u00a0ago"]);
     // Dropped (spec 2.11), and the haiku's writer, ended, is on no card.
     expect(view().textContent).not.toMatch(/Session updates|Workers ended|haiku/);
     // An update still arrives from an agent's status; the page has no list of them.
@@ -201,9 +201,9 @@ describe("Laptops (BOB-175)", () => {
   it("reads fixtures stamped at load in their minutes as stamped: two minutes on they'd say two more, and the held clock keeps them (BOB-160)", async () => {
     await go("#laptops");
     const tick = () => new Promise((r) => setTimeout(r, 1100));
-    const fmt = (m: number) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`);
+    const fmt = (m: number) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m < 180 && m % 60 >= 10 ? ` ${m % 60} min` : ""}`).replace(/ /g, "\u00a0");
     const stamped = [...view().querySelectorAll<HTMLElement>("[data-ago]")]
-      .filter((el) => /^(\d+h )?\d+m$/.test(el.textContent!))
+      .filter((el) => /^(\d+\sh\s)?\d+\smin$/.test(el.textContent!))
       .map((el) => [el, Math.floor((now.getTime() - Date.parse(el.dataset["ago"]!)) / 60_000)] as const);
     expect(stamped.length).toBeGreaterThan(0);
     for (const [el, m] of stamped) expect(el.textContent).toBe(fmt(m));
@@ -262,7 +262,7 @@ describe("Laptops (BOB-175)", () => {
     await settle();
     await go("#laptops");
     expect(lines("lp-full")).toEqual(["load 0.21/core · 10 cores · macOS", "run slot free"]);
-    expect(lines("lp-held")).toEqual(["load 0.84/core · 1 core · Linux", "run slot busy · 2 queued", "land bobnet for Toad@mbp-1 · 3m"]);
+    expect(lines("lp-held")).toEqual(["load 0.84/core · 1 core · Linux", "run slot busy · 2 queued", "land bobnet for Toad@mbp-1 · 3\u00a0min"]);
     expect(card("lp-held").querySelector(".holder")).not.toBeNull();
     // An older supervisor: no block at all, the card as before.
     expect(card("lp-old").querySelector(".load")).toBeNull();
@@ -293,7 +293,7 @@ describe("Laptops (BOB-175)", () => {
     await go("#needs");
     expect(view().textContent).not.toContain("rm -rf dist");
     // Not dropped silently: a banner names the laptop (design/BOB-48/spec.md §1).
-    expect(view().querySelector(".stale-banners .banner")!.textContent).toBe("mbp-2 stopped reportinglast report 10m ago1 request for you from it waits until it reports againLaptops →");
+    expect(view().querySelector(".stale-banners .banner")!.textContent).toBe("mbp-2 stopped reportinglast report 10\u00a0min\u00a0ago1 request for you from it waits until it reports againLaptops →");
     await go("#overview");
     expect(view().querySelector('#problems [data-kind="quiet"]')!.textContent).toContain("mbp-2 stopped reporting; 1 request for you waits until it does");
     // Reporting again makes it live: its requests are offered.
@@ -337,7 +337,7 @@ describe("Laptops (BOB-175)", () => {
     };
     ws.frame({ t: "report", laptop: "mbp-1", at: iso(0), snapshot: { ...dashboard.laptops[0]!.snapshot, cleanup } });
     await settle();
-    expect(line().querySelector(":scope > span")!.textContent).toBe("Last cleanup 1h 30m ago · disk low · freed 3.4 GB");
+    expect(line().querySelector(":scope > span")!.textContent).toBe("Last cleanup 1\u00a0h\u00a030\u00a0min\u00a0ago · disk low · freed 3.4 GB");
     expect([...line().querySelectorAll("li")].map((li) => li.textContent)).toEqual([
       "helix 3.1 GBdocker failed: timed out after 30 min",
       "bobnet unknownrunner skipped: a runner job is running from /Users/ct/actions-runner",
@@ -348,7 +348,7 @@ describe("Laptops (BOB-175)", () => {
     // A run that got no run slot says so.
     ws.frame({ t: "report", laptop: "mbp-1", at: iso(0), snapshot: { ...dashboard.laptops[0]!.snapshot, cleanup: { at: iso(5), trigger: "schedule", skipped: "busy", freed_bytes: null, projects: [], steps: [] } } });
     await settle();
-    expect(line().textContent).toBe("Cleanup skipped · the run slot was busy · scheduled · 5m ago · it tries again at the next check");
+    expect(line().textContent).toBe("Cleanup skipped · the run slot was busy · scheduled · 5\u00a0min\u00a0ago · it tries again at the next check");
     ws.frame({ t: "report", laptop: "mbp-1", at: iso(0), snapshot: dashboard.laptops[0]!.snapshot });
     await settle();
   });
@@ -384,7 +384,7 @@ describe("laptops that stopped reporting, dead requests and a stuck board outbox
       await go("#needs");
       expect(banners()).toHaveLength(1);
       const b = banners()[0]!;
-      expect([...b.children].map((c) => c.textContent)).toEqual(["mbp-2 stopped reporting", "last report 12m ago", "1 request for you from it waits until it reports again", "Laptops →"]);
+      expect([...b.children].map((c) => c.textContent)).toEqual(["mbp-2 stopped reporting", "last report 12\u00a0min\u00a0ago", "1 request for you from it waits until it reports again", "Laptops →"]);
       expect(b.querySelector("b")).not.toBeNull();
       expect(b.querySelector("a")!.getAttribute("href")).toBe("#laptops");
       expect(b.querySelector("[data-ago]")!.getAttribute("data-ago")).toBe(iso(12));
@@ -399,7 +399,7 @@ describe("laptops that stopped reporting, dead requests and a stuck board outbox
     // With none for you: no count, never "0".
     await reports([["mbp-2", 12, snap([ask("r_o", 30, "orchestrator")])]]);
     await go("#needs");
-    expect(banners()[0]!.textContent).toBe("mbp-2 stopped reportinglast report 12m agoLaptops →");
+    expect(banners()[0]!.textContent).toBe("mbp-2 stopped reportinglast report 12\u00a0min\u00a0agoLaptops →");
   });
 
   it("draws two banners oldest report first, and one for three or more", async () => {
@@ -410,7 +410,7 @@ describe("laptops that stopped reporting, dead requests and a stuck board outbox
     expect(banners()).toHaveLength(1);
     expect([...banners()[0]!.children].map((c) => c.textContent)).toEqual([
       "3 laptops stopped reporting",
-      "ubu1 3h 20m · mini 40m · mbp-2 12m",
+      "ubu1 3\u00a0h · mini 40\u00a0min · mbp-2 12\u00a0min",
       "3 requests for you from them wait until they report again",
       "Laptops →",
     ]);
@@ -437,14 +437,14 @@ describe("laptops that stopped reporting, dead requests and a stuck board outbox
     await reports([], { board_outbox: { count: 14, oldest_at: iso(2), code: "unavailable" } });
     expect(line()).toBeNull();
     await reports([], { board_outbox: { count: 14, oldest_at: iso(6), code: "unavailable" } });
-    expect(line()!.textContent).toBe("Board reports stuck · 14 waiting · oldest 6m · last error unavailable");
+    expect(line()!.textContent).toBe("Board reports stuck · 14 waiting · oldest 6\u00a0min · last error unavailable");
     expect(line()!.querySelector("b")!.textContent).toBe("Board reports stuck");
     expect(line()!.getAttribute("title")).toMatch(/^This laptop's supervisor has board reports it couldn't send since .+\. It retries every minute; the board on the dashboard is behind until they go through\.$/);
     // After the meta row, before the cleanup line.
     expect(line()!.previousElementSibling!.classList.contains("meta")).toBe(true);
     expect(line()!.nextElementSibling!.classList.contains("cleanup")).toBe(true);
     await reports([], { board_outbox: { count: 3, oldest_at: iso(660), code: null } });
-    expect(line()!.textContent).toBe("Board reports stuck · 3 waiting · oldest 11h 0m");
+    expect(line()!.textContent).toBe("Board reports stuck · 3 waiting · oldest 11\u00a0h");
     // Empty, or an older supervisor's snapshot without the field: no line, never "0".
     await reports([], { board_outbox: { count: 0, oldest_at: null, code: null } });
     expect(line()).toBeNull();
@@ -560,9 +560,9 @@ describe("the roadmap from the board, and Casper's gates (BOB-7)", () => {
   it("links each feature, counts backlog items per release and in no release, each opening the triage list on it (BOB-3 #6)", async () => {
     const sections = [...view().querySelectorAll("section.release")];
     expect(sections[0]!.querySelector("tr.is-open a.id")!.getAttribute("href")).toBe("#feature/bobnet/BOB-7");
-    expect(sections[0]!.querySelector(".counts-line")!.textContent).toBe("2 backlog items1 open bugoldest 3 days");
+    expect(sections[0]!.querySelector(".counts-line")!.textContent).toBe("2 backlog items1 open bugoldest 3\u00a0d");
     const none = sections[3]!;
-    expect(none.querySelector(".counts-line")!.textContent).toBe("3 backlog items1 open bugoldest 5 days");
+    expect(none.querySelector(".counts-line")!.textContent).toBe("3 backlog items1 open bugoldest 5\u00a0d");
     expect(none.querySelector(".counts-line a")!.getAttribute("href")).toBe("#project/bobnet/triage");
   });
 
@@ -887,7 +887,7 @@ describe("triage and capture (BOB-8)", () => {
     expect(asked).toEqual([["releases", "bobnet"], ["backlog", "bobnet"]]);
     await lists();
     expect([...view().querySelectorAll(".totals div")].map((d) => d.textContent)).toEqual([
-      "30backlog items", "2open bugs", "31 doldest", "17 dmedian age", "5captured this week",
+      "30backlog items", "2open bugs", "31\u00a0doldest", "17\u00a0dmedian age", "5captured this week",
     ]);
     expect(view().querySelector(".totals .hot")!.textContent).toBe("2open bugs");
     const r = rows();
@@ -901,7 +901,7 @@ describe("triage and capture (BOB-8)", () => {
     expect(r[2]!.querySelector(".sub a")!.getAttribute("href")).toBe("#feature/bobnet/BOB-2");
     expect(subs(r[1]!)).toEqual([]);
     expect(r[0]!.querySelector(".sub")!.textContent).toBe("Casper: “Login fails on a phone. Twice today.”");
-    expect(r[0]!.textContent).toContain("6 days");
+    expect(r[0]!.textContent).toContain("6\u00a0d");
     expect(r[1]!.querySelector(".badge")!.textContent).toBe("bug");
     expect(r[1]!.textContent).toContain("R1");
     expect(r[2]!.textContent).toContain("none");
@@ -989,7 +989,7 @@ describe("triage and capture (BOB-8)", () => {
     const fresh = rows()[2]!;
     expect(fresh.querySelector(".id")!.textContent).toBe("BOB-131");
     expect(fresh.textContent).toContain("just captured, from the dashboard");
-    expect(fresh.textContent).toContain("today");
+    expect(fresh.textContent).toContain("just\u00a0now");
   });
 
   it("captures a plain item with only its text", async () => {
@@ -1330,7 +1330,7 @@ describe("the overview: needs you, working now, projects (BOB-3 #7)", () => {
       const q = item("Q-258");
       expect(q.querySelector(".n-b")!.textContent).toBe("questionQ-258");
       expect(q.querySelector(".l-t")!.textContent).toBe("Ship rehearsal 1 with the known gap?");
-      expect(q.querySelector(".age")!.textContent).toBe("1 day");
+      expect(q.querySelector(".age")!.textContent).toBe("1\u00a0d");
       expect(q.querySelector(".age")!.getAttribute("title")).toMatch(/^since \d+ \w{3} /);
       expect(q.querySelector(".l-m a")!.getAttribute("href")).toBe("#feature/helix/LAND-49");
       // The session closed on it shows on the question, last, not as an item of its own (notes 23).
@@ -1344,7 +1344,7 @@ describe("the overview: needs you, working now, projects (BOB-3 #7)", () => {
       expect(item("Q-259").querySelector(".needed")!.textContent).toBe("needed before rehearsal 2 (49.13)");
       expect(item("A-15").querySelector(".holds")).toBeNull();
       expect(item("Q-259").querySelector(".holds")).toBeNull();
-      expect(item("A-15").querySelector(".age")!.textContent).toBe("3 days");
+      expect(item("A-15").querySelector(".age")!.textContent).toBe("3\u00a0d");
       // A review gate and a bug stay links (notes 43); the permission holds up its agent.
       expect(item("BOB-12").querySelector("button")).toBeNull();
       expect(item("BOB-12").querySelector('a.answer-btn[href="#feature/bobnet/BOB-12"]')!.textContent).toBe("Open BOB-12");
@@ -1722,27 +1722,27 @@ describe("the overview: needs you, working now, projects (BOB-3 #7)", () => {
         expect(item("BOB-27").querySelector(".holds")).toBeNull();
         expect(meta("BOB-27").textContent).toBe("BobNet › BOB-12 · from MarioOpen in triage");
         expect(item("BOB-27").querySelector("button")).toBeNull();
-        expect(item("BOB-27").querySelector(".age")!.textContent).toBe("3h 0m");
+        expect(item("BOB-27").querySelector(".age")!.textContent).toBe("3\u00a0h");
       });
 
       it("says a row unchanged over a day, and whom the board asked to check it: flagged, within the hour, nobody (spec b)", () => {
         const stale = (ref: string) => item(ref).querySelector(".m-row .stale")!;
-        expect(stale("Q-14").textContent).toBe("Unchanged for 2 days, Mario asked to check it 40m ago");
+        expect(stale("Q-14").textContent).toBe("Unchanged for 2\u00a0d, Mario asked to check it 40\u00a0min\u00a0ago");
         // At the right of the meta row, before the button.
-        expect(meta("Q-14").textContent).toBe("BobNet › BOB-6 · holds up Luigi (build A) · from MarioUnchanged for 2 days, Mario asked to check it 40m agoAnswer");
+        expect(meta("Q-14").textContent).toBe("BobNet › BOB-6 · holds up Luigi (build A) · from MarioUnchanged for 2\u00a0d, Mario asked to check it 40\u00a0min\u00a0agoAnswer");
         expect(stale("Q-14").nextElementSibling!.classList.contains("acts")).toBe(true);
-        expect(stale("A-30").textContent).toBe("Unchanged for 1 day, Peach is asked within the hour");
-        expect(stale("BOB-6").textContent).toBe("Unchanged for 1 day, nobody to ask");
+        expect(stale("A-30").textContent).toBe("Unchanged for 1\u00a0d, Peach is asked within the hour");
+        expect(stale("BOB-6").textContent).toBe("Unchanged for 1\u00a0d, nobody to ask");
         // Both ages tick as every age on the page does.
-        expect([...stale("Q-14").querySelectorAll("[data-ago]")].map((x) => x.getAttribute("data-ago"))).toEqual([q14.stale.flagged_at]);
+        expect([...stale("Q-14").querySelectorAll("[data-ago]")].map((x) => x.getAttribute("data-ago"))).toEqual([q14.stale.changed_at, q14.stale.flagged_at]);
         // A fixed bug can be stale too: the fix line, then the stale span in the meta.
         expect(item("LAND-9").querySelector(".fix")).not.toBeNull();
-        expect(stale("LAND-9").textContent).toBe("Unchanged for 1 day, Peach asked to check it 10m ago");
+        expect(stale("LAND-9").textContent).toBe("Unchanged for 1\u00a0d, Peach asked to check it 10\u00a0min\u00a0ago");
         expect(item("LAND-9").querySelector(".kept")).toBeNull();
       });
 
       it("quotes the owner's keep, muted, when the row isn't stale; never both (spec b)", () => {
-        expect(item("Q-15").querySelector(".kept")!.textContent).toBe("Kept by Mario 1h 30m ago: “Still waits on the move, which is Friday”");
+        expect(item("Q-15").querySelector(".kept")!.textContent).toBe("Kept by Mario 1\u00a0h\u00a030\u00a0min\u00a0ago: “Still waits on the move, which is Friday”");
         expect(item("Q-15").querySelector(".stale")).toBeNull();
       });
 
@@ -1753,7 +1753,7 @@ describe("the overview: needs you, working now, projects (BOB-3 #7)", () => {
         expect($("needs").querySelector("li .nd-m")!.textContent).toBe("Holds Luigi, on BOB-6 build AQuestion · BobNet");
         expect(view().querySelector(".ov-foot")!.textContent).toBe("5 more can wait→");
         await go("#needs");
-        expect(item("Q-14").querySelector(".m-row")!.textContent).toBe("BobNet › BOB-6 · holds up Luigi (build A) · from MarioUnchanged for 2 days, Mario asked to check it 40m agoAnswer");
+        expect(item("Q-14").querySelector(".m-row")!.textContent).toBe("BobNet › BOB-6 · holds up Luigi (build A) · from MarioUnchanged for 2\u00a0d, Mario asked to check it 40\u00a0min\u00a0agoAnswer");
         expect(refs("needs-rest")).toEqual(["Q-15", "A-30", "LAND-9", "BOB-28", "BOB-27"]);
         expect($("needs-n").textContent).toBe("7");
         await go("#needs");
@@ -2086,7 +2086,7 @@ describe("the steps view: a feature's sessions, outcomes and tasks (BOB-4)", () 
     const steps = [...view().querySelectorAll(".steps > li.step:not(.next)")];
     expect(steps.map((s) => `${s.querySelector(".kind")!.textContent} ${s.querySelector(".top b")!.textContent} ${s.querySelector(".badge")!.textContent}`))
       .toEqual(["design A closed", "build A closed", "review 1 closed", "build Fixes running"]);
-    expect(steps[0]!.querySelector(".when")!.textContent).toMatch(/– .* · 1h 40m$/);
+    expect(steps[0]!.querySelector(".when")!.textContent).toMatch(/ to .*, 1\sh\s40\smin$/);
     expect(steps[3]!.querySelector(".when")!.textContent).toMatch(/^since /);
     const next = view().querySelector(".steps > li.step.next")!;
     expect(next).toBe(view().querySelector(".steps")!.lastElementChild);
@@ -2162,7 +2162,7 @@ describe("the steps view: a feature's sessions, outcomes and tasks (BOB-4)", () 
     await answer();
     const lines = [...view().querySelectorAll(".runw")];
     expect(lines).toHaveLength(2); // On it now, and the running session's agent line
-    expect(lines[0]!.textContent).toBe("Waiting on CI · 12m · CI › e2e (staging) ↗ · github-actions, cath42/bobnet-mcp, v2 · usually about 20 min");
+    expect(lines[0]!.textContent).toBe("Waiting on CI · 12\u00a0min · CI › e2e (staging) ↗ · github-actions, cath42/bobnet-mcp, v2 · usually about 20\u00a0min");
     expect(lines[0]!.querySelector("a")!.getAttribute("href")).toBe("https://github.com/cath42/bobnet-mcp/actions/runs/4812");
     expect(view().textContent).not.toContain("run slot on mbp-2");
   });
@@ -2193,7 +2193,7 @@ describe("the steps view: a feature's sessions, outcomes and tasks (BOB-4)", () 
     expect(line().classList.contains("open")).toBe(true);
     const row = line().querySelector(".a-detail")!;
     // worked: 25m at the fixture's `now`, more once a slow suite has run past a minute
-    expect(row.querySelector(".muted")!.textContent).toMatch(/^opus · high · mbp-2 · worked 2\dm · context 9k · 2 calls$/);
+    expect(row.querySelector(".muted")!.textContent).toMatch(/^opus · high · mbp-2 · worked 2\d\smin · context 9k · 2 calls$/);
     expect(row.querySelector(`a[href="${remote}"]`)!.textContent).toBe("Open in Claude ↗");
     expect([...row.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Context per call", "Stop", "Reset"]);
     const asked: string[] = [];
@@ -2385,7 +2385,7 @@ describe("the laptop mark (BOB-44; design/BOB-44/laptop-mark.md)", () => {
     await settle();
     const lap = line("w_l").querySelector(".lap")!;
     expect(lap.classList.contains("stale")).toBe(true);
-    expect(lap.getAttribute("title")).toBe("Runs on ubu1; no report for 5 min");
+    expect(lap.getAttribute("title")).toBe("Runs on ubu1; no report for 5\u00a0min");
     // How long is its state's to say here (BOB-393 m8).
     expect([line("w_l").querySelector(".who-at")!.textContent, line("w_l").querySelector(".ag-s")!.textContent!.replace(/\s/g, " ")]).toEqual(["Luigi@ubu1", "not known, no report for 5 min"]);
     expect(line("w_m").querySelector(".lap")!.classList.contains("stale")).toBe(false);
@@ -2906,7 +2906,7 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
     waits = [wait("Q-4", 4 * DAY + 30), wait("A-4", 4 * DAY, { kind: "action" })];
     await open([laptop("mbp-1", 0)]);
     await go("#needs");
-    expect(item("Q-4").querySelector(".age")!.textContent).toBe("4 days");
+    expect(item("Q-4").querySelector(".age")!.textContent).toBe("4\u00a0d");
     expect($("needs-n").textContent).toBe("2");
     waits = [wait("A-4", 4 * DAY, { kind: "action" })];
     await reread();
@@ -2925,22 +2925,22 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
     expect(view().querySelector(".fresh")).toBeNull();
     {
       await go("#needs");
-      expect(view().querySelector(".fresh")!.textContent).toBe("Up to date: mbp-1 reported 18s ago, ubu1 reported 36s ago. An item leaves when it's answered or its worker stops for good.");
+      expect(view().querySelector(".fresh")!.textContent).toBe("Up to date: mbp-1 reported just\u00a0now, ubu1 reported just\u00a0now. An item leaves when it's answered or its worker stops for good.");
       expect(view().querySelector(".fresh")!.classList.contains("late")).toBe(false);
     }
     // Four minutes with no refresh of its own: it says so instead, with no frame to tell it.
     vi.setSystemTime(now.getTime() + 4 * 60_000);
     await new Promise((r) => setTimeout(r, 1000));
     await settle();
-    expect(view().querySelector(".fresh")!.textContent).toBe("Last updated 4m ago");
+    expect(view().querySelector(".fresh")!.textContent).toBe("Last updated 4\u00a0min\u00a0ago");
     expect(view().querySelector(".fresh")!.classList.contains("late")).toBe(true);
     refresh([laptop("mbp-1", -4)]);
     await settle();
-    expect(view().querySelector(".fresh")!.textContent).toBe("Up to date: mbp-1 reported 0s ago. An item leaves when it's answered or its worker stops for good.");
+    expect(view().querySelector(".fresh")!.textContent).toBe("Up to date: mbp-1 reported just\u00a0now. An item leaves when it's answered or its worker stops for good.");
     // Its own read failed: the items stay, with when they were read.
     down = ["waits"];
     await reread();
-    expect(view().querySelector(".fresh")!.textContent).toBe("Last updated 4m ago");
+    expect(view().querySelector(".fresh")!.textContent).toBe("Last updated 4\u00a0min\u00a0ago");
     expect(refs("needs-holding")).toEqual(["Q-1"]);
     down = [];
     await reread();
@@ -2968,11 +2968,11 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
     vi.setSystemTime(now.getTime() + 60 * 60_000);
     FakeSocket.last.frame({ t: "welcome", v: 1, identity: { kind: "owner", email: "owner@example.com" } });
     refresh([laptop("mbp-1", -60)]);
-    expect(view().querySelector(".fresh.late")!.textContent).toBe("Last updated 1h 0m ago");
+    expect(view().querySelector(".fresh.late")!.textContent).toBe("Last updated 1\u00a0h\u00a0ago");
     waits = [];
     await answer();
     expect(refs("needs-holding")).toEqual([]);
-    expect(view().querySelector(".fresh")!.textContent).toBe("Up to date: mbp-1 reported 0s ago. An item leaves when it's answered or its worker stops for good.");
+    expect(view().querySelector(".fresh")!.textContent).toBe("Up to date: mbp-1 reported just\u00a0now. An item leaves when it's answered or its worker stops for good.");
     vi.setSystemTime(now);
   });
 
@@ -3194,8 +3194,8 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
 
     it("says its worker stopped, and that answering starts it again; Working now has no row for it (c15)", async () => {
       const li = () => item("r_o");
-      expect(li().querySelector(".l-m")!.textContent).toBe("Helix › LAND-50 · stopped by a restart 10m ago · on mbp-1");
-      expect(li().querySelector(".stopped")!.textContent).toBe("stopped by a restart 10m ago");
+      expect(li().querySelector(".l-m")!.textContent).toBe("Helix › LAND-50 · stopped by a restart 10\u00a0min\u00a0ago · on mbp-1");
+      expect(li().querySelector(".stopped")!.textContent).toBe("stopped by a restart 10\u00a0min\u00a0ago");
       expect(li().querySelector(".dot, .holds")).toBeNull();
       const foot = () => {
         click(li().querySelector(".answer-btn"));
@@ -3468,9 +3468,9 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
       const tones = () => [...view().querySelector(".pci")!.querySelectorAll("li")].map((li) => [li.querySelector(".ci-wf b")!.textContent, li.querySelector(".ci-mark")!.textContent, li.dataset["tone"]]);
       // Those not ended first, then the one that ended last.
       expect(tones()).toEqual([["ci", "◔", "run"], ["lint", "◔", "run"], ["pages", "○", "idle"], ["waiting", "○", "idle"], ["nightly", "●", "idle"], ["e2e", "✓", "ok"]]);
-      expect(["ci", "e2e", "lint", "nightly", "pages", "waiting"].map(words)).toEqual(["running 4m · usually 9 min", "passed 52m ago", "running 2m", "cancelled 20m ago", "queued", "queued 3m"]);
+      expect(["ci", "e2e", "lint", "nightly", "pages", "waiting"].map(words)).toEqual(["running 4\u00a0min · usually 9\u00a0min", "passed 52\u00a0min\u00a0ago", "running 2\u00a0min", "cancelled 20\u00a0min\u00a0ago", "queued", "queued 3\u00a0min"]);
       await go("#project/bobnet/progress");
-      expect([tones(), words("test"), row("test").querySelector(".ci-wf")!.textContent]).toEqual([[["test", "✕", "bad"]], "failed 2h 5m ago", "✕test on v2"]);
+      expect([tones(), words("test"), row("test").querySelector(".ci-wf")!.textContent]).toEqual([[["test", "✕", "bad"]], "failed 2\u00a0h\u00a0ago", "✕test on v2"]);
       // A laptop's own report of CI is read nowhere on it.
       FakeSocket.last.frame({ t: "board", laptop: "mbp-1", at: iso(0), board: { ...board, ci: [{ ...board.ci[0]!, name: "from-a-laptop" }] } });
       expect(view().textContent).not.toContain("from-a-laptop");
@@ -3484,7 +3484,7 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
       await go("#project/bobnet/progress");
       // Cancelled filled, queued hollow, neither of them red.
       expect(dots("test")).toEqual(["idle", "idle hollow"]);
-      expect([...row("test").querySelectorAll(".ci-dot")].map((d) => d.getAttribute("title"))).toEqual(["cancelled · 0c19dd2 · 4h 50m ago", "queued · 1111111"]);
+      expect([...row("test").querySelectorAll(".ci-dot")].map((d) => d.getAttribute("title"))).toEqual(["cancelled · 0c19dd2 · 4\u00a0h\u00a0ago", "queued · 1111111"]);
     });
 
     it("says who landed it when the board knows, links the run when it has one, and has no failure line", async () => {
@@ -3572,7 +3572,7 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
       const d = lead(), facts = [...view().querySelectorAll(".dt dl > div")].map((x) => [x.querySelector("dt")!.textContent, x.querySelector("dd")!.textContent]);
       expect(view().querySelector(".dt")!.firstElementChild).toBe(d);
       expect(Object.fromEntries(facts)).toMatchObject({ "Model, effort": "opus, high", "Last checkpoint": "migration written when isn’t known", "Waiting request": "On Bob, 6\u00a0min" });
-      expect(d.querySelector(".ask-h")!.textContent).toBe("Marvin asks · 6m · Helix's lead, Bob, answers");
+      expect(d.querySelector(".ask-h")!.textContent).toBe("Marvin asks · 6\u00a0min · Helix's lead, Bob, answers");
       expect(d.querySelector(".ask")!.classList.contains("folded")).toBe(true);
       expect([...d.querySelectorAll(".qt")].map((x) => x.textContent)).toEqual([four[0]!.question]);
       expect(d.querySelector(".hd")!.textContent).toBe("1 · Account");

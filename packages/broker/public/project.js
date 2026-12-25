@@ -15,7 +15,7 @@ export function projectPages(app) {
   const {
     h, button, state, svc, ov, library, drawing, holdingAsks, tabs, workers, running, keptRead, usageRead, usageTz, render, loadOverview, loadRoadmap, roadmapOf,
     unread, noProjects, boardError, staleBanners, cutOff, cutBanner, knownProjects, shortName, poOf, plural, releaseName, whereStands, onFeature,
-    whoNames, ranName, featureHref, featLink, runningOf, needsItems, needItem, ciRow, cutLine, whole, settledOf, sessionKey, stepName, span, ago,
+    whoNames, ranName, featureHref, featLink, runningOf, needsItems, needItem, ciRow, cutLine, whole, settledOf, sessionKey, stepName, span, lasting,
     clock, stClock, details, localDay, dayStart, brokerNow, wordDay, fmtTokens, tokensWord, usageSoFar, usageFigures, weighSwitch,
     runOutcome, runFigure, runTokens, withLive,
   } = app;
@@ -189,7 +189,7 @@ export function projectPages(app) {
     const found = c ? [c.blockers ? plural(c.blockers, "blocker") : null, c.majors ? plural(c.majors, "major") : null, c.sent_back ? `${c.sent_back} sent back` : null].filter(Boolean).join(" · ") || "no findings" : "";
     return h("li", { class: open ? "is-open" : null, dataset: { session: sessionKey(ss) } },
       h("div", { class: "lt-h" }, h("span", { class: "kind", dataset: { kind: ss.kind } }, ss.kind), h("b", null, ss.label), featLink(key, ss.feature), h("span", { class: "ft-t", title: x.feature_title }, x.feature_title),
-        h("span", { class: "muted lt-at" }, open ? ["open since ", ago(x.started_at), " ago"] : span(x.started_at, x.ended_at)),
+        h("span", { class: "muted lt-at" }, open ? ["open for ", lasting(x.started_at)] : span(x.started_at, x.ended_at)),
         h("span", { class: "lt-tok" }, lost ? h("span", { class: "warn-t" }, "tokens unknown") : `${fmtTokens(sum)}${open ? " so far" : ""}`)),
       c ? h("div", { class: "outcome" }, h("span", { class: "need", dataset: { need: c.need } }, `need: ${c.need}`), h("span", { class: "muted" }, found), c.summary ? h("span", { class: "sum" }, c.summary) : null) : null,
       work.length ? h("ul", { class: "runs" }, work.map((r) => runLi(key, r, byId.get(r.id), weights))) : null,

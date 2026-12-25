@@ -320,7 +320,7 @@ describe("the Usage page (BOB-180)", () => {
   it("says which laptop's figure is as of when in today so far, only of one with workers here (BOB-200 c5)", async () => {
     world.laptops = [{ laptop: "mbp-1", at: iso(14 * 60), snapshot: snapshot([worker({ started_at: iso(15 * 60) })]) }, { laptop: "ubu1", at: iso(0), snapshot: snapshot([worker({ id: "w_2", project: "helix" })]) }];
     await open("#usage");
-    expect(text(".u-today", card("bobnet"))).toMatch(/^today so far [\d.]+M, mbp-1's as of 14h (0m )?ago · median day 20\.0M$/);
+    expect(text(".u-today", card("bobnet"))).toMatch(/^today so far [\d.]+M, mbp-1's as of 14 h ago · median day 20\.0M$/);
     expect(text(".u-today", card("helix"))).toMatch(/^today so far [\d.]+M · median day 1\.0M$/);
   });
 

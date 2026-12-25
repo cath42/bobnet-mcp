@@ -4,6 +4,7 @@
 // depends on now or on live workers comes from the laptops' reports (ADR 0022 §2, §4, §6).
 
 import { projectHref, tabHref } from "./addresses.js";
+import { lengthOf } from "./ages.js";
 import { titleOf } from "./track.js";
 
 const HOUR = 3_600_000, DAY = 24 * HOUR, WEEK = 7 * DAY;
@@ -34,7 +35,7 @@ export function overviewPage(app) {
   const {
     h, button, state, svc, ov, boardOp, boardDown, boardError, loadOverview, scheduleRender, render, brokerNow, cutOff, heardWhen, pageLate, lateSince, freshLine, projectName, knownProjects, plural, clock, stClock, WD,
     running, agentsPart, agentHref, projectRow, quietLaptops, livePending, laptopsOf, needsItems, tierOf, needsHref, permText, permId, waitId, waitKindName, sessionOf, declaredStep, heldBy, inSession, andList,
-    stAge, stAgo, sessName, stepId, stuckRun, stuckCi, featureHref, humanPerms, saveWhole, goPlace, scrollTo, couldntWaits, viewName,
+    ago, age, ticks, sessName, stepId, stuckRun, stuckCi, featureHref, humanPerms, saveWhole, goPlace, scrollTo, couldntWaits, viewName,
   } = app;
   const live = () => document.getElementById("conn").dataset.state === "live";
 
@@ -95,11 +96,10 @@ export function overviewPage(app) {
 
   /** "Fri 10:00", to the nearest minute: a reset can come as 08:59:59. */
   const at = (ms) => { const d = new Date(Math.round(ms / 60_000) * 60_000); return `${WD[d.getDay()]} ${clock(d.toISOString())}`; };
-  const long = (ms) => (ms < HOUR ? `${Math.round(ms / 60_000)} min` : ms < 48 * HOUR ? `${Math.floor(ms / HOUR)} h` : `${Math.floor(ms / DAY)} days`);
   const WORDS = {
     used: (w) => ["bad", "Used up", `until ${at(w.reset)}`],
     early: () => ["", "Too early to say", "a forecast comes after the week’s first 12 hours"],
-    hot: (w) => ["warn", "Running hot", `runs out about ${at(w.out)}, ${long(w.reset - w.out)} before the reset`],
+    hot: (w) => ["warn", "Running hot", `runs out about ${at(w.out)}, ${lengthOf(w.reset - w.out, true)} before the reset`],
     pace: (w) => ["ok", "On pace", `lands near ${Math.round(w.lands * 100)}% at the reset, ${at(w.reset)}`],
   };
   /** The week in one line: the verdict, then used against gone. `href`: where it leads, on the Overview; on Usage it only stands. */
@@ -116,7 +116,7 @@ export function overviewPage(app) {
       h("span", { class: "wk-d" },
         h("span", { class: "wk-bar", "aria-hidden": "true" }, h("i", { style: `width:${pc(past ? w.gone : w.used)}` }), past ? h("i", { class: "past", style: `left:${pc(w.gone)};width:${pc(Math.min(1, w.used) - w.gone)}` }) : null, h("u", { style: `left:${pc(w.gone)}` })),
         h("span", { class: "wk-l" }, h("span", null, h("b", null, `${Math.round(w.used * 100)}%`), " used"), " ", h("span", { class: "wk-g" }, h("i", { "aria-hidden": "true" }), h("b", null, `${Math.round(w.gone * 100)}%`), " of the week gone"))),
-      " ", h("span", { class: "wk-age" }, `read ${stAgo(w.read_at)}`));
+      " ", h("span", { class: "wk-age" }, "read ", ago(w.read_at)));
   }
 
   // ---------- needs you ----------
@@ -142,7 +142,7 @@ export function overviewPage(app) {
   function askRow(x) {
     const { p, w } = x, id = p ? permId(p) : waitId(w), held = holds(x);
     return h("li", { dataset: { ref: p ? p.id : w.ref, id, tier: tierOf(x) } }, h("a", { class: "nd", href: p ? `#needs/${p.id}` : needsHref(w.project, w.ref), "data-fk": `ask/${id}`, onclick: () => { state.whole.add(id); saveWhole(); } },
-      h("span", { class: "nd-t" }, p ? permText(p) : w.text), h("span", { class: "nd-age" }, stAge(x.since)),
+      h("span", { class: "nd-t" }, p ? permText(p) : ticks(w.text)), h("span", { class: "nd-age" }, age(x.since)),
       h("span", { class: "nd-m" }, held ? h("span", { class: "nd-h" }, whole(held)) : null, x.urgent ? h("span", { class: "nd-u" }, "Urgent") : null, held ? null : h("span", null, "holds nothing yet"),
         h("span", null, [p ? "Permission" : waitKindName(w), x.project ? projectName(x.project) : p?.laptop].join(" · ")))));
   }
@@ -205,7 +205,7 @@ export function overviewPage(app) {
     const [shown, rest] = firstOf("problems", all);
     return h("section", { class: "ov-prob", dataset: { any: String(all.length > 0) } }, h("h2", null, "Problems"),
       all.length ? h("ul", { class: "pb", id: "problems" }, shown.map((x) => h("li", { dataset: { kind: x.kind } }, h("a", { href: x.href, title: x.title ?? null, onclick: x.go ?? null },
-        h("b", null, x.what), h("span", { class: "pb-a" }, stAge(x.at)), h("span", { class: "pb-t" }, whole(x.text)), h("span", { class: "pb-w" }, x.where ?? projectName(x.key)))))) : null,
+        h("b", null, x.what), h("span", { class: "pb-a" }, age(x.at)), h("span", { class: "pb-t" }, whole(x.text)), h("span", { class: "pb-w" }, x.where ?? projectName(x.key)))))) : null,
       rest, more ? muted(`and ${more} more, older.`) : null, say);
   }
 
@@ -219,7 +219,7 @@ export function overviewPage(app) {
     ]).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
     const more = rows.reduce((n, r) => n + (r.more?.["done.features"] ?? 0) + (r.more?.["done.releases"] ?? 0), 0), [shown, rest] = firstOf("done", all);
     return h("section", { class: "ov-done" }, h("h2", null, "Done in the last 24 hours"), h("div", { class: "box" },
-      all.length ? h("ul", { class: "ov-rows", id: "done" }, shown.map((x) => h("li", { dataset: { ref: x.ref } }, h("a", { class: "nd dn", href: x.href }, h("span", { class: "nd-t" }, h("b", null, x.ref), " ", x.title), h("span", { class: "nd-age" }, stAge(x.at)),
+      all.length ? h("ul", { class: "ov-rows", id: "done" }, shown.map((x) => h("li", { dataset: { ref: x.ref } }, h("a", { class: "nd dn", href: x.href }, h("span", { class: "nd-t" }, h("b", null, x.ref), " ", x.title), h("span", { class: "nd-age" }, age(x.at)),
         h("span", { class: "nd-m" }, `${projectName(x.key)}${x.what} · ${at(Math.floor(Date.parse(x.at) / 60_000) * 60_000)}`))))) : null,
       rest, more ? muted(`and ${more} more, older, on each project’s Roadmap.`) : null,
       !day.reply ? muted(whyUnread() ? "What was done couldn’t be read." : "Reading the board…") : old() ? asOf("What was done") : all.length ? null : muted("Nothing done in the last 24 hours.")));

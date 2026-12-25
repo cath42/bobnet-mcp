@@ -47,7 +47,7 @@ section { min-width: 0; }
 .conn { font-size: 13px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
 .conn::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--idle); }
 .conn[data-state="live"]::before { background: var(--ok); }
-.conn[data-state="down"]::before { background: var(--bad); }
+.conn:is([data-state="down"], [data-mute])::before { background: var(--bad); }
 /* The connection is a link to Laptops, warn while one is quiet; the name goes home (BOB-121 spec 2.0) */
 a.conn { text-decoration: none; }
 a.conn:hover { text-decoration: underline; }
@@ -364,7 +364,13 @@ a.wk:hover { border-color: var(--accent); } a.wk:focus-visible { outline: 2px so
 .pb a:hover { background: color-mix(in srgb, var(--bad) 10%, var(--surface)); }
 .pb b { color: var(--bad); font-weight: 600; } .pb-a { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .pb-t { overflow-wrap: anywhere; } .pb-w { color: var(--muted); font-size: 12.5px; text-align: right; } .nb { white-space: nowrap; }
-@media (min-width: 960px) { .pb { display: flex; flex-wrap: wrap; } .pb li { flex: 1 1 180px; } .pb:has(> :nth-child(5)) > li { flex-basis: 30%; } .pb-t, .pb-w { grid-column: 1 / -1; text-align: left; } }
+/* From 960 px a grid: up to four in one row of as many columns, more in three, from 1280 px five or six. Every row has the first one's columns, and what a row leaves over is white: the lines are the cells' own (BOB-401, n2). */
+@media (min-width: 960px) {
+  .pb { grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); background: var(--surface); } .pb li { box-shadow: 0 0 0 1px color-mix(in srgb, var(--bad) 18%, var(--line)); }
+  .pb:has(> :nth-child(2)) { --cols: 2; } .pb:has(> :nth-child(3)) { --cols: 3; } .pb:has(> :nth-child(4)) { --cols: 4; } .pb:has(> :nth-child(5)) { --cols: 3; }
+  .pb-t, .pb-w { grid-column: 1 / -1; text-align: left; }
+}
+@media (min-width: 1280px) { .pb:has(> :nth-child(5)) { --cols: 5; } .pb:has(> :nth-child(6)) { --cols: 6; } }
 /* ---------- Agents (BOB-375; design/BOB-359/spec.md, "Agents" and "An agent"; agents.js): a line each, the whole of it a link to the agent's page ---------- */
 :is(.sd, .ag-s, .fl, .cm, .o-st, .dt-f span, .lc .e)[data-tone="ok"] { --c: var(--ok); } :is(.sd, .ag-s, .fl, .cm, .o-st, .dt-f span, .lc .e)[data-tone="warn"] { --c: var(--warn); }
 :is(.sd, .ag-s, .fl, .cm, .o-st, .dt-f span, .lc .e)[data-tone="bad"] { --c: var(--bad); } :is(.sd, .ag-s, .o-st)[data-tone="run"] { --c: var(--accent); }
@@ -408,7 +414,6 @@ a.wk:hover { border-color: var(--accent); } a.wk:focus-visible { outline: 2px so
 .lap-l:hover { border-color: var(--accent); } .lap-l b { display: block; font-weight: 600; } .lap-l span span { font-size: 13px; color: var(--muted); } .lap-l > :last-child { color: var(--muted); font-size: 17px; }
 :is(.lap-l, .dt-ask, .rc, .pg a):focus-visible, .lc svg:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
 
-@media (min-width: 1280px) { .pb:has(> :nth-child(5)) > li { flex-basis: 15%; } }
 /* An agent's page: what waits, its context over time, its tokens against the usual, what it is doing */
 .pg { display: grid; gap: 16px; min-width: 0; grid-template-columns: minmax(0, 1fr); } .pg .back { justify-self: start; color: var(--accent); text-decoration: none; font-size: 14px; } .pg .back:hover { text-decoration: underline; }
 .pg-h { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; min-width: 0; } .pg-h > p { flex: 1 0 100%; margin: 0; color: var(--muted); font-size: 14px; } .pg-h p a, .pg .banner a, .pg .empty-card a { color: var(--accent); } .pg-h > .ag-f { margin-top: 4px; }
@@ -523,15 +528,19 @@ li.need .l-t { color: var(--text); font-weight: 600; overflow: hidden; text-over
 li.need .l-t:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 li.need .l-t code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; font-weight: 400; }
 li.need.open .l-t { white-space: pre-line; overflow: visible; overflow-wrap: anywhere; }
-li.need.open .l-t code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); border-radius: 6px; padding: 6px 8px; margin-top: 4px; }
+li.need.open .l-t code.cmd { display: block; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); border-radius: 6px; padding: 6px 8px; margin-top: 4px; }
 li.need.compact .l-t { font-weight: 500; }
 li.need .edits { flex: none; }
 li.need .edits > summary { margin: 0; font-size: 12.5px; }
 li.need .edits[open] { flex: 1 1 100%; }
 li.need .age { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
-li.need > .fix, li.need > .whole, li.need > .m-row, li.need > .ctx-row, li.need > form.answer { grid-column: 2 / -1; min-width: 0; }
-li.need .m-row { display: flex; flex-wrap: wrap; gap: 3px 12px; align-items: center; }
-li.need .l-m { flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; }
+li.need > .fix, li.need > .whole, li.need > .ctx-row, li.need > form.answer { grid-column: 2 / -1; min-width: 0; }
+/* The item's own columns again, drawn out over the first so it still stands beside the ref: what it holds and its button beside each other; then how long unchanged, or who kept it, on its own line from the item's left edge (BOB-401). */
+li.need .m-row { grid-column: 2 / -1; margin-left: calc(-8.5em - 10px); min-width: 0; display: grid; grid-template-columns: 8.5em minmax(0, 1fr) auto; gap: 3px 10px; align-items: center; }
+li.need .m-row > .l-m { grid-column: 2; } li.need .m-row > .l-m:last-child { grid-column: 2 / -1; }
+li.need .m-row > .acts { grid-column: -2; grid-row: 1; }
+li.need .m-row > :is(.stale, .kept) { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
+li.need .l-m { min-width: 0; overflow-wrap: anywhere; }
 li.need .l-m a { color: var(--accent); }
 li.need .l-m a.id { margin-right: 0; }
 li.need .holds { color: var(--bad); }
@@ -539,7 +548,6 @@ li.need .stopped { color: var(--warn); }
 li.need .fix { font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
 li.need .fix .sha { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
 li.need .stale, li.need .kept { font-size: 12.5px; overflow-wrap: anywhere; }
-li.need .m-r { display: flex; gap: 12px; align-items: center; margin-left: auto; min-width: 0; text-align: right; }
 li.need .stale { color: var(--warn); }
 li.need .kept { color: var(--muted); }
 li.need .acts { display: flex; flex: none; }
@@ -578,11 +586,9 @@ a.more-t { text-decoration: none; justify-self: start; padding: 0; min-height: 0
   li.need .l-t { flex: 1 1 100%; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   li.need.open .l-t { display: block; }
   li.need > .fix, li.need > .whole, li.need > .m-row, li.need > .ctx-row, li.need > form.answer { grid-column: 1 / -1; }
-  li.need .m-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
-  li.need .m-row > .l-m:last-child { grid-column: 1 / -1; }
-  li.need .m-r { display: contents; }
-  li.need .m-r > .stale, li.need .m-r > .kept { grid-column: 1 / -1; grid-row: 2; text-align: left; }
-  li.need .acts { grid-column: 2; grid-row: 1; align-self: end; }
+  li.need .m-row { grid-column: 1 / -1; margin-left: 0; grid-template-columns: minmax(0, 1fr) auto; }
+  li.need .m-row > .l-m { grid-column: 1; } li.need .m-row > .l-m:last-child { grid-column: 1 / -1; }
+  li.need .acts { align-self: end; }
   li.need .acts .answer-btn { min-height: 44px; }
 }
 /* Answering inside an item, and what was answered from here today (notes 40-43) */
@@ -592,6 +598,10 @@ a.more-t { text-decoration: none; justify-self: start; padding: 0; min-height: 0
 .waits li .age { margin-left: auto; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .waits li .q { white-space: pre-line; overflow-wrap: anywhere; }
 .waits li .q code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+/* A pair of backticks in an ask's words, and in its context a block between fences (ticks.js). */
+code.tick { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .92em; font-weight: 400; background: var(--bg); border-radius: 4px; padding: 0 2px; overflow-wrap: anywhere; }
+pre.tick { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; background: var(--bg); border-radius: 6px; padding: 6px 8px; margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+pre.tick code { font: inherit; }
 .ctx-row { display: grid; gap: 6px; justify-items: start; }
 .ctx-row button.more-t { padding-left: 0; }
 .ctx-row .ctx { white-space: pre-line; overflow-wrap: anywhere; border-left: 3px solid var(--line); padding: 2px 10px; color: var(--text); font-size: 13.5px; }
@@ -1170,7 +1180,7 @@ button.sp-row:hover { background: color-mix(in srgb, var(--k) 8%, var(--surface)
 /* No feature open, a release all done, and what's next. */
 .pj-0, .pj-w { margin: 0; min-height: 44px; display: flex; align-items: center; gap: 0 6px; padding: 8px 12px; border-radius: 9px; font-size: 14px; } .pj-0 { border: 1px dashed color-mix(in srgb, var(--muted) 45%, var(--line)); color: var(--muted); }
 .pj-w { flex-wrap: wrap; color: var(--warn); text-decoration: none; border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line)); background: color-mix(in srgb, var(--warn) 7%, var(--surface)); } .pj-w:hover { border-color: var(--warn); }
-.pj-n { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--text); text-decoration: none; font-size: 13.5px; } .pj-k { flex: none; color: var(--muted); } .pj-x { min-width: 0; font-size: 13.5px; overflow-wrap: anywhere; } .pj-of { font-weight: 600; }
+.pj-n { display: flex; flex-wrap: wrap; align-items: baseline; align-content: center; gap: 10px; min-height: 44px; color: var(--text); text-decoration: none; font-size: 13.5px; } .pj-k { flex: none; color: var(--muted); } .pj-x { flex: 1; min-width: 0; font-size: 13.5px; overflow-wrap: anywhere; } .pj-of { font-weight: 600; }
 .pj-n:hover .pj-x { text-decoration: underline; text-underline-offset: 2px; }
 @media (max-width: 600px) { .pj-r, .pj-ask { padding: 13px 0; margin-block: -13px; } }
 /* Triage's health: its figures, then what is ready to start. */
@@ -1263,7 +1273,8 @@ button.sp-row:hover { background: color-mix(in srgb, var(--k) 8%, var(--surface)
 .prog li.need .l-h { grid-column: 1 / -1; flex-wrap: wrap; }
 .prog li.need .l-t { flex: 1 1 100%; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .prog li.need.open .l-t { display: block; white-space: pre-line; }
-.prog li.need > :is(.fix, .whole, .m-row) { grid-column: 1 / -1; }
+.prog li.need > :is(.fix, .whole) { grid-column: 1 / -1; }
+.prog li.need .m-row { grid-column: 1 / -1; margin-left: 0; grid-template-columns: minmax(0, 1fr); } .prog li.need .m-row > .l-m { grid-column: 1; }
 .others > summary .muted { white-space: pre; }
 
 /* An opened item's links, last; "couldn't be read" stands clear of the link under it. */
@@ -1280,6 +1291,8 @@ li.need > .n-links { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 2
   .rel-h .gate button, .on-now .a-btn { min-height: 44px; }
   .settled > summary, .moved > summary, #all-tasks > summary { padding: 13px 0; }
 }
+/* Five choices with three figures in one: 6 px too wide at 360 (BOB-401 c3). */
+@media (max-width: 380px) { .seg.filters button { padding: 4px 6px; } }
 
 /* =====================================================================================================================
    A project's library (BOB-212; design/BOB-212/spec.md v6, its prototype's proto.css): a project's

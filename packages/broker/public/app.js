@@ -6,9 +6,11 @@
 import { libHref, oldLink as oldLinkOf, projectHref, tabHref } from "./addresses.js";
 import { libraryPages } from "./library.js";
 import { PAGE_DAYS, projectPages } from "./project.js";
+import { ageWords, agoWords, lengthOf } from "./ages.js";
 import { agentPages } from "./agents.js";
 import { efficiencyPage } from "./efficiency.js";
 import { overviewPage } from "./overview.js";
+import { ticksOn } from "./ticks.js";
 import { stepName, trackDrawing } from "./track.js";
 
 const state = {
@@ -99,6 +101,7 @@ function h(tag, attrs, ...children) {
   for (const c of children.flat(Infinity)) if (c !== null && c !== undefined && c !== false) el.append(c instanceof Node ? c : String(c));
   return el;
 }
+const { ticks, ticksAndBlocks } = ticksOn(h);
 const NS = "http://www.w3.org/2000/svg";
 function s(tag, attrs, ...children) {
   const el = document.createElementNS(NS, tag);
@@ -165,22 +168,17 @@ const fmtInt = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 const fmtTokens = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : fmtInt.format(n));
 const totalTokens = (t) => t.input + t.output + t.cache_read + t.cache_write;
 
-function duration(ms) {
-  if (ms < 0 || !Number.isFinite(ms)) return "–";
-  const sec = Math.floor(ms / 1000);
-  if (sec < 60) return `${sec}s`;
-  const m = Math.floor(sec / 60);
-  if (m < 60) return `${m}m`;
-  const hr = Math.floor(m / 60);
-  if (hr < 48) return `${hr}h ${m % 60}m`;
-  return `${Math.floor(hr / 24)}d ${hr % 24}h`;
-}
-const since = (iso) => (iso ? duration(Date.now() - Date.parse(iso)) : "–");
+/** How long since a time, by the broker's clock: a phone set wrong says no wrong age. NaN for no time. */
+const passed = (iso) => (iso ? brokerNow() - Date.parse(iso) : NaN);
+/** What an age says, by how it stands: "4 min ago"; alone in its place, "4 min"; after "for", "up" or "running", never "just now". */
+const AGE = { ago: agoWords, age: ageWords, lasting: lengthOf };
+/** One on the page: it ticks by itself (`data-ago`), and the exact time is in its `title`, unless what holds it says that (null). */
+const aged = (form) => (iso, title = iso && stamp(iso)) => (iso ? h("span", { "data-ago": iso, "data-form": form === "ago" ? null : form, title }, AGE[form](passed(iso))) : "–");
+const ago = aged("ago"), age = aged("age"), lasting = aged("lasting");
 // One clock, 24-hour as the spec has it, whatever the browser's locale (Daisy, review E minor 1).
 const clock = (iso) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const shortName = (address) => address.split("@")[0];
 const fmtModel = (w) => `${w.model ?? "default"} · ${w.effort ?? "default"}`;
-const ago = (iso) => h("span", { "data-ago": iso }, since(iso));
 /** Bytes on disk, as df reads them: decimal units. */
 const fmtBytes = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : n >= 1e3 ? `${Math.round(n / 1e3)} KB` : `${Math.max(0, n)} B`);
 /** What a cleanup freed: the change in free space, or unknown when it couldn't be read (never 0 for that). */
@@ -193,17 +191,17 @@ const OUTBOX_STUCK_MS = 5 * 60_000;
 function outboxLine(o) {
   if (!o || !o.count || !o.oldest_at || heardAt() - Date.parse(o.oldest_at) <= OUTBOX_STUCK_MS) return null;
   return h("div", { class: "outbox", title: `This laptop's supervisor has board reports it couldn't send since ${stamp(o.oldest_at)}. It retries every minute; the board on the dashboard is behind until they go through.` },
-    h("b", null, "Board reports stuck"), ` · ${o.count} waiting · oldest `, ago(o.oldest_at), o.code ? ` · last error ${o.code}` : null);
+    h("b", null, "Board reports stuck"), ` · ${o.count} waiting · oldest `, lasting(o.oldest_at), o.code ? ` · last error ${o.code}` : null);
 }
 
 /** A laptop's last cleanup on its row (BOB-123): when, what started it, what it freed per project (unknown said so), each failed or skipped step. */
 function cleanupLine(c) {
   if (!c) return h("div", { class: "cleanup" }, "No cleanup yet");
   const why = CLEANUP_TRIGGER[c.trigger] ?? c.trigger;
-  if (c.skipped) return h("div", { class: "cleanup", dataset: { skipped: "" } }, h("span", null, h("b", null, "Cleanup skipped"), ` · ${c.skipped === "busy" ? "the run slot was busy" : c.skipped} · ${why} · `, ago(c.at), " ago · it tries again at the next check"));
+  if (c.skipped) return h("div", { class: "cleanup", dataset: { skipped: "" } }, h("span", null, h("b", null, "Cleanup skipped"), ` · ${c.skipped === "busy" ? "the run slot was busy" : c.skipped} · ${why} · `, ago(c.at), " · it tries again at the next check"));
   const parts = [...c.projects.map((p) => ({ name: p.project, freed: p.freed_bytes, steps: p.steps })), ...(c.steps?.length ? [{ name: "supervisor logs", freed: c.steps.reduce((a, s) => (a === null || s.freed_bytes === null ? null : a + s.freed_bytes), 0), steps: c.steps }] : [])];
   return h("div", { class: "cleanup" },
-    h("span", null, h("b", null, "Last cleanup"), " ", ago(c.at), ` ago · ${why} · freed `, h("span", { class: "num" }, freedText(c.freed_bytes))),
+    h("span", null, h("b", null, "Last cleanup"), " ", ago(c.at), ` · ${why} · freed `, h("span", { class: "num" }, freedText(c.freed_bytes))),
     parts.length ? h("ul", null, parts.map((p) => h("li", null,
       h("span", null, p.name, " ", h("span", { class: "num" }, freedText(p.freed))),
       p.steps.filter((s) => !s.ok || s.skipped).map((s) => h("span", { class: s.ok ? "skip" : "fail" }, s.ok ? `${s.step} skipped: ${s.skipped}` : `${s.step} failed: ${s.error ?? "no reason given"}`))))) : null);
@@ -324,10 +322,10 @@ const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct
 const day = (iso) => { const d = new Date(iso); return `${d.getDate()} ${MON[d.getMonth()]}`; };
 /** "15 Nov 04:42" */
 const stamp = (iso) => `${day(iso)} ${clock(iso)}`;
-/** "15 Nov 05:31 – 06:10 · 39 min"; running: "since 15 Nov 05:31 · 39 min". */
+/** "15 Nov 05:31 to 06:10, 39 min"; running: "since 15 Nov 05:31, 39 min". */
 function span(a, b) {
-  if (!b) return `since ${stamp(a)} · ${since(a)}`;
-  return `${stamp(a)} – ${day(a) === day(b) ? clock(b) : stamp(b)} · ${duration(Date.parse(b) - Date.parse(a))}`;
+  if (!b) return [`since ${stamp(a)}, `, lasting(a)];
+  return `${stamp(a)} to ${day(a) === day(b) ? clock(b) : stamp(b)}, ${lengthOf(Date.parse(b) - Date.parse(a), true)}`;
 }
 const sessionKey = (ss) => `${ss.feature} ${ss.kind} ${ss.label}`;
 const stepId = (ss) => `step-${ss.kind}-${ss.label}`.replace(/\W+/g, "-");
@@ -366,15 +364,15 @@ function waitingRuns(ss) {
 }
 /** A run line: "Waiting on CI · 12 min · CI › e2e #4812 ↗ · source · usually about N min" (spec: Waiting on a run). */
 function runLine(c) {
-  const ms = c.started_at ? Date.now() - Date.parse(c.started_at) : 0;
+  const ms = c.started_at ? passed(c.started_at) : 0;
   const long = c.status === "running" && c.usual_ms && ms > c.usual_ms * 1.5;
   const slot = c.source === "slot";
   const name = slot ? h("span", { class: "run-link" }, `run slot on ${c.laptop ?? "a laptop"}: `, h("b", null, c.name)) : c.url ? h("a", { class: "run-link", href: c.url, target: "_blank", rel: "noopener" }, `CI › ${c.name} ↗`) : h("span", { class: "run-link" }, `CI › ${c.name}`);
   const head = c.status === "failed" ? "CI failed" : c.status === "queued" ? (slot ? "Queued for the run slot" : "Queued on CI") : slot ? "Waiting on a run" : "Waiting on CI";
   return h("div", { class: `runw${long ? " long" : ""}${c.status === "failed" ? " failed" : ""}${c.status === "queued" ? " queued" : ""}` }, h("i", { class: "ring", "aria-hidden": "true" }),
-    h("span", null, h("b", null, slot && c.status === "failed" ? "Run failed" : head), c.started_at ? [" · ", ago(c.started_at)] : null, " · ", name,
+    h("span", null, h("b", null, slot && c.status === "failed" ? "Run failed" : head), c.started_at ? [" · ", lasting(c.started_at)] : null, " · ", name,
       h("span", { class: "muted" }, slot ? "" : ` · ${[c.source, c.repo, c.branch].filter(Boolean).join(", ")}`),
-      c.usual_ms ? h("span", { class: "muted" }, ` · ${long ? "running long, " : ""}usually about ${Math.max(1, Math.round(c.usual_ms / 60_000))} min`) : null));
+      c.usual_ms ? h("span", { class: "muted" }, ` · ${long ? "running long, " : ""}usually about ${lengthOf(c.usual_ms, true)}`) : null));
 }
 
 /** An agent's dot on a feature's lines, by its state's tone (agents.js, stateOf). */
@@ -398,12 +396,12 @@ function agentDetail(w, ctx) {
   const asks = pendingAll().filter((x) => x.worker_id === w.id);
   const p = asks.find((x) => x.tier !== "human"), mine = asks.find((x) => x.tier === "human");
   return h("div", { class: "a-detail" },
-    h("span", { class: "muted" }, `${fmtModel(w)} · ${w.laptop} · worked ${since(w.started_at)} · context ${w.calls ? `${fmtTokens(w.context ?? 0)} · ${w.calls} calls` : "–"}`),
+    h("span", { class: "muted" }, `${fmtModel(w)} · ${w.laptop} · worked `, lasting(w.started_at), ` · context ${w.calls ? `${fmtTokens(w.context ?? 0)} · ${w.calls} calls` : "–"}`),
     w.checkpoint ? h("div", { class: "checkpoint" }, w.checkpoint) : null,
     spawnedLine(w),
     p ? askOf(w, p) : null,
     // Casper's own is answered on Needs you.
-    mine ? h("div", { class: "ask-h" }, h("b", null, askTitle(mine)), h("span", { class: "muted" }, " · ", ago(mine.created_at), " · "),
+    mine ? h("div", { class: "ask-h" }, h("b", null, askTitle(mine)), h("span", { class: "muted" }, " · ", age(mine.created_at), " · "),
       h("a", { href: "#needs", onclick: () => (scrollAfter = `w-${permId(mine)}`) }, "on Needs you →")) : null,
     h("div", { class: "actions" },
       w.remote_url ? h("a", { href: w.remote_url, target: "_blank", rel: "noopener", title: "Follow it and type to it in Claude" }, "Open in Claude ↗") : null,
@@ -432,7 +430,7 @@ function askOf(w, p) {
   // An option or a second question is always more; a long text is measured (measureAsks).
   const more = qs.length > 1 || qs.some((q) => q.options.length);
   return [
-    h("div", { class: "ask-h" }, h("b", null, askTitle(p)), h("span", { class: "muted" }, " · ", ago(p.created_at), ` · ${whoAnswers(w)}`)),
+    h("div", { class: "ask-h" }, h("b", null, askTitle(p)), h("span", { class: "muted" }, " · ", age(p.created_at), ` · ${whoAnswers(w)}`)),
     askBlock(p, open),
     p.ask ? h("button", { type: "button", class: "more-t ask-more", hidden: !(open || more) || null, "aria-expanded": String(open), onclick: (e) => { e.stopPropagation(); toggleWhole(id); } }, open ? "Show less" : "Show all") : null,
     open && qs.length ? h("p", { class: "note later" }, `Picking an option here is BOB-161, planned for later. Today its lead answers it; Deny sends ${p.name} on without an answer.`) : null,
@@ -446,9 +444,9 @@ function askBlock(p, open) {
   return h("div", { class: `ask${open ? "" : " folded"}` },
     a.questions.length ? (open ? a.questions : a.questions.slice(0, 1)).map((q, i) => h("div", { class: "aq" },
       q.header ? h("span", { class: "hd" }, many ? `${i + 1} · ${q.header}` : q.header) : null,
-      h("div", { class: "qt" }, q.question),
+      h("div", { class: "qt" }, ticks(q.question)),
       open && q.options.length ? [h("span", { class: "pick" }, q.multi ? "Pick any" : "Pick one"),
-        h("ul", { class: "opts" }, q.options.map((o) => h("li", null, h("span", { class: "lb" }, o.label), o.description ? h("span", { class: "ds" }, o.description) : null)))] : null))
+        h("ul", { class: "opts" }, q.options.map((o) => h("li", null, h("span", { class: "lb" }, ticks(o.label)), o.description ? h("span", { class: "ds" }, ticks(o.description)) : null)))] : null))
       : h("code", { class: "preview" }, a.text),
     a.cut ? h("span", { class: "cutnote" }, "Cut at the laptop: too long to send whole.") : null);
 }
@@ -670,7 +668,7 @@ function nextBanner(nx) {
   const go = (e) => { e.preventDefault(); $("next")?.scrollIntoView({ block: "center" }); };
   const cls = `banner next-banner${nx.you ? " you" : ""}`;
   return nx.wait
-    ? h("a", { href: "#", class: cls, onclick: go }, h("b", null, "Next: waits on you"), h("span", null, `${nx.wait.ref} · ${nx.wait.text}`))
+    ? h("a", { href: "#", class: cls, onclick: go }, h("b", null, "Next: waits on you"), h("span", null, `${nx.wait.ref} · `, ticks(nx.wait.text)))
     : h("a", { href: "#", class: cls, onclick: go }, h("b", null, "Next"), h("span", null, nx.text, nx.when ? h("span", { class: "muted" }, `, ${nx.when}`) : null, nx.refs?.length ? ` (${nx.refs.join(", ")})` : ""));
 }
 
@@ -679,8 +677,8 @@ function nextItem(nx) {
   return h("li", { class: `step next${nx.you ? " you" : ""}`, id: "next" }, h("span", { class: "dot2", "aria-hidden": "true" }),
     h("div", { class: "card" },
       h("div", { class: "top" }, h("span", { class: "kind" }, "Next"), h("b", null, w ? "Waits on you" : nx.text)),
-      w ? [h("div", null, h("span", { class: "id" }, w.ref), " ", h("b", null, w.text)),
-          w.recommended ? h("div", { class: "sub" }, "Recommended: ", w.recommended.text) : null,
+      w ? [h("div", null, h("span", { class: "id" }, w.ref), " ", h("b", null, ticks(w.text))),
+          w.recommended ? h("div", { class: "sub" }, "Recommended: ", ticks(w.recommended.text)) : null,
           w.edits?.length ? h("div", { class: "meta" }, editsOf(w, "item")) : null,
           nx.more ? h("div", { class: "sub muted" }, `and ${nx.more} more waiting on you for this feature`) : null]
         : [nx.when ? h("div", { class: "sub muted" }, nx.when[0].toUpperCase() + nx.when.slice(1)) : null, nx.refs?.length ? h("div", { class: "sub" }, `Waits on ${nx.refs.join(", ")}`) : null]));
@@ -1141,7 +1139,7 @@ function releaseSection(key, data, r, i, edit) {
 const countsLine = (key, c, filter) => h("div", { class: "counts-line" },
   h("a", { href: tabHref(key, "triage"), onclick: () => (state.triage = { filter, all: false }) }, plural(c.items, "backlog item")),
   h("span", null, plural(c.bugs, "open bug")),
-  c.oldest ? h("span", null, `oldest ${age(c.oldest)}`) : null);
+  c.oldest ? h("span", null, "oldest ", age(c.oldest)) : null);
 
 /** A release's count line: a closed one never reads "0 of 0" (Daisy, spec at 249115d). */
 function releaseCount(r) {
@@ -1371,8 +1369,8 @@ function lapMark(w, key = w.project) {
   if (!w?.laptop) return null;
   const l = state.laptops.get(w.laptop);
   if (l && staleReport(l)) {
-    const min = Math.floor((heardAt() - Date.parse(l.at)) / 60_000);
-    return [h("span", { class: "lap stale", title: `Runs on ${w.laptop}; no report for ${min} min` }, `@${w.laptop}`), h("span", { class: "lap-age" }, ` · no report ${min} min`)];
+    const quiet = lengthOf(heardAt() - Date.parse(l.at));
+    return [h("span", { class: "lap stale", title: `Runs on ${w.laptop}; no report for ${quiet}` }, `@${w.laptop}`), h("span", { class: "lap-age" }, ` · no report ${quiet}`)];
   }
   return laptopsOf(key).length > 1 ? h("span", { class: "lap", title: `Runs on ${w.laptop}` }, `@${w.laptop}`) : null;
 }
@@ -1447,10 +1445,10 @@ function staleBanners() {
   const when = (l) => stamp(l.at);
   const banners = quiet.length < 3
     ? quiet.map((l) => h("div", { class: "banner", title: `No report from ${l.laptop}'s supervisor since ${when(l)}. Its requests are not offered here until it reports; nothing is lost.` },
-      h("b", null, `${l.laptop} stopped reporting`), h("span", null, "last report ", ago(l.at), " ago"), waits(forYou(l), true), link()))
+      h("b", null, `${l.laptop} stopped reporting`), h("span", null, "last report ", ago(l.at)), waits(forYou(l), true), link()))
     : [h("div", { class: "banner", title: `No report from ${quiet.map((l) => `${l.laptop} since ${when(l)}`).join(", ")}. Their requests are not offered here until they report; nothing is lost.` },
       h("b", null, `${quiet.length} laptops stopped reporting`),
-      h("span", null, quiet.map((l, i) => [i ? " · " : null, `${l.laptop} `, ago(l.at)])),
+      h("span", null, quiet.map((l, i) => [i ? " · " : null, `${l.laptop} `, lasting(l.at)])),
       waits(quiet.reduce((n, l) => n + forYou(l), 0), false), link())];
   return h("div", { class: "stale-banners" }, banners);
 }
@@ -1459,12 +1457,12 @@ function staleBanners() {
 const CI_MARK = { passed: ["✓", "ok"], failed: ["✕", "bad"], running: ["◔", "run"], queued: ["○", "idle"], cancelled: ["●", "idle"] };
 /** When a CI run was, for its age: its end once it has one, else its start; null before it has started. */
 const ciAt = (r) => r.ended_at ?? r.started_at;
-/** A workflow's latest run in words: "passed 52m ago", "running 4m · usually 9 min". */
+/** A workflow's latest run in words: "passed 52 min ago", "running 4 min · usually 9 min". */
 function ciWords(wf) {
   const r = wf.runs[0], at = ciAt(r);
-  if (r.status === "running") return [at ? ["running ", ago(r.started_at ?? at)] : "running", wf.usual_ms ? ` · usually ${Math.max(1, Math.round(wf.usual_ms / 60_000))} min` : null];
-  if (r.status === "queued") return at ? ["queued ", ago(at)] : "queued";
-  return at ? [`${r.status} `, ago(at), " ago"] : r.status;
+  if (r.status === "running") return [at ? ["running ", lasting(r.started_at ?? at)] : "running", wf.usual_ms ? ` · usually ${lengthOf(wf.usual_ms, true)}` : null];
+  if (r.status === "queued") return at ? ["queued ", lasting(at)] : "queued";
+  return at ? [`${r.status} `, ago(at)] : r.status;
 }
 /** One workflow: its latest run, then the runs before it as dots, newest first. */
 function ciRow(wf) {
@@ -1476,7 +1474,7 @@ function ciRow(wf) {
     h("span", { class: "ci-st" }, h("span", { class: "ci-word" }, ciWords(wf)),
       h("span", { class: "muted" }, r.sha ? ` · ${r.sha.slice(0, 7)}` : "", r.agent ? ` · ${shortName(r.agent)}'s land` : "")),
     h("span", { class: "ci-hist" }, wf.runs.slice(1, 6).map((x) => {
-      const said = [x.status, x.sha?.slice(0, 7), ciAt(x) ? `${since(ciAt(x))} ago` : null].filter(Boolean).join(" · ");
+      const said = [x.status, x.sha?.slice(0, 7), ciAt(x) ? agoWords(passed(ciAt(x))) : null].filter(Boolean).join(" · ");
       return h("i", { class: `ci-dot ${CI_MARK[x.status][1]}${x.status === "queued" ? " hollow" : ""}`, role: "img", title: said, "aria-label": said });
     })),
     r.url ? link("ci-link", "Run ↗") : null);
@@ -1501,10 +1499,8 @@ const needsItems = () => [...humanPerms().map((p) => ({ p, project: permProject(
 const needsHref = (key, ref) => `#needs/${ref}${(ov.waits ?? []).some((w) => w.ref === ref && w.project !== key) ? `?project=${key}` : ""}`;
 const permId = (p) => `perm/${p.laptop}/${p.id}`;
 /** "Howard wants Bash: " and its command in monospace, or "Howard asks: " and its question. The whole ask when the laptop sends it, else its preview. */
-const permText = (p) => (p.kind === "question" ? [`${p.name} asks: `, p.ask?.text ?? p.preview] : [`${p.name} wants ${p.tool}: `, h("code", null, p.ask?.text ?? p.preview)]);
+const permText = (p) => (p.kind === "question" ? [`${p.name} asks: `, ticks(p.ask?.text ?? p.preview)] : [`${p.name} wants ${p.tool}: `, h("code", { class: "cmd" }, p.ask?.text ?? p.preview)]);
 const ANSWER_VERB = { question: "Answer", action: "Mark done", permission: "Allow or deny" };
-/** Under a day, how long; then days. */
-const waitAge = (iso) => (Date.now() - Date.parse(iso) < DAY ? since(iso) : age(iso));
 /** Who asked: an agent by name; the owner's sign-in is an email (a domain with a dot), and that is Casper himself. */
 const askedBy = (a) => (/@[^@]*\./.test(a) ? "you" : shortName(a));
 /** "Mario, BobNet's lead," before "gets a message" (BOB-5 as built). */
@@ -1607,7 +1603,7 @@ function answerForm(w) {
     // An action is done or not, never picked from (BOB-187): one that was filed with options shows them as text.
     const filed = q?.options?.length ? q.options : null;
     form.append(note ?? "",
-      filed ? h("div", { class: "filed" }, h("p", { class: "muted" }, "It was filed with these options:"), h("ul", null, filed.map((o) => h("li", null, o.text, o.recommended ? " (recommended)" : "")))) : "",
+      filed ? h("div", { class: "filed" }, h("p", { class: "muted" }, "It was filed with these options:"), h("ul", null, filed.map((o) => h("li", null, ticks(o.text), o.recommended ? " (recommended)" : "")))) : "",
       words(filed ? "Note (optional): if you chose one, say which" : "Note (optional)", "Anything they should know"), foot(h("button", { type: "submit", class: "primary" }, "Mark done")));
     return form;
   }
@@ -1618,7 +1614,7 @@ function answerForm(w) {
       : options.length ? h("fieldset", null, h("legend", null, "Pick one"),
           options.map((o) => h("label", { class: "opt-row" },
             h("input", { type: "radio", name: `o-${qid}`, value: o.key, checked: a.pick === o.key || null, onchange: () => { a.pick = o.key; check(); } }),
-            h("span", null, o.text, o.recommended ? h("span", { class: "rec-tag" }, "recommended") : null))))
+            h("span", null, ticks(o.text), o.recommended ? h("span", { class: "rec-tag" }, "recommended") : null))))
       : null,
     words(options.length ? "Your words (optional with an option; enough on their own)" : "Your answer", "Write what you want them to read."),
     foot(h("button", { type: "submit", class: "primary", disabled: !ready() || null }, "Send answer")));
@@ -1785,13 +1781,13 @@ function editsOf(w, where, opened = false) {
   const key = `edits:${where}:${waitId(w)}`;
   if (opened) state.folds.set(key, true);
   const change = (c) => c.field === "text" || c.field === "context"
-    ? (c.old ? h("del", { class: "muted" }, c.old) : null)
-    : h("div", { class: "muted" }, `${c.field.startsWith("option ") ? c.field : editField(c.field)}: ${c.old ?? "none"} → ${c.new ?? "none"}`);
+    ? (c.old ? h("del", { class: "muted" }, ticks(c.old)) : null)
+    : h("div", { class: "muted" }, `${c.field.startsWith("option ") ? c.field : editField(c.field)}: `, ticks(c.old ?? "none"), " → ", ticks(c.new ?? "none"));
   return fold(key, where === "item" && edits.length <= 2, { class: "edits" },
     h("summary", null, `edited ×${edits.length}`),
     h("ol", null, [...edits].reverse().map((e) => h("li", { dataset: { seq: e.seq } },
       h("div", { class: "ed-h" }, h("span", { title: new Date(e.at).toString() }, stamp(e.at)), ` · ${askedBy(e.by)} · ${[...new Set(e.changes.map((c) => editField(c.field)))].join(", ")}`),
-      e.reason ? h("div", { class: "ed-why" }, `“${e.reason}”`) : null,
+      e.reason ? h("div", { class: "ed-why" }, "“", ticks(e.reason), "”") : null,
       e.changes.map(change)))));
 }
 
@@ -1814,11 +1810,11 @@ function fixLine(w) {
 function staleSpan(w) {
   const s = w.stale;
   if (s) {
-    const tail = !s.owner ? ", nobody to ask" : s.flagged_at ? [`, ${askedBy(s.owner)} asked to check it `, ago(s.flagged_at), " ago"] : `, ${askedBy(s.owner)} is asked within the hour`;
-    return h("span", { class: "stale" }, `Unchanged for ${waitAge(s.changed_at)}`, tail);
+    const tail = !s.owner ? ", nobody to ask" : s.flagged_at ? [`, ${askedBy(s.owner)} asked to check it `, ago(s.flagged_at)] : `, ${askedBy(s.owner)} is asked within the hour`;
+    return h("span", { class: "stale" }, "Unchanged for ", lasting(s.changed_at), tail);
   }
   const k = w.kept;
-  return k ? h("span", { class: "kept" }, `Kept by ${askedBy(k.by)} `, ago(k.at), ` ago: “${k.reason}”`) : null;
+  return k ? h("span", { class: "kept" }, `Kept by ${askedBy(k.by)} `, ago(k.at), ": “", ticks(k.reason), "”") : null;
 }
 
 /**
@@ -1834,7 +1830,7 @@ function needItem(x, { compact = false, page = false, project = true } = {}) {
   const key = p ? worker?.project : w.project, feature = p ? ss?.feature : w.feature;
   const [st, label] = p ? ["permission", "permission"] : waitKind(w);
   const edited = !!w && editedUnderForm(w);
-  const text = p ? permText(p) : w.text;
+  const text = p ? permText(p) : ticks(w.text);
   const toggle = () => toggleWhole(id);
   // Needs you may be showing another project's: the item is on it all the same.
   const listed = () => { if (state.waitsProject !== x.project) state.waitsProject = "all"; };
@@ -1843,18 +1839,18 @@ function needItem(x, { compact = false, page = false, project = true } = {}) {
   const holds = p?.orphan ? null : p ? ["holds up ", worker ? heldIn([worker], ss ? declaredStep(worker) : null) : p.name] : w.kind === "bug" ? "blocks use" : ["holds up ", heldParts(w)];
   const meta = [
     where.length ? where.map((y, i) => [i ? " › " : null, y]) : null,
-    p?.orphan ? h("span", { class: "stopped" }, "stopped by a restart ", ago(p.orphan.ended_at), " ago") : x.blocking ? h("span", { class: "holds" }, holds) : null,
+    p?.orphan ? h("span", { class: "stopped" }, "stopped by a restart ", ago(p.orphan.ended_at)) : x.blocking ? h("span", { class: "holds" }, holds) : null,
     x.urgent ? h("span", { class: "urgent" }, "urgent") : null,
     w?.asked_by ? `from ${askedBy(w.asked_by)}` : null,
     w ? neededBefore(w) : null,
     p ? `on ${p.laptop}` : null,
     // Opened, it says it whole, once.
-    compact && !open && w?.stale ? ["unchanged ", waitAge(w.stale.changed_at)] : null,
+    compact && !open && w?.stale ? ["unchanged ", lasting(w.stale.changed_at)] : null,
     closed.length ? `${upTo2(closed)} closed on it (need: casper)` : null,
   ].filter(Boolean);
   const whole = open ? [
     p?.ask?.questions.length ? askBlock(p, true) : p?.ask?.cut ? h("span", { class: "cutnote" }, "Cut at the laptop: too long to send whole.") : null,
-    w?.recommended ? h("div", { class: "rec" }, h("b", null, "Recommended "), w.recommended.text) : null,
+    w?.recommended ? h("div", { class: "rec" }, h("b", null, "Recommended "), ticks(w.recommended.text)) : null,
     compact && w ? staleSpan(w) : null,
   ].filter(Boolean) : [];
   const links = open ? [
@@ -1872,11 +1868,12 @@ function needItem(x, { compact = false, page = false, project = true } = {}) {
         onclick: () => { if (!String(getSelection() ?? "")) toggle(); },
         onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); $(`t-${id}`)?.focus(); } } }, text),
       w && (!compact || open) ? editsOf(w, "waits", edited) : null),
-    h("span", { class: "age", title: `${p ? "asked" : "since"} ${stamp(since)}` }, waitAge(since)),
+    h("span", { class: "age", title: `${p ? "asked" : "since"} ${stamp(since)}` }, age(since, null)),
     w ? fixLine(w) : null,
     whole.length ? h("div", { class: "whole" }, whole) : null,
     h("div", { class: "m-row" }, h("span", { class: "l-m" }, meta.map((y, i) => [i ? " · " : null, y])),
-      unchanged || act ? h("span", { class: "m-r" }, unchanged, act ? h("span", { class: "acts" }, act) : null) : null),
+      // Under the two beside it, from the item's left edge (style.css).
+      unchanged, act ? h("span", { class: "acts" }, act) : null),
     links.length ? h("div", { class: "n-links" }, links) : null,
     page && w ? contextRow(w, id) : null,
     answering ? (p ? permissionForm(p) : answerForm(w)) : null);
@@ -1914,10 +1911,10 @@ function freshLine() {
   if (!ov.waits) return null;
   if (pageLate()) {
     const at = lateSince();
-    return h("p", { class: "fresh late", dataset: { late: "true" } }, "Last updated ", at ? [ago(new Date(at).toISOString()), " ago"] : "before this page opened");
+    return h("p", { class: "fresh late", dataset: { late: "true" } }, "Last updated ", at ? ago(new Date(at - skew).toISOString()) : "before this page opened");
   }
   const live = [...state.laptops.values()].filter((l) => !staleReport(l));
-  return h("p", { class: "fresh", dataset: { late: "false" } }, live.length ? ["Up to date: ", live.map((l, i) => [i ? ", " : null, `${l.laptop} reported `, ago(l.at), " ago"]), "."] : "Up to date. No laptop is reporting.",
+  return h("p", { class: "fresh", dataset: { late: "false" } }, live.length ? ["Up to date: ", live.map((l, i) => [i ? ", " : null, `${l.laptop} reported `, ago(l.at)]), "."] : "Up to date. No laptop is reporting.",
     " An item leaves when it's answered or its worker stops for good.");
 }
 
@@ -1928,7 +1925,7 @@ function contextRow(w, id) {
   const open = state.whole.has(`ctx:${id}`);
   return h("div", { class: "ctx-row" },
     h("button", { type: "button", class: "more-t", "aria-expanded": String(open), "aria-controls": `c-${id}`, onclick: () => toggleWhole(`ctx:${id}`) }, open ? "Hide context" : "Show context"),
-    open ? h("div", { class: "ctx", id: `c-${id}` }, context) : null);
+    open ? h("div", { class: "ctx", id: `c-${id}` }, ticksAndBlocks(context)) : null);
 }
 
 /** One answer or done mark he sent from here today (notes 43): the question muted, the option he picked, his words exactly. */
@@ -1940,8 +1937,8 @@ function answeredItem(x) {
   return h("li", { class: "answered", dataset: { ref: x.ref } },
     h("div", { class: "top" }, badge("done", x.kind === "action" ? "done" : "answered"), h("span", { class: "id" }, x.ref),
       h("span", { class: "muted" }, projectName(x.project)), h("span", { class: "age" }, `today ${clock(x.at)}`)),
-    h("div", { class: "q" }, x.text),
-    h("div", { class: "said" }, option ? h("div", null, h("span", { class: "muted" }, "You picked "), option) : null,
+    h("div", { class: "q" }, ticks(x.text)),
+    h("div", { class: "said" }, option ? h("div", null, h("span", { class: "muted" }, "You picked "), ticks(option)) : null,
       x.words ? h("blockquote", null, `“${x.words}”`) : null),
     h("div", { class: "meta" }, h("span", null, `${leadOf(x.project)} got a message`), h("span", null, "from the dashboard"),
       undo ? button("Undo", "answer-btn", (b) => { b.disabled = true; undoAnswer(x, undo.seq); }) : null));
@@ -1959,7 +1956,7 @@ function decidedItem(d) {
   return h("li", { class: "answered", dataset: { ref: d.id, decision: d.decision } },
     h("div", { class: "top" }, badge(allowed ? "done" : "failed", allowed ? "allowed" : "denied"), h("span", { class: "id" }, d.tool),
       h("span", { class: "muted" }, projectName(d.project)), h("span", { class: "age" }, `today ${clock(d.decided_at)}`)),
-    h("div", { class: "q" }, d.kind === "question" ? `${d.name} asked: ${d.preview}` : [`${d.name} wanted ${d.tool}: `, h("code", null, d.preview)]),
+    h("div", { class: "q" }, d.kind === "question" ? [`${d.name} asked: `, ticks(d.preview)] : [`${d.name} wanted ${d.tool}: `, h("code", null, d.preview)]),
     h("div", { class: "said" }, h("div", null, `You ${allowed ? "allowed" : "denied"} it`, h("span", { class: "muted" }, ` · on ${d.laptop}`)), d.note ? h("blockquote", null, `your note: “${d.note}”`) : null));
 }
 
@@ -2011,9 +2008,9 @@ function namedAsk() {
   const q = questions.get(id), a = q?.answer;
   const option = a?.key ? q.options?.find((o) => o.key === a.key)?.text ?? a.key : null;
   return h("section", { class: "card waits named-ask", dataset: { ref, id } }, h("div", { class: "top" }, h("b", { class: "id" }, ref), h("span", { class: "muted" }, projectName(key)),
-    q && !q.error && q.state !== "open" ? badge("done", q.state) : null, a ? h("span", { class: "age" }, stAgo(a.at)) : null),
+    q && !q.error && q.state !== "open" ? badge("done", q.state) : null, a ? h("span", { class: "age" }, ago(a.at)) : null),
     !q ? h("p", { class: "muted" }, "Reading the board…") : q.error ? h("p", { class: "muted" }, `${ref} couldn't be read: ${q.error}`)
-      : [h("div", { class: "q" }, q.text), option ? h("div", null, h("span", { class: "muted" }, "You picked "), option) : null, a?.words ? h("blockquote", null, `“${a.words}”`) : null]);
+      : [h("div", { class: "q" }, ticks(q.text)), option ? h("div", null, h("span", { class: "muted" }, "You picked "), ticks(option)) : null, a?.words ? h("blockquote", null, `“${a.words}”`) : null]);
 }
 
 /** The asks of a project that hold work up, the oldest first; none while they aren't known. */
@@ -2041,15 +2038,6 @@ function stClock(iso) {
   if (back < 7) return `${WD[d.getDay()]} ${hm}`;
   return `${WD[d.getDay()]} ${d.getDate()} ${MON[d.getMonth()]}`;
 }
-/** "7 h", "2 h 15 min" under 3 h, "3 d": non-breaking. */
-function stAge(iso) {
-  const m = Math.max(0, Math.floor((brokerNow() - Date.parse(iso)) / 60_000));
-  if (m < 1) return "just now";
-  if (m < 60) return `${m} min`;
-  if (m < 1440) { const hrs = Math.floor(m / 60), mins = m % 60; return hrs < 3 && mins >= 10 ? `${hrs} h ${mins} min` : `${hrs} h`; }
-  return `${Math.floor(m / 1440)} d`;
-}
-const stAgo = (iso) => (stAge(iso) === "just now" ? "just now" : `${stAge(iso)} ago`);
 /** A list's whole length: what came and what the board left out past 100. */
 const whole = (row, path, list) => list.length + (row.more?.[path] ?? 0);
 const sessName = (ss) => `${ss.feature} ${stepName(ss)}`;
@@ -2072,7 +2060,7 @@ function stuckCi(c) {
     ? { tone: "bad", label: "Land failed", ref: c.session?.feature ?? null, text: `${who ? `${who}'s land` : "A land"}${land[1] ? ` on ${land[1]}` : ""} failed`, meta: [[c.name, c.branch].filter(Boolean).join(" · "), sha ? [" · ", sha] : null], at: c.ended_at }
     : { tone: "bad", label: "CI red", ref: c.session?.feature ?? null, text: `${c.name} failed${c.branch ? ` on ${c.branch}` : ""}`, meta: [who, sha ? [who ? " · " : "", sha] : null], at: c.ended_at, ci: true };
 }
-const stuckAnswered = (x) => ({ tone: "warn", label: "Answered, still holding", ref: x.feature, text: `${x.ref} was answered ${stAgo(x.answered_at)}; nothing has started${x.feature ? ` on ${x.feature}` : ""}`, meta: null, at: x.answered_at });
+const stuckAnswered = (x) => ({ tone: "warn", label: "Answered, still holding", ref: x.feature, text: [`${x.ref} was answered `, ago(x.answered_at), `; nothing has started${x.feature ? ` on ${x.feature}` : ""}`], meta: null, at: x.answered_at });
 const settledOf = (x) => (x.kind === "runs" ? stuckRun(x.entry) : x.kind === "ci" ? stuckCi(x.entry) : stuckAnswered(x.entry));
 const cutLine = (n, newer, link) => h("p", { class: "note cut" }, `and ${n} more, ${newer ? "newer" : "older"}. The board lists ${newer ? "the oldest" : "the newest"} 100.`, link ? [" ", link] : null);
 
@@ -2101,8 +2089,6 @@ async function loadBacklog(key) {
 }
 
 const DAY = 86_400_000;
-const days = (iso) => Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / DAY));
-const age = (iso) => { const d = days(iso); return d === 0 ? "today" : d === 1 ? "1 day" : `${d} days`; };
 const isBug = (d) => d.type === "bug";
 
 /** A project's Triage tab: backlog health on top (`ready`: what of it the project's page says), then its items; with `edit`, Casper's gates. */
@@ -2134,14 +2120,14 @@ function viewTriage(p, edit, ready) {
   const shown = all.filter((d) => f === "all" || (f === "bugs" ? isBug(d) : f === "none" ? !d.release : d.release === f))
     .sort((a, c) => isBug(c) - isBug(a) || a.created_at.localeCompare(c.created_at) || a.ref.localeCompare(c.ref, undefined, { numeric: true }));
   const cut = state.triage.all ? shown : shown.slice(0, 25);
-  const ages = all.map((d) => days(d.created_at)).sort((a, c) => a - c);
+  const ages = all.map((d) => passed(d.created_at)).sort((a, c) => a - c);
   const bugs = all.filter(isBug).length;
   out.push(health(h("div", { class: "totals" },
     h("div", null, h("b", null, all.length), h("span", null, "backlog items")),
     h("div", { class: bugs ? "hot" : "" }, h("b", null, bugs), h("span", null, "open bugs")),
-    h("div", null, h("b", null, `${ages.at(-1)} d`), h("span", null, "oldest")),
-    h("div", null, h("b", null, `${ages[Math.floor(ages.length / 2)]} d`), h("span", null, "median age")),
-    h("div", null, h("b", null, ages.filter((d) => d < 7).length), h("span", null, "captured this week")))), bar);
+    h("div", null, h("b", null, ageWords(ages.at(-1))), h("span", null, "oldest")),
+    h("div", null, h("b", null, ageWords(ages[Math.floor(ages.length / 2)])), h("span", null, "median age")),
+    h("div", null, h("b", null, ages.filter((ms) => ms < 7 * DAY).length), h("span", null, "captured this week")))), bar);
   const options = [...rels.filter((r) => r.status !== "closed").map((r) => [r.ref, r.title]), ["", "No release"]];
   // An item in a closed release shows it, selected and not to be picked again (Toad, BOB-8 review 3).
   const optionsOf = (d) => {
@@ -3273,7 +3259,7 @@ function sessionCtx(key, ref, rec, fd, sp, pick, set, W, H) {
 /** Today's figure is short by what a quiet laptop's workers used since it last reported: which laptop's, and as of when (review D; Peach). */
 function quietSince(key) {
   const on = new Set(liveWorkers(key).filter((w) => w.started_at).map((w) => w.laptop));
-  return [...state.laptops.values()].filter((l) => on.has(l.laptop) && staleReport(l)).sort((a, b) => a.at.localeCompare(b.at)).map((l) => h("span", { class: "warn-t" }, `, ${l.laptop}'s as of `, ago(l.at), " ago"));
+  return [...state.laptops.values()].filter((l) => on.has(l.laptop) && staleReport(l)).sort((a, b) => a.at.localeCompare(b.at)).map((l) => h("span", { class: "warn-t" }, `, ${l.laptop}'s as of `, ago(l.at)));
 }
 /** A project's card on Usage: its total, its days, the picked day, its spikes. */
 function usageCard(reply, p, W) {
@@ -3419,7 +3405,7 @@ function runningOf(key, page = null) {
   return [
     on.length ? agentViews.lines(on, { project: false })
       : h("p", { class: "nobody" }, "Nobody is running.", last ? [" Last: ", h("b", null, last.name),
-        ss ? [" on ", h("a", { class: "id", href: featureHref(key, ss.feature) }, ss.feature), declaredStep(last)] : null, ", ended ", ago(last.at), " ago."] : null),
+        ss ? [" on ", h("a", { class: "id", href: featureHref(key, ss.feature) }, ss.feature), declaredStep(last)] : null, ", ended ", ago(last.at), "."] : null),
     queuedLine(key),
   ];
 }
@@ -3451,11 +3437,11 @@ function runTokens(r, w, weights, unknown = "tokens unknown") {
   if (live && w) return `${fmtTokens(workerTokens(w))} raw so far`;
   return h("span", { class: "warn-t" }, live ? "no report" : unknown);
 }
-const library = libraryPages({ h, button, keptRead, scheduleRender, toast, brokerNow: () => brokerNow(), cutOff: () => cutOff() });
+const library = libraryPages({ h, button, keptRead, scheduleRender, toast, brokerNow: () => brokerNow(), cutOff: () => cutOff(), ago });
 const pages = projectPages({
   h, button, state, svc, ov, library, drawing, holdingAsks, tabs: { roadmap: viewRoadmap, features: viewFeatures, triage: viewTriage }, workers, running, keptRead, usageRead, usageTz,
   render, loadOverview, loadRoadmap, roadmapOf, unread, noProjects, boardError, staleBanners, cutOff, cutBanner, knownProjects, shortName, poOf, plural, releaseName,
-  whereStands, onFeature, whoNames, ranName, featureHref, featLink, runningOf, needsItems, needItem, ciRow, cutLine, whole, settledOf, sessionKey, stepName, span, ago,
+  whereStands, onFeature, whoNames, ranName, featureHref, featLink, runningOf, needsItems, needItem, ciRow, cutLine, whole, settledOf, sessionKey, stepName, span, lasting,
   clock, stClock, details, localDay, dayStart, brokerNow, wordDay, fmtTokens, tokensWord, usageSoFar, usageFigures, weighSwitch, runOutcome, runFigure, runTokens, withLive,
 });
 
@@ -3471,6 +3457,9 @@ function supervisorVersion(laptop) {
   return p ? `supervisor ${p.client.version}` : null;
 }
 
+/** When it was, on Laptops while the page is cut off, not how long ago (BOB-401, n3): "at 07:09" today, "Sun 22 Nov" and "Thu 04:22" before. */
+const atTime = (iso) => { const says = stClock(iso); return [/^\d/.test(says) ? "at " : null, h("span", { title: stamp(iso) }, says)]; };
+
 /** A laptop's load and run slot (BOB-295; ADR 0020 §5): each line only when its fields are all there, nothing for an older supervisor; holders dropped when the report is stale. */
 function loadBlock(sup, stale) {
   const platform = sup.platform === "darwin" ? "macOS" : sup.platform === "linux" ? "Linux" : sup.platform;
@@ -3480,7 +3469,7 @@ function loadBlock(sup, stale) {
   const s = sup.slots;
   const slot = s ? h("span", null, [s.size > 1 ? `run slots ${s.busy} of ${s.size} busy` : `run slot ${s.busy ? "busy" : "free"}`, s.queued ? `${s.queued} queued` : null].filter(Boolean).join(" · ")) : null;
   if (!load && !slot) return null;
-  const holders = s && !stale ? (s.holders ?? []).map((x) => h("span", { class: "holder" }, `${x.label} · `, ago(x.since))) : [];
+  const holders = s && !stale ? (s.holders ?? []).map((x) => h("span", { class: "holder" }, `${x.label} · `, lasting(x.since))) : [];
   return h("div", { class: "load", dataset: stale ? { stale: "" } : {} }, load, slot, holders);
 }
 
@@ -3489,7 +3478,7 @@ function laptopCard(l) {
   const sup = l.snapshot.supervisor, cut = cutOff(), stale = !cut && staleReport(l), n = livePending(l).length, version = supervisorVersion(l.laptop);
   return h("div", { class: "card" },
     h("div", { class: "top" }, h("span", { class: "name" }, l.laptop), h("span", { class: "badge", dataset: { state: cut || stale ? "stopped" : "running" } }, cut ? "not known" : stale ? "no recent report" : "supervisor up")),
-    h("div", { class: "meta" }, h("span", null, `${sup.active} of ${sup.concurrency} slots busy`), h("span", null, `${sup.queued} queued`), h("span", null, "up ", ago(sup.started_at)), h("span", null, "reported ", ago(l.at), " ago"),
+    h("div", { class: "meta" }, h("span", null, `${sup.active} of ${sup.concurrency} slots busy`), h("span", null, `${sup.queued} queued`), cut ? null : h("span", null, "up ", lasting(sup.started_at)), h("span", null, "reported ", cut ? atTime(l.at) : ago(l.at)),
       version ? h("span", null, version) : null,
       stale && n ? h("span", null, `${plural(n, "request")} wait${n === 1 ? "s" : ""} until it reports again`) : null),
     loadBlock(sup, cut || stale),
@@ -3501,19 +3490,19 @@ function laptopCard(l) {
 function viewLaptops() {
   const peers = [...state.peers].sort((a, c) => Number(c.online) - Number(a.online) || a.address.localeCompare(c.address));
   // Before the first read there is nothing to say of them, not even none.
-  const unheard = state.refreshed === null;
+  const unheard = state.refreshed === null, cut = cutOff();
   return [
     cutBanner(),
     h("p", { class: "note", style: "margin:0" }, "The laptops' supervisors, the agents on BobNet, and the rules for every project."),
     h("section", null, h("h2", null, "Laptops"), h("div", { class: "cards", id: "laptops" },
       state.laptops.size ? [...state.laptops.values()].map(laptopCard) : h("div", { class: "empty" }, unheard ? "Reading the laptops…" : "No laptop has reported in the last 30 days."))),
-    h("section", null, h("h2", null, "Agents ", h("span", { class: "count", id: "agents-count" }, unheard ? "" : `${peers.filter((p) => p.online).length} online of ${peers.length}`)),
+    h("section", null, h("h2", null, cut ? "On BobNet " : "Agents ", h("span", { class: "count", id: "agents-count" }, unheard ? "" : cut ? peers.length : `${peers.filter((p) => p.online).length} online of ${peers.length}`)),
       h("div", { class: "table-wrap" }, h("table", { class: "stack", id: "agents" },
         h("thead", null, h("tr", null, h("th", null, "Agent"), h("th", null, "Status"), h("th", { class: "num" }, "Up"), h("th", { class: "num" }, "In / out 24h"), h("th", { class: "num" }, "Inbox"))),
         h("tbody", null, peers.map((p) => h("tr", null,
-          h("td", { class: "wide" }, h("span", { class: `dot${p.online ? " on" : ""}` }), h("span", { class: "addr" }, p.address), p.team ? h("div", { class: "team" }, p.team) : null, h("div", { class: "client" }, clientLabel(p.client))),
-          h("td", { "data-label": "Status" }, p.status ?? (p.online ? "" : `last seen ${since(p.last_seen)} ago`)),
-          h("td", { class: "num", "data-label": "Up" }, p.online && p.connected_at ? ago(p.connected_at) : "–"),
+          h("td", { class: "wide" }, h("span", { class: `dot${cut ? " idle" : p.online ? " on" : ""}` }), h("span", { class: "addr" }, p.address), p.team ? h("div", { class: "team" }, p.team) : null, h("div", { class: "client" }, clientLabel(p.client))),
+          h("td", { "data-label": "Status" }, p.status ?? (p.online ? "" : ["last seen ", cut && p.last_seen ? atTime(p.last_seen) : ago(p.last_seen)])),
+          h("td", { class: "num", "data-label": "Up" }, !cut && p.online && p.connected_at ? lasting(p.connected_at) : "–"),
           h("td", { class: "num", "data-label": "In / out 24h" }, `${p.stats.received_24h} / ${p.stats.sent_24h}`),
           h("td", { class: "num", "data-label": "Inbox" }, p.stats.inbox ? String(p.stats.inbox) : "–"))))))),
     ...rulesSections(),
@@ -3599,7 +3588,7 @@ function rulesSections() {
 
 const agentViews = agentPages({
   h, s, button, state, ov, boardOp, scheduleRender, render, act, brokerNow, staleReport, cutOff, heardAt, heardWhen, cutBanner, running, workers, workerTokens, pendingAll, knownProjects, projectName, projectHref,
-  whoOnly, waitsOnName, sessionOf, declaredStep, sessionLink, refsOf, spawnedLine, queuedLine, askOf, permId, permText, quietLaptops, usageTz, liveLine, callAt, modelLabel, fmtTokens, plural, clock, stClock, stAge, stAgo,
+  whoOnly, waitsOnName, sessionOf, declaredStep, sessionLink, refsOf, spawnedLine, queuedLine, askOf, permId, permText, quietLaptops, usageTz, liveLine, callAt, modelLabel, fmtTokens, plural, clock, stClock, ago, age, lasting,
 });
 
 const efficiency = efficiencyPage({ h, button, svc, keptRead, unread, cutBanner, render, setPath, hashPath, viewName: () => viewName(), projectName, modelLabel, fmtTokens, plural, clock });
@@ -3617,7 +3606,7 @@ function placeScroll() {
 }
 const overview = overviewPage({
   h, button, state, svc, ov, boardOp, boardDown, boardError, loadOverview, scheduleRender, render, brokerNow, cutOff, heardWhen, pageLate, lateSince, freshLine, projectName, knownProjects, plural, clock, stClock, WD,
-  running, agentsPart: agentViews.part, agentHref: agentViews.agentHref, projectRow, quietLaptops, livePending, laptopsOf, needsItems, tierOf, needsHref, permText, permId, waitId, waitKindName: (w) => WAIT_NAME[w.kind], sessionOf, declaredStep, heldBy, inSession, andList, stAge, stAgo, sessName, stepId,
+  running, agentsPart: agentViews.part, agentHref: agentViews.agentHref, projectRow, quietLaptops, livePending, laptopsOf, needsItems, tierOf, needsHref, permText, permId, waitId, waitKindName: (w) => WAIT_NAME[w.kind], sessionOf, declaredStep, heldBy, inSession, andList, ago, age, ticks, sessName, stepId,
   stuckRun, stuckCi, featureHref, humanPerms, saveWhole, goPlace, scrollTo: (id) => (scrollAfter = id), couldntWaits: COULDNT_WAITS, viewName: () => viewName(),
 });
 
@@ -3750,7 +3739,11 @@ window.addEventListener("resize", () => {
 
 // Durations tick without a re-render.
 setInterval(() => {
-  for (const el of document.querySelectorAll("[data-ago]")) el.textContent = since(el.dataset.ago);
+  for (const el of document.querySelectorAll("[data-ago]")) {
+    const says = AGE[el.dataset.form ?? "ago"](passed(el.dataset.ago));
+    // Only what changed: words he is selecting stay selected.
+    if (el.textContent !== says) el.textContent = says;
+  }
   // An answer's Undo goes once the board no longer takes it back.
   if ([...undoable].filter(([id, u]) => Date.now() >= u.until && undoable.delete(id)).length) scheduleRender();
   // The page itself gone late, with no frame to say so (a phone that slept): every screen says it.
@@ -3772,6 +3765,7 @@ function drawConn() {
   const mute = st === "live" && cutOff(), quiet = st === "live" ? quietLaptops().length : 0;
   const up = mute ? 0 : [...state.laptops.values()].filter((l) => !staleReport(l)).length;
   el.toggleAttribute("data-quiet", quiet > 0);
+  el.toggleAttribute("data-mute", mute);
   el.replaceChildren(quiet ? `${quiet} quiet` : mute ? "no answer" : st === "live" ? "live" : st === "down" ? "reconnecting" : "connecting",
     st === "live" && !quiet && up ? h("span", { class: "lap-n" }, ` · ${plural(up, "laptop")}`) : "");
 }

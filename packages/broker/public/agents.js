@@ -3,6 +3,8 @@
 // (an older one's growth, stalled, idle, times) is left out or said not to be known, never guessed (ADR 0022 §3, §5).
 // Nothing here stops an agent by itself: a flag is only a flag.
 
+import { lengthOf } from "./ages.js";
+
 /** Context: over the first a flag in amber, over the second in red. */
 export const AMBER = 150_000, RED = 200_000;
 /** Growing fast: this much or more in the last 10 minutes. */
@@ -29,7 +31,7 @@ export function agentPages(app) {
   const {
     h, s, button, state, ov, boardOp, scheduleRender, render, act, brokerNow, staleReport, cutOff, heardAt, heardWhen, cutBanner, running, workers, workerTokens, pendingAll, knownProjects, projectName, projectHref,
     whoOnly, waitsOnName, sessionOf, declaredStep, sessionLink, refsOf, spawnedLine, queuedLine, askOf, permId, permText, quietLaptops, usageTz, liveLine, callAt, modelLabel,
-    fmtTokens, plural, clock, stClock, stAge, stAgo,
+    fmtTokens, plural, clock, stClock, ago, age, lasting,
   } = app;
   const muted = (...text) => h("p", { class: "ov-say muted" }, ...text);
   /** What it waits on an answer to, his own first. */
@@ -61,12 +63,12 @@ export function agentPages(app) {
   function stateOf(w, run = null) {
     if (cutOff()) return { tone: "idle", text: "not known", title: "BobNet can’t be reached" };
     // `more`: on its line, which has no banner to say it.
-    if (isQuiet(w)) return { tone: "idle", text: "not known", more: `, no report for ${stAge(state.laptops.get(w.laptop).at)}`, title: `${w.laptop} stopped reporting` };
+    if (isQuiet(w)) return { tone: "idle", text: "not known", more: [", no report for ", lasting(state.laptops.get(w.laptop).at)], title: `${w.laptop} stopped reporting` };
     const asks = asksFor(w);
     if (asks[0]?.tier === "human") return { tone: "warn", text: "waits on you" };
     if (asks.length) return { tone: "idle", text: `waits on ${waitsOnName(w)}` };
     if (w.state !== "running") return { tone: "idle", text: w.state === "waiting-answer" ? "waits on an answer" : "waits on a permission" };
-    if (w.stalled === true) return { tone: "bad", text: w.last_event_at ? `stalled, no turn for ${stAge(w.last_event_at)}` : "stalled" };
+    if (w.stalled === true) return { tone: "bad", text: w.last_event_at ? ["stalled, no turn for ", lasting(w.last_event_at)] : "stalled" };
     if (run) return run.status === "failed" ? { tone: "bad", text: "CI failed" } : { tone: "run", text: run.source !== "slot" ? "waits on CI" : run.status === "queued" ? "waits for the run slot" : "waits on a run" };
     // A lead waits for a message; any other is between turns only while its own background work runs (ADR 0022 §3).
     if (w.idle === true) return { tone: "idle", text: !knownProjects().length ? "idle" : isLead(w) ? "idle, waits for a message" : "waits for its background work" };
@@ -137,11 +139,11 @@ export function agentPages(app) {
   /** How many run, or nothing while that isn't known: one on a quiet laptop may have ended. */
   const count = (ws) => (state.refreshed === null || cutOff() || ws.some(isQuiet) || !ws.length ? "" : ws.length);
   /** From when a list is, while the page is cut off. */
-  const since = () => (cutOff() ? muted(`This is from ${heardWhen()}.`) : null);
+  const fromWhen = () => (cutOff() ? muted(`This is from ${heardWhen()}.`) : null);
   /** The running ones in their box. Before the laptops are read, and while one is quiet, "none" isn't said of them. */
   function box(ws, wide, where = "") {
     if (state.refreshed === null) return h("div", { class: "box" }, muted(document.getElementById("conn").dataset.state !== "down" ? "Reading who runs…" : "Who runs isn’t known: BobNet can’t be reached."));
-    const from = since();
+    const from = fromWhen();
     return h("div", { class: "box", id: "running" }, ws.length ? lines(ws, { wide }) : from ? null : muted(quietLaptops().length ? `No agent is running${where} on the laptops that report.` : `No agent is running${where}. One shows here as soon as it starts.`), from);
   }
   const efficiencyLink = () => h("a", { class: "h-link", href: "#efficiency", "data-fk": "efficiency" }, "Efficiency →");
@@ -188,7 +190,7 @@ export function agentPages(app) {
     return seen.filter((a) => !on.some((w) => same(w, a)) && !queued.some((w) => same(w, a))).map((a) => {
       const run = lastOf(a), self = !a.role && a.online, at = run?.at ?? (a.role ? null : a.last_seen);
       const project = run?.project ?? knownProjects().find((p) => a.team && [p.key, p.name.toLowerCase()].includes(a.team.toLowerCase()))?.key ?? null;
-      return { ...a, run, project, at, self, say: self ? "online" : at ? `last on ${stAgo(at)}` : past.runs === null ? "reading when it was last on…" : past.failed.length ? "when it was last on isn’t known" : `not on in the last ${PAST_DAYS} days` };
+      return { ...a, run, project, at, self, say: self ? "online" : at ? ["last on ", ago(at)] : past.runs === null ? "reading when it was last on…" : past.failed.length ? "when it was last on isn’t known" : `not on in the last ${PAST_DAYS} days` };
     }).sort((a, b) => b.self - a.self || Date.parse(b.at ?? 0) - Date.parse(a.at ?? 0) || a.name.localeCompare(b.name));
   }
 
@@ -208,7 +210,7 @@ export function agentPages(app) {
         ? h("ul", { class: "ag-others", id: "others" }, off.map((a) => h("li", { dataset: { on: String(a.self) } }, h("i", { class: "sd", dataset: { tone: a.self ? "ok" : "idle" }, "aria-hidden": "true" }),
           h("span", null, h("b", null, a.name), " ", h("span", { class: "ag-on" }, [a.project ? projectName(a.project) : a.team, a.run?.role.toLowerCase() === a.name.toLowerCase() ? null : a.run?.role].filter(Boolean).join(" · "))), h("span", { class: "ag-l" }, a.laptop),
           h("span", { class: "ag-w" }, h("span", null, a.say), " ", h("span", null, a.self ? "not run by a supervisor" : a.run ? stepName(a.run) ?? "outside a session" : "")))))
-        : cutOff() ? null : muted("Every agent BobNet knows is running."), since())),
+        : cutOff() ? null : muted("Every agent BobNet knows is running."), fromWhen())),
       h("a", { class: "lap-l", href: "#laptops" }, h("span", null, h("b", null, "Laptops and rules"), " ", h("span", null, "Where agents run, and what each may write")), h("span", { "aria-hidden": "true" }, "›")),
     ];
   }
@@ -226,7 +228,7 @@ export function agentPages(app) {
     return [h("div", { class: "pg", dataset: { worker: w.id } }, back(),
       h("div", { class: "pg-h" }, h("h2", { class: "p-h" }, w.name), h("span", { class: "o-st", dataset: { tone: st.tone } }, h("i", { class: "sd", dataset: { tone: st.tone }, "aria-hidden": "true" }), st.text),
         h("p", null, knownProjects().some((p) => p.key === w.project) ? h("a", { href: projectHref(w.project) }, projectName(w.project)) : w.project, w.role.toLowerCase() === w.name.toLowerCase() ? "" : ` · ${w.role}`, " · on ", lapLink(w.laptop)), flagsOf(w)),
-      cutBanner(), quiet ? h("div", { class: "banner" }, h("b", null, `${w.laptop} stopped reporting`), h("span", null, `This is its last report, from ${stAgo(state.laptops.get(w.laptop).at)}.`), lapLink("Laptops →")) : null,
+      cutBanner(), quiet ? h("div", { class: "banner" }, h("b", null, `${w.laptop} stopped reporting`), h("span", null, "This is its last report, from ", ago(state.laptops.get(w.laptop).at), "."), lapLink("Laptops →")) : null,
       h("div", { class: "dt" }, cut ? null : asksOf(w), context(w), spent(w), doing(w, cut || quiet)))];
   }
   function notRunning(who) {
@@ -235,13 +237,13 @@ export function agentPages(app) {
     const link = run && sessionLink(run, stepName(run));
     return h("div", { class: "pg" }, back(), h("div", { class: "pg-h" }, h("h2", { class: "p-h" }, name || "No agent named"), who.laptop ? h("p", null, "on ", lapLink(who.laptop)) : null), cutBanner(),
       h("div", { class: "empty-card" }, state.refreshed === null ? "Reading who runs…" : [h("b", null, cutOff() ? `Whether ${name} runs isn’t known right now.` : `${name} isn’t running.`), " Its context and tokens show here during a session.",
-        run ? [` It was last on ${stAgo(run.at)}, `, link ? ["on ", link] : stepName(run) ? `on ${stepName(run)}` : "outside a session", "."] : null]));
+        run ? [" It was last on ", ago(run.at), ", ", link ? ["on ", link] : stepName(run) ? `on ${stepName(run)}` : "outside a session", "."] : null]));
   }
 
   /** What waits on an answer, first: his own leads to Needs you, its lead's is whole here with Allow and Deny. */
   function asksOf(w) {
     return asksFor(w).map((p) => (p.tier === "human"
-      ? h("a", { class: "dt-ask", href: `#needs/${p.id}`, onclick: () => state.whole.add(permId(p)) }, h("span", null, h("b", null, "Waits on you"), ` for ${stAge(p.created_at)}`), " ", h("span", { class: "dt-q" }, permText(p)), " ", h("span", { class: "go" }, "Answer →"))
+      ? h("a", { class: "dt-ask", href: `#needs/${p.id}`, onclick: () => state.whole.add(permId(p)) }, h("span", null, h("b", null, "Waits on you"), " for ", lasting(p.created_at)), " ", h("span", { class: "dt-q" }, permText(p)), " ", h("span", { class: "go" }, "Answer →"))
       : h("section", { class: "dt-lead a-detail" }, askOf(w, p), h("div", { class: "actions groups" }, h("span", { class: "grp" },
         // A question can be answered or denied, never allowed: the router refuses it.
         p.kind === "question" ? null : button("Allow", "primary", (b) => act(p.laptop, { kind: "answer", request: p.id, decision: "allow" }, b)),
@@ -266,10 +268,10 @@ export function agentPages(app) {
     const fig = (n, say, tone = "") => h("span", { dataset: { tone } }, h("b", null, n), say);
     if (now === null) return h("section", { class: "dt-c" }, h("h3", null, "Context"), h("p", { class: "dt-n" }, "No call yet."));
     const k = (n) => Math.round(n / 1000), grew = start === null ? 0 : k(now) - k(start), end = saidAt(w), cut = cutOff();
-    const took = stAge(new Date(brokerNow() - end + (p?.timed ? p.pts[0].x : Date.parse(w.started_at))).toISOString());
+    const took = lengthOf(end - (p?.timed ? p.pts[0].x : Date.parse(w.started_at)));
     return h("section", { class: "dt-c" }, h("h3", null, "Context"),
       h("div", { class: "dt-f" }, start === null ? h("span", null, "where it started isn’t known") : fig(fmtTokens(start), "at the start"), " ", h("span", { "aria-hidden": "true" }, "→"), " ", fig(fmtTokens(now), cut ? `at ${stClock(new Date(end).toISOString())}` : isQuiet(w) ? "at its last report" : "now", toneOf(now)), " ",
-        h("span", { class: "dt-g" }, start === null ? null : `${grew < 0 ? "−" : "+"}${Math.abs(grew)}k in ${took === "just now" ? "under a minute" : took}`,
+        h("span", { class: "dt-g" }, start === null ? null : `${grew < 0 ? "−" : "+"}${Math.abs(grew)}k in ${took}`,
           cut || isQuiet(w) || w.grew_10m === undefined ? null : w.grew_10m === null ? ", too early to say if it grows fast" : isFast(w) ? [start === null ? "" : ", ", h("em", null, `${fmtTokens(w.grew_10m)} of it in the last 10 min`)] : null)),
       h("div", { class: "lc", dataset: { worker: w.id } }),
       p && !p.timed ? h("p", { class: "dt-n" }, `Call by call: ${w.laptop}’s supervisor doesn’t send the times yet.`) : null);
@@ -297,10 +299,10 @@ export function agentPages(app) {
     const fact = (name, ...is) => h("div", null, h("dt", null, name), h("dd", null, ...is));
     return h("section", { class: "dt-i" }, h("h3", null, "What it’s doing"), h("dl", null,
       fact("Task", step ? [sessionLink(w, step) ?? h("b", null, step), refs.length ? `, ${refs.join(", ")}` : "", ": "] : refs.length ? `${refs.join(", ")}: ` : null, w.task),
-      fact("Last checkpoint", w.checkpoint ? [w.checkpoint, " ", h("span", { class: "muted" }, w.checkpoint_at ? stAgo(w.checkpoint_at) : "when isn’t known")] : "None yet"),
+      fact("Last checkpoint", w.checkpoint ? [w.checkpoint, " ", h("span", { class: "muted" }, w.checkpoint_at ? ago(w.checkpoint_at) : "when isn’t known")] : "None yet"),
       fact("Model, effort", `${w.model ? modelLabel(w.model) : "default model"}, ${w.effort ?? "default effort"}`),
       fact("Started", w.started_at ? stClock(w.started_at) : "not known", w.calls ? `, ${plural(w.calls, "call")} so far` : null),
-      fact("Waiting request", past ? "Not known" : asks.length ? asks.map((p, i) => [i ? "; " : null, p.tier === "human" ? h("a", { href: `#needs/${p.id}` }, "On you") : `On ${waitsOnName(w)}`, `, ${stAge(p.created_at)}`]) : "None")),
+      fact("Waiting request", past ? "Not known" : asks.length ? asks.map((p, i) => [i ? "; " : null, p.tier === "human" ? h("a", { href: `#needs/${p.id}` }, "On you") : `On ${waitsOnName(w)}`, ", ", age(p.created_at)]) : "None")),
     spawnedLine(w),
     w.remote_url ? h("a", { class: "btn rc", href: w.remote_url, target: "_blank", rel: "noopener" }, "Open in Remote Control ↗") : h("p", { class: "dt-n" }, "It has no Remote Control link."),
     // Only by his own hand, and never beside Deny (spec, BOB-4 as built).

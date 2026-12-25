@@ -54,7 +54,7 @@ describe("the week (BOB-374 c1; AC 1, 6, 17)", () => {
 
   it("running hot: the verdict, when it runs out, % used, % of the week gone and the reading's age, a tap to Usage", async () => {
     // Read 122 h 40 min in, at 84%: it lands at 115%, out after 146 h.
-    expect(await says(laptop("mbp-1", { weekly: weekly(0.84, 122.667) }))).toBe("This week Running hot runs out about Fri 10:20, 21 h before the reset 84% used 73% of the week gone read 4 min ago");
+    expect(await says(laptop("mbp-1", { weekly: weekly(0.84, 122.667) }))).toBe("This week Running hot runs out about Fri 10:20, 22 h before the reset 84% used 73% of the week gone read 4 min ago");
     const wk = view().querySelector<HTMLElement>(".wk")!;
     expect([wk.tagName, wk.getAttribute("href"), wk.dataset["tone"]]).toEqual(["A", "#usage", "warn"]);
     // Amber is only what is used past the mark.
@@ -192,7 +192,7 @@ describe("Needs you (BOB-374 c2; AC 2)", () => {
     changed("helix");
     await settle();
     expect(asks()).toEqual([["Q-9", "hold"]]);
-    expect(text(".ov-needs .box")).toMatch(/Last updated \S+ agoEverything that needs you→$/);
+    expect(text(".ov-needs .box")).toMatch(/Last updated (just now|\d+ min ago)Everything that needs you→$/);
     expect(text(".ov-needs")).not.toMatch(/can wait|Nothing/);
     await open("#overview");
     expect(text(".ov-needs .box")).toBe("What waits on you couldn't be read.");
@@ -396,7 +396,7 @@ describe("the page (BOB-374 c6; AC 9, 12, 14)", () => {
     FakeSocket.last.dispatchEvent(new Event("close"));
     vi.setSystemTime(NOW + 10 * 60_000);
     await settle(1100);
-    expect(text(".ov-needs .box")).toBe("Last updated 10m agoEverything that needs you→");
+    expect(text(".ov-needs .box")).toBe("Last updated 10 min agoEverything that needs you→");
     expect(text(".ov-prob")).toBe("ProblemsThis is from 11:00.");
     expect(text(".ov-done")).toBe("Done in the last 24 hoursThis is from 11:00.");
     expect($("problems")).toBeNull();

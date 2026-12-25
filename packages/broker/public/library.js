@@ -44,14 +44,6 @@ const dateOf = (iso) => new Date(iso.length === 10 ? `${iso}T12:00:00` : iso);
 const dayOf = (iso) => { const d = dateOf(iso); return `${d.getDate()} ${MONTHS[d.getMonth()]}`; };
 const dayYear = (iso) => { const d = dateOf(iso); return Number.isNaN(d.getTime()) ? iso : `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
 const hm = (iso) => { const d = new Date(iso); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
-/** "4 min ago", "5h ago", "3 days ago". */
-function agoWords(ms) {
-  const m = Math.round(ms / 60000);
-  if (m < 1) return "just now";
-  if (m < 60) return `${m} min ago`;
-  const hr = Math.round(m / 60);
-  return hr < 48 ? `${hr}h ago` : `${Math.round(hr / 24)} days ago`;
-}
 /** A slug (spec §2): lower case, each run of anything but a-z and 0-9 one "-". */
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const sha7 = (s) => s.slice(0, 7);
@@ -77,10 +69,10 @@ function normPath(p) {
 /**
  * The library's pages, on the dashboard's own helpers: `h` builds elements; `keptRead` reads and keeps a board read,
  * reading it again on board_changed while `shown`; `scheduleRender` redraws; `toast` says; `brokerNow` is the
- * broker's clock.
+ * broker's clock; `ago` an age on the page.
  */
 export function libraryPages(app) {
-  const { h, keptRead, scheduleRender, toast, brokerNow, cutOff } = app;
+  const { h, keptRead, scheduleRender, toast, brokerNow, cutOff, ago } = app;
 
   // ---------- the route ----------
   /** The library's part of the address: section, item, focus, decoded. null when the page isn't a library's. */
@@ -127,7 +119,7 @@ export function libraryPages(app) {
   /** Not said while the page is cut off: its laptop may have checked since. */
   const behind = (lib) => !cutOff() && brokerNow() - Date.parse(lib.checked_at) >= BEHIND_MS;
   /** When it was last checked: "4 min ago", or at what time while the page is cut off. */
-  const checked = (lib) => (cutOff() ? `at ${dayOf(lib.checked_at)} ${hm(lib.checked_at)}` : agoWords(brokerNow() - Date.parse(lib.checked_at)));
+  const checked = (lib) => (cutOff() ? `at ${dayOf(lib.checked_at)} ${hm(lib.checked_at)}` : ago(lib.checked_at));
   /** "Superseded by" is derived from the other decisions' supersedes (ADR 0017 §2). */
   const supersededBy = (lib, num) => cardsOf(lib, "decisions").filter((c) => listOf(c.head.supersedes).includes(num)).map((c) => c.num);
   /** The UX cards that name a use case. */
@@ -317,19 +309,19 @@ export function libraryPages(app) {
     const n = problemsIn(read, lib, null).length;
     return h("span", { class: `fresh${behind(lib) || failed ? " warn" : ""}` }, `As of ${branchOf(lib)} at `,
       ext(lib.github ? `${lib.github}/commit/${lib.commit}` : null, h("code", null, sha7(lib.commit))),
-      `, ${dayOf(lib.committed_at)} ${hm(lib.committed_at)} · checked ${checked(lib)} from ${lib.laptop}`,
+      `, ${dayOf(lib.committed_at)} ${hm(lib.committed_at)} · checked `, checked(lib), ` from ${lib.laptop}`,
       n ? [" · ", h("a", { class: "probs-n", href: `${libHref(key)}` }, plural(n, "problem"))] : null);
   }
   function banners(lib, name) {
     const fail = lib.problems.find((x) => x.kind === "fetch_failed");
     const at = `${branchOf(lib)} at ${sha7(lib.commit)} (${dayOf(lib.committed_at)})`;
     if (fail) {
-      return h("div", { class: "banner" }, h("b", null, `${lib.laptop} couldn't fetch ${name} ${agoWords(brokerNow() - Date.parse(fail.at))}.`),
-        h("span", null, `${fail.message}. The library is ${at}, last checked ${checked(lib)}. It updates at the next fetch.`));
+      return h("div", { class: "banner" }, h("b", null, `${lib.laptop} couldn't fetch ${name} `, ago(fail.at), "."),
+        h("span", null, `${fail.message}. The library is ${at}, last checked `, checked(lib), ". It updates at the next fetch."));
     }
     if (behind(lib)) {
       return h("div", { class: "banner" }, h("b", null, `This may be behind ${branchOf(lib)}.`),
-        h("span", null, `${lib.laptop} last checked ${agoWords(brokerNow() - Date.parse(lib.checked_at))}; it checks every 10 minutes while it runs. The library is ${at}.`));
+        h("span", null, `${lib.laptop} last checked `, ago(lib.checked_at), `; it checks every 10 minutes while it runs. The library is ${at}.`));
     }
     return null;
   }

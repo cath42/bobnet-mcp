@@ -104,7 +104,7 @@ describe("a project's page (BOB-182)", () => {
     await open("#project/helix");
     const fixes = session("LAND-50 build Fixes");
     expect(fixes.classList.contains("is-open")).toBe(true);
-    expect(text(".lt-at", fixes)).toMatch(/^open since 5h 0m ago$/);
+    expect(text(".lt-at", fixes)).toMatch(/^open for 5 h$/);
     // 1M that ended and 1.4M running; Marvin's laptop says nothing of him.
     expect(text(".lt-tok", fixes)).toBe("2.4M so far");
     expect(texts(".runs li", fixes)).toEqual(["Howardhoward · opus · highdone1.0M", "Howardhoward · opus · highrunning1.4M so far", "Marvinmarvin · opus · highrunningno report"]);
@@ -133,10 +133,10 @@ describe("a project's page (BOB-182)", () => {
 
   it("says who ran last when nobody runs, and its queued", async () => {
     await open("#project/bobnet");
-    expect(text(".prun .nobody")).toBe("Nobody is running. Last: Daisy on BOB-48review A, ended 2d 0h ago.");
+    expect(text(".prun .nobody")).toBe("Nobody is running. Last: Daisy on BOB-48review A, ended 2 d ago.");
     report("mbp-1", snapshot([worker({ id: "w_e", name: "Toad", project: "bobnet", session: "BOB-121 review C", state: "done", ended_at: iso(10) }), worker({ id: "w_q", name: "Luigi", project: "bobnet", state: "queued", started_at: null }), worker({ id: "w_q2", name: "Ann", project: "helix", state: "queued", started_at: null })]));
     await settle();
-    expect(text(".prun .nobody")).toBe("Nobody is running. Last: Toad on BOB-121review C, ended 10m ago.");
+    expect(text(".prun .nobody")).toBe("Nobody is running. Last: Toad on BOB-121review C, ended 10 min ago.");
     expect(text(".prun .queued")).toBe("1 queued: Luigi");
   });
 
@@ -203,7 +203,7 @@ describe("a project's page (BOB-182)", () => {
     expect([...$("tabs").querySelectorAll("[aria-current]")].map((a) => a.textContent)).toEqual(["Overview"]);
     const row = card("pci").querySelector(".ci-row")!;
     expect([...row.children].map((c) => c.className)).toEqual(["ci-wf", "ci-st", "ci-hist", "ci-link"]);
-    expect(text(".ci-st", row)).toBe("failed 2h 5m ago · 4be01c7 · Toad's land");
+    expect(text(".ci-st", row)).toBe("failed 2 h ago · 4be01c7 · Toad's land");
     await go("#project/helix");
     expect(text(".pci p")).toBe("No check has run yet.");
   });
