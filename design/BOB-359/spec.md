@@ -56,13 +56,14 @@ The same drawing, no new parts. Not in the prototype.
 
 | Case | What the row shows |
 |---|---|
-| several features open | A panel each, stacked, in the board's order. Their blocks, done + 1 and on, are all drawn open, and the panels are numbered on: 17th, 18th. Only the first has the point |
+| several features open | A panel each, stacked, in the board's order. Their blocks, done + 1 and on, are all drawn open, and the panels are numbered on: 17th, 18th. Only the first has the point. On the Overview at most three panels; the rest are one line under them, a link to Progress: **‹2› more open** and their refs |
+| a long title | On the Overview it is cut at two lines, whole in its `title`, and so is "Next". The number stands at its first line. Progress shows it whole |
 | an open feature of another release, or of none | Its panel has **‹R4›** or **no release** where the number goes, no point, and marks no block. The current release's panels come first |
 | several sessions at once | Each is a "now" stop. Stops are in start order, so a done one may stand after one going on |
 | between two sessions | No stop is now. The feature keeps its panel and its block, though the board then has no feature open |
 | no session declared yet | The panel with ref and name, no line |
 | an earlier release all done, not closed | Above the current one's figures, one amber box per release: **‹R4› all done.** **Waits for your approval**. It always goes to the Roadmap: the board doesn't record which ask approves which release, and the row doesn't guess. The current release all done: as Harbor in 01 |
-| no feature Ready | **Next** **Nothing Ready yet**, in grey, to the Roadmap |
+| what's next | A Ready feature of the row's release. With none, and features in it neither done nor open: **Next** **Nothing Ready in ‹R13›**, in grey, to the Roadmap. With nothing left to start in it: the first Ready feature of a later release, **‹R14›** before its ref. Otherwise **Next** **Nothing Ready yet**, in grey, to the Roadmap. A feature in no release is never next |
 | no open release | **No open release** in the dashed box, no figures |
 | "Waits on you", top right | Goes to the oldest ask that holds work. With none, but a permission request waiting on him, it goes to Needs you; with neither there is no link. It may show with no feature open |
 | the amber edge | On the panel of every open feature that an ask holding work names, not only the oldest ask's |
@@ -80,7 +81,7 @@ The sentence in each:
 | none now, none planned | **Nothing running, nothing more planned. More may be added.** | **Nothing running. The plan is final, and all of it is done.** | **Nothing running. No plan recorded.** |
 | none declared | | | **No session yet. No plan recorded.** |
 
-A project's Progress has the same figures, blocks and panels inside its "Current release" card, in place of the old bar, without the project's name, "Next" or "Waits on you".
+A project's Progress has the same figures, blocks and panels inside its "Current release" card, in place of the old bar, without the project's name, "Next" or "Waits on you". An earlier release all done has the same amber box there, above the current release's figures.
 
 In the prototype: "Helix" in its bar switches the states (on a phone under More). The bare link opens at Helix's row; `#overview` opens at the top. "sample names" and the bar are the prototype's, not the design. The names are invented; Helix's figures and sessions are Casper's. Agents, Needs you and Problems keep the approved sample, so they still name Helix 8.0 and a review 1 on HLX-57.
 
@@ -146,6 +147,13 @@ The label is always **Feature held**, with the project and the age. BobNet knows
 - One feature waiting for another, or for another project's release, is recorded nowhere and never shown. The first row replaces the sample's "BOB-204 needs Helix … first".
 - A ref such as BOB-204 never breaks over two lines.
 - On a wide screen fewer than five problems share the whole width.
+
+### When the page itself is offline
+
+A phone just taken out shows what it last read, and says from when. It never blames a laptop, and says nothing is "now".
+
+- The Overview: **This is from ‹04:22›.** under each part, Projects too. The menu's "Needs you" has no number.
+- An agent's page and a project's: one banner, **BobNet can't be reached.** **This is from ‹04:22›.** The agent's state is **not known**, its figure **at ‹04:22›**, with no growth flag, Stop or Reset.
 
 ## Interaction
 
