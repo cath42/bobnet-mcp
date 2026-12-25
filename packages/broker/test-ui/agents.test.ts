@@ -68,8 +68,6 @@ describe("a line per running agent on the Overview (BOB-375 c1; AC 4, 17)", () =
     expect(text(".cm-n", li("Luigi"))).toBe("164k of context, 24k at the start");
     expect([...li("Luigi").querySelectorAll(".cm-b > *")].map((x) => [x.className, x.getAttribute("style")!.replace(/[ ;]/g, "")])).toEqual([["now", "width:68.3%"], ["start", "width:10.0%"], ["", "left:62.5%"], ["r", "left:83.3%"]]);
     expect(text(".key-l")).toBe("Context: where it started, and now. The ticks are 150k and 200k.");
-    // Efficiency is BOB-376's.
-    expect(view().querySelector('a[href^="#efficiency"]')).toBeNull();
   });
 
   it("flags context over 150k in amber and over 200k in red, at neither limit itself", async () => {
@@ -175,8 +173,8 @@ describe("the Agents screen (BOB-375 c2; AC 16, 17)", () => {
       ["poe", "", "mbp-1", "online not run by a supervisor"], ["Piet", "Helix · lead", "ubu1", "last on 25 min ago HLX-57 build B"], ["Daisy", "BobNet", "mbp-1", "last on 2 h ago BOB-188 design 1"], ["Bob", "", "mbp-1", "last on 3 h ago"],
       ["Peach", "BobNet", "mbp-1", "last on 3 d ago BOB-188 design 1"], ["Toad", "BobNet", "mbp-1", "last on 9 d ago outside a session"], ["Kamek", "Helix", "ubu1", "not on in the last 14 days"],
     ]);
-    // Laptops and rules from the foot; Efficiency's place is empty until BOB-376.
-    expect([view().lastElementChild!.getAttribute("href"), text(".lap-l b"), view().querySelector('a[href^="#efficiency"]')]).toEqual(["#laptops", "Laptops and rules", null]);
+    // Laptops and rules from the foot, Efficiency from the head.
+    expect([view().lastElementChild!.getAttribute("href"), text(".lap-l b"), text('.p-top a[href="#efficiency"]')]).toEqual(["#laptops", "Laptops and rules", "Efficiency →"]);
     // One project's.
     await click([...view().querySelectorAll(".seg.projects button")].find((b) => b.textContent === "Helix"));
     expect([text("#running"), texts("#others b")]).toEqual(["No agent is running on Helix. One shows here as soon as it starts.", ["Piet", "Kamek"]]);

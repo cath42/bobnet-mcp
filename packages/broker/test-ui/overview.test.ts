@@ -105,7 +105,7 @@ describe("the week (BOB-374 c1; AC 1, 6, 17)", () => {
     app.state.laptops.clear();
     await go("#overview");
     expect(text(".wk")).toBe("This week Reading…");
-    expect(text(".ov-agents")).toBe("Agents running Reading who runs…");
+    expect([text(".ov-agents h2"), text(".ov-agents .box")]).toEqual(["Agents running", "Reading who runs…"]);
   });
 
   it("goes by when it was read, so an old reading doesn't look better, and never says it ran out before now", () => {
@@ -359,8 +359,8 @@ describe("the page (BOB-374 c6; AC 9, 12, 14)", () => {
     expect(view().querySelectorAll(".ov-needs button, form, #ci, .stale-banners")).toHaveLength(0);
     // Who runs, its queued too.
     expect([text("#running .ag-n b"), text(".more.queued")]).toEqual(["Luigi", "1 queued: Yoshi"]);
-    // No link to a page that isn't there yet.
-    expect([...view().querySelectorAll("a")].some((a) => /^#(efficiency|status)/.test(a.getAttribute("href")!))).toBe(false);
+    // No link to the Status that was.
+    expect([...view().querySelectorAll("a")].some((a) => /^#status/.test(a.getAttribute("href")!))).toBe(false);
   });
 
   it("cut off, it says what is from when once it is behind, and no quiet laptop's problem", async () => {

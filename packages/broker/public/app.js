@@ -7,6 +7,7 @@ import { libHref, oldLink as oldLinkOf, projectHref, tabHref } from "./addresses
 import { libraryPages } from "./library.js";
 import { PAGE_DAYS, projectPages } from "./project.js";
 import { agentPages } from "./agents.js";
+import { efficiencyPage } from "./efficiency.js";
 import { overviewPage } from "./overview.js";
 import { stepName, trackDrawing } from "./track.js";
 
@@ -2510,7 +2511,7 @@ function usageSoFar(reply, key) {
   return { ...series, points: [...series.points.slice(0, -1), pt] };
 }
 
-/** Board reads a page keeps, by id: { op, project (null: every one), shown, reply, error, loading, old, at (asked), read, day }. */
+/** Board reads a page keeps, by id: { op, project (null: every one), shown, reply, error, code (the error's), loading, old, at (asked), read, day }. */
 const reads = new Map();
 const READ_AGAIN_MS = 30_000;
 /** A read asked once and kept; `again` is Retry's. Read again once the board has changed, and when the day turns. */
@@ -2529,7 +2530,7 @@ async function readKept(e) {
     Object.assign(e, { reply, error: null, read: Date.now(), day: localDay(brokerNow()) });
   } catch (err) {
     // What was read stays; with nothing read yet it is said, never drawn as none.
-    e.error = err.message;
+    Object.assign(e, { error: err.message, code: err.code ?? null });
   } finally {
     e.loading = false;
   }
@@ -3578,6 +3579,8 @@ const agentViews = agentPages({
   whoName, waitsOnName, sessionOf, declaredStep, sessionLink, refsOf, spawnedLine, queuedLine, askOf, permId, permText, quietLaptops, usageTz, liveLine, callAt, modelLabel, fmtTokens, plural, clock, stClock, stAge, stAgo,
 });
 
+const efficiency = efficiencyPage({ h, button, svc, keptRead, unread, render, setPath, hashPath, viewName: () => viewName(), projectName, modelLabel, fmtTokens, plural, clock });
+
 // ---------- The Overview (overview.js), and where a problem on it leads ----------
 
 /** A card of a project's Progress to bring into view: the page above it is still being read, so for a few seconds, until he scrolls. */
@@ -3599,7 +3602,7 @@ const overview = overviewPage({
 
 /** Every address that draws, with the menu's item it is under. A link from before them is followed first (addresses.js). */
 const VIEWS = {
-  overview: [overview.view, "overview"], agents: [agentViews.viewAgents, "agents"], agent: [agentViews.viewAgent, "agents"], needs: [viewNeeds, "needs"], usage: [viewUsage, "usage"],
+  overview: [overview.view, "overview"], agents: [agentViews.viewAgents, "agents"], agent: [agentViews.viewAgent, "agents"], efficiency: [efficiency.view, "agents"], needs: [viewNeeds, "needs"], usage: [viewUsage, "usage"],
   project: [pages.view, "overview"], library: [pages.viewLibrary, "overview"], feature: [viewFeature, "overview"], laptops: [viewLaptops, "agents"],
   // Of the project last looked at, once the projects are read and say which.
   roadmap: [() => [noProjects()], "overview"], features: [() => [noProjects()], "overview"], triage: [() => [noProjects()], "overview"],
@@ -3620,7 +3623,7 @@ function render() {
   drawConn();
   // Capture always has a project (Casper, 2026-11-13): only once the service has one.
   $("capture-open").hidden = !svc.projects?.length;
-  $("view").classList.toggle("wide", ["overview", "agents", "agent", "feature", "usage", "project", "library"].includes(v));
+  $("view").classList.toggle("wide", ["overview", "agents", "agent", "efficiency", "feature", "usage", "project", "library"].includes(v));
   // The find box keeps its place and caret while he types and while the laptops report: what it finds is drawn under it.
   const find = document.activeElement;
   if (screen() === "features" && find?.id === "find") {

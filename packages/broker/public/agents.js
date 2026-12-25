@@ -140,11 +140,11 @@ export function agentPages(app) {
     const from = behind() ? muted(`This is from ${clock(new Date(state.refreshed).toISOString())}.`) : null;
     return h("div", { class: "box", id: "running" }, ws.length ? lines(ws, { wide }) : from ? null : muted(quietLaptops().length ? `No agent is running${where} on the laptops that report.` : `No agent is running${where}. One shows here as soon as it starts.`), from);
   }
+  const efficiencyLink = () => h("a", { class: "h-link", href: "#efficiency", "data-fk": "efficiency" }, "Efficiency →");
   /** The Overview's part. */
   function part() {
     const ws = onNow();
-    // Efficiency's link goes in this heading, at its right (BOB-376; design/BOB-359, `.h-link`).
-    return h("section", { class: "ov-agents" }, h("h2", null, "Agents running ", h("span", { class: "count" }, count(ws))), box(ws, false), queuedLine());
+    return h("section", { class: "ov-agents" }, h("div", { class: "h-row" }, h("h2", null, "Agents running ", h("span", { class: "count" }, count(ws))), efficiencyLink()), box(ws, false), queuedLine());
   }
 
   // ---------- when the others were last on ----------
@@ -197,8 +197,7 @@ export function agentPages(app) {
     const mine = (a) => pick === "all" || a.project === pick, on = every.filter(mine), off = rest.filter(mine);
     const seg = (v, label) => h("button", { type: "button", "aria-pressed": String(pick === v), "data-fk": `agents/${v}`, onclick: () => { state.agentsProject = v; render(); } }, label);
     return [
-      // Efficiency's place is at the right of this head (BOB-376; design/BOB-363/spec.md, "Agents").
-      h("div", { class: "p-top" }, h("h2", { class: "p-h" }, "Agents")),
+      h("div", { class: "p-top" }, h("h2", { class: "p-h" }, "Agents"), efficiencyLink()),
       keys.length > 1 ? h("div", { class: "seg projects", role: "group", "aria-label": "Project" }, seg("all", "All"), keys.map((p) => seg(p.key, p.name))) : null,
       h("section", { class: "ag-on-now" }, h("h2", null, "Running ", h("span", { class: "count" }, count(on))), box(on, true, pick === "all" ? "" : ` on ${projectName(pick)}`), queuedLine(pick === "all" ? null : pick)),
       state.refreshed === null ? null : h("section", { class: "ag-off" }, h("h2", null, "Not running ", h("span", { class: "count" }, off.length || "")), h("div", { class: "box" }, off.length
