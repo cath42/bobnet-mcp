@@ -427,7 +427,7 @@ a.wk:hover { border-color: var(--accent); } a.wk:focus-visible { outline: 2px so
 .lc .hv[hidden] { display: none; } .lc .hv line { stroke: var(--muted); } .lc .hv circle { fill: var(--text); } .lc .tip { min-width: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tk { position: relative; height: 12px; border-radius: 6px; background: color-mix(in srgb, var(--line) 75%, transparent); margin: 12px 0 28px; } .tk i { position: absolute; inset: 0 auto 0 0; border-radius: 6px; background: var(--accent); } [data-heavy="true"] > .tk i { background: var(--warn); }
 .tk u { position: absolute; top: -4px; bottom: -4px; width: 2.5px; margin-left: -1px; background: var(--text); border-radius: 2px; box-shadow: 0 0 0 1.5px var(--surface); text-decoration: none; } .tk u.two { background: var(--warn); }
-.tk span { position: absolute; top: 23px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 12px; color: var(--muted); }
+.tk span { position: absolute; top: 23px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 12px; color: var(--muted); } .tk .edge span { left: 0; transform: none; }
 .dt dl { margin: 0; } .dt dl > div { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 0 12px; align-items: baseline; padding: 9px 0; } .dt dl > div + div { border-top: 1px solid var(--line); }
 .dt dt { font-size: 13px; color: var(--muted); } .dt dd { margin: 0; font-size: 14px; overflow-wrap: anywhere; } .dt dd a { color: var(--accent); font-weight: 600; text-decoration: none; } .dt dd a:hover { text-decoration: underline; }
 .dt-i > .spawned { margin-bottom: 8px; } .rc { color: var(--accent); font-weight: 600; min-height: 44px; margin-top: 4px; } .dt-i > .actions { margin-top: 14px; }

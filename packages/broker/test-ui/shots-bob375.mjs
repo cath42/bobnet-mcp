@@ -41,7 +41,7 @@ function fakeBroker(state) {
   const rows = [
     row("helix", { usual: [usual("reviewer", "review", 31, 1.9), usual("builder", "build", 44, 1.6)] }),
     row("bobnet", { usual: [usual("builder", "build", 38, 2.4)], spent: [{ session: ref("BOB-359 build B2"), role: "builder", tokens: 1.4 * M, lost: 0 }] }),
-    row("toolshed", { usual: [usual("reviewer", "review", 3, 1)] }), row("fieldnotes"),
+    row("toolshed", { usual: [usual("reviewer", "review", 3, 1), usual("builder", "build", 12, 5.7)] }), row("fieldnotes"),
   ];
   /** `ctx`: [minutes ago, context in k], oldest first; the first is its first call. */
   const agent = (id, name, project, role, session, ctx, tokens, over = {}) => { const from = ctx[0][0] + 1; return { id, name, project, role, state: "running", task: "t", model: "claude-opus-5-5", effort: "high", checkpoint: null, started_at: iso(from), ended_at: null, last_event_at: iso(ctx.at(-1)[0]), tokens: tok(tokens * M), session, task_ref: null, task_refs: [],
@@ -54,6 +54,7 @@ function fakeBroker(state) {
     agent("w_h", "Howard", "helix", "builder", "HLX-57 build C", [[51, 22], [42, 41], [33, 56], [24, 71], [15, 80], [6, 88]], 1.2, { state: "waiting-approval", task: "The import runs in CI" }),
     agent("w_r", "Rosa", "helix", "builder", "HLX-57 build C", [[78, 23], [64, 44], [50, 58], [42, 73]], 1.4, { stalled: true, task: "The import's progress bar" }),
     agent("w_n", "Nils", "toolshed", "reviewer", "TSH-14 review 1", [[64, 27], [49, 45], [33, 62], [18, 80], [0, 93]], 2.4, { task: "Read the design against the criteria" }),
+    agent("w_b", "Bea", "toolshed", "builder", "TSH-14 build A", [[300, 30], [200, 90], [100, 118], [0, 140]], 56.1, { task: "Sign in by a link" }),
     agent("w_f", "Finn", "fieldnotes", "designer", "FLD-21 design 1", [[6, 24], [5, 41], [3, 58], [1, 66], [0, 71]], 0.3, { grew_10m: null, task: "Keep the last month on the phone" }),
   ];
   const mbp = [
@@ -129,7 +130,7 @@ const WIDTHS = { 360: 800, 390: 844, 768: 1024, 1024: 768, 1440: 900 };
 const SCREENS = [
   ["overview-agents", "", "#overview", ".ov-agents"], ["overview-none", "none", "#overview", ".ov-agents"], ["overview-long", "long", "#overview", ".ov-agents"],
   ["agents", "", "#agents", "#view"], ["agents-none", "none", "#agents", "#view"], ["agents-reading", "reading", "#agents", "#view"], ["agents-failed", "failed", "#agents", "#view"], ["agents-long", "long", "#agents", "#view"],
-  ["agent", "", "#agent/Luigi@mbp-1", "#view"], ["agent-waits-on-you", "", "#agent/Howard@ubu1", "#view"], ["agent-waits-on-lead", "", "#agent/Daisy@mbp-1", "#view"], ["agent-heavy", "", "#agent/Marvin@ubu1", "#view"], ["agent-stalled", "", "#agent/Rosa@ubu1", "#view"],
+  ["agent", "", "#agent/Luigi@mbp-1", "#view"], ["agent-waits-on-you", "", "#agent/Howard@ubu1", "#view"], ["agent-waits-on-lead", "", "#agent/Daisy@mbp-1", "#view"], ["agent-heavy", "", "#agent/Marvin@ubu1", "#view"], ["agent-ten-times", "", "#agent/Bea@ubu1", "#view"], ["agent-stalled", "", "#agent/Rosa@ubu1", "#view"],
   ["agent-idle-lead", "", "#agent/Mario@mbp-1", "#view"], ["agent-new", "", "#agent/Finn@ubu1", "#view"], ["agent-few", "", "#agent/Nils@ubu1", "#view"], ["agent-older-supervisor", "", "#agent/Tess@mbp-1", "#view"], ["agent-quiet-laptop", "", "#agent/Vera@mini-1", "#view"],
   ["agent-not-running", "", "#agent/Peach@mbp-1", "#view"], ["agent-usual-unread", "failed", "#agent/Luigi@mbp-1", "#view"],
 ];

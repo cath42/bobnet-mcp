@@ -273,15 +273,16 @@ export function agentPages(app) {
   }
 
   function spent(w) {
-    const t = tokensOf(w), few = t.n > 0 && t.n < ENOUGH, scale = Math.max(t.tokens, (t.usual ?? 0) * TWICE) * 1.12;
+    const t = tokensOf(w), few = t.n > 0 && t.n < ENOUGH, scale = Math.max(t.tokens, (t.usual ?? 0) * TWICE) * 1.12, at = (t.usual ?? 0) / scale;
     const say = !t.session ? "no usual outside a session" : !t.known ? t.why : !t.n ? "no usual to compare with yet" : few ? "too few sessions to compare with"
       : t.r >= 1.5 ? `${times(t.r)} times the usual` : t.r > 1.15 ? "a little over the usual" : t.r < 0.85 ? "under the usual so far" : "about the usual";
     const note = !t.known ? null : !t.n ? `No ${t.kind} session by ${by(w)} has closed in ${projectName(w.project)} in the last 30 days.`
       : few ? `Usual: ${t.n === 1 ? `the only ${t.kind} session` : `the middle of only ${t.n} ${t.kind} sessions`} by ${by(w)}. It takes ${ENOUGH} to compare.` : `Usual: the middle of the last ${t.n} ${t.kind} sessions by ${by(w)}.`;
+    // Far over the usual the two marks stand close: the second keeps its tick and not its word, on the narrowest bar (300 px) too.
     return h("section", { class: "dt-t", dataset: { heavy: String(!!t.heavy) } }, h("h3", null, t.known ? "Tokens this session" : "Tokens this run"),
       h("div", { class: "dt-f" }, h("span", { dataset: { tone: t.heavy ? "warn" : "" } }, h("b", null, fmtTokens(t.tokens)), say)),
-      t.n ? h("div", { class: "tk", "aria-hidden": "true" }, h("i", { style: `width:${pct(t.tokens, scale)}` }), h("u", { style: `left:${pct(t.usual, scale)}` }, h("span", null, `usual ${fmtTokens(t.usual)}`)),
-        few ? null : h("u", { class: "two", style: `left:${pct(t.usual * TWICE, scale)}` }, h("span", null, "twice"))) : null,
+      t.n ? h("div", { class: "tk", "aria-hidden": "true" }, h("i", { style: `width:${pct(t.tokens, scale)}` }), h("u", { class: at < 0.12 ? "edge" : null, style: `left:${pct(t.usual, scale)}` }, h("span", null, `usual ${fmtTokens(t.usual)}`)),
+        few ? null : h("u", { class: "two", style: `left:${pct(t.usual * TWICE, scale)}` }, at < 0.18 ? null : h("span", null, "twice"))) : null,
       note ? h("p", { class: "dt-n" }, note) : null,
       t.lost ? h("p", { class: "dt-n" }, `${plural(t.lost, "lost run")} in it: ${t.lost === 1 ? "its" : "their"} tokens aren’t known, nor counted here.`) : null,
       t.known && ov.error ? h("p", { class: "dt-n" }, `From ${clock(new Date(ov.at).toISOString())}: the board couldn’t be read again.`) : null);

@@ -66,7 +66,7 @@ describe("a line per running agent on the Overview (BOB-375 c1; AC 4, 17)", () =
     expect(texts("#running .ag-n")).toEqual(["Luigi BobNet · build B", "Mario BobNet · lead", "Rosa Helix · review 1"]);
     expect([li("Luigi").children.length, li("Luigi").querySelector("a")!.getAttribute("href"), state("Luigi")]).toEqual([1, "#agent/Luigi@mbp-1", ["working", "ok"]]);
     expect(text(".cm-n", li("Luigi"))).toBe("164k of context, 24k at the start");
-    expect([...li("Luigi").querySelectorAll(".cm-b > *")].map((x) => [x.className, x.getAttribute("style")])).toEqual([["now", "width:68.3%"], ["start", "width:10.0%"], ["", "left:62.5%"], ["r", "left:83.3%"]]);
+    expect([...li("Luigi").querySelectorAll(".cm-b > *")].map((x) => [x.className, x.getAttribute("style")!.replace(/[ ;]/g, "")])).toEqual([["now", "width:68.3%"], ["start", "width:10.0%"], ["", "left:62.5%"], ["r", "left:83.3%"]]);
     expect(text(".key-l")).toBe("Context: where it started, and now. The ticks are 150k and 200k.");
     // Efficiency is BOB-376's.
     expect(view().querySelector('a[href^="#efficiency"]')).toBeNull();
@@ -298,6 +298,9 @@ describe("an agent's page (BOB-375 c3; AC 6, 7)", () => {
     };
     const u = (n: number, tokens = 1.9 * M) => [usual(n, tokens, "reviewer", "review")], note = "Usual: the middle of the last 31 review sessions by a reviewer.";
     expect(await says(4.9 * M, u(31))).toEqual(["Tokens this session", "4.9M2.5 times the usual", note, ["usual 1.9M", "twice"], "true"]);
+    // Far over, "twice" would stand on the usual's word: its tick stays, its word goes.
+    expect((await says(9 * M, u(31)))[3]).toEqual(["usual 1.9M", "twice"]);
+    expect([(await says(19 * M, u(31)))[3], view().querySelectorAll(".tk u").length, view().querySelector(".tk .edge") !== null]).toEqual([["usual 1.9M"], 2, true]);
     expect((await says(2 * M, u(31)))[1]).toBe("2.0Mabout the usual");
     expect((await says(2.4 * M, u(31)))[1]).toBe("2.4Ma little over the usual");
     expect((await says(1 * M, u(31)))[1]).toBe("1.0Munder the usual so far");
