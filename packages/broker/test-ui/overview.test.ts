@@ -117,7 +117,8 @@ describe("the week (BOB-374 c1; AC 1, 6, 17)", () => {
   it("stands on top of Usage, where it leads nowhere, whatever Usage's own read says", async () => {
     world.laptops = [laptop("mbp-1", { weekly: weekly(0.62, 122.667) })];
     await open("#usage");
-    const wk = view().firstElementChild!;
+    expect(view().firstElementChild!.classList.contains("band")).toBe(true);
+    const wk = view().children[1]!;
     expect([wk.tagName, wk.className, wk.hasAttribute("href"), text(".wk-say", wk)]).toEqual(["DIV", "wk", false, "This week On pace lands near 85% at the reset, Sat 08:16"]);
   });
 });

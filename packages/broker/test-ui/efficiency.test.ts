@@ -50,13 +50,13 @@ const pressed = () => texts('.ef-s [aria-pressed="true"]');
 describe("where it opens from (BOB-376 c1)", () => {
   it("is beside the Overview's Agents running and in the Agents screen's head, and leads back to Agents", async () => {
     await open("#overview");
-    expect([text(".ov-agents h2"), view().querySelector(".ov-agents .h-row > a")!.getAttribute("href"), text(".ov-agents .h-link")]).toEqual(["Agents running", "#efficiency", "Efficiency →"]);
+    expect([text(".ov-agents h2"), view().querySelector(".ov-agents .h-row > a")!.getAttribute("href"), text(".ov-agents .h-link")]).toEqual(["Agents running", "#efficiency", "Efficiency"]);
     // It is read only when it opens.
     expect(sent("efficiency")).toHaveLength(0);
     await go("#agents");
-    expect([view().querySelector(".p-top > .h-link")!.getAttribute("href"), text(".p-top")]).toEqual(["#efficiency", "AgentsEfficiency →"]);
+    expect([view().querySelector(".p-top > .h-link")!.getAttribute("href"), text(".p-top")]).toEqual(["#efficiency", "AgentsEfficiency"]);
     await go("#efficiency");
-    expect([text("h2"), text(".pg-h p"), text(".back"), view().querySelector(".back")!.getAttribute("href")]).toEqual(["Efficiency", "How much work came back, by how the agent was set up. Last 30 days, every project.", "‹ Agents", "#agents"]);
+    expect([text("h2"), text(".pg-h p"), text(".back"), view().querySelector(".back")!.getAttribute("href")]).toEqual(["Efficiency", "How much work came back, by how the agent was set up. Last 30 days, every project.", "Agents", "#agents"]);
     expect([document.querySelector('#tabs [aria-current="page"]')!.textContent, view().classList.contains("wide")]).toEqual(["Agents", true]);
     expect(sent("efficiency").map((f) => f.op)).toEqual([{ op: "efficiency", days: 30 }]);
   });

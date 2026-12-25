@@ -85,7 +85,7 @@ describe("a project's page (BOB-182)", () => {
     expect(location.hash).toBe("#project/helix/progress");
     expect(sent("project").map((f) => f.op)).toEqual([{ op: "project", project: "helix", days: 14, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }]);
     expect(sent("usage").map((f) => [f.op!["project"], f.op!["days"]])).toEqual([["helix", 14]]);
-    expect(text(".p-top .back")).toBe("‹ Overview");
+    expect(text(".p-top .back")).toBe("Overview");
     expect(text(".p-h")).toBe("Helix");
     expect(text(".p-title .muted")).toBe("Lead LeadLAND, on mbp-1. Product owner PoLAND");
     expect(texts(".prog h3")).toEqual(["Current release", "Needs you 2", "Agents running 1", "Features in R2 5", "Sessions last 14 days", "Checks", "Lands last 24 hours", "Settled by itself last 14 days", "Usage last 14 days"]);

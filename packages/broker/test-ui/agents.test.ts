@@ -176,7 +176,7 @@ describe("the Agents screen (BOB-375 c2; AC 16, 17)", () => {
       ["Peach", "BobNet", "mbp-1", "last on 3 d ago BOB-188 design 1"], ["Toad", "BobNet", "mbp-1", "last on 9 d ago outside a session"], ["Kamek", "Helix", "ubu1", "not on in the last 14 days"],
     ]);
     // Laptops and rules from the foot, Efficiency from the head.
-    expect([view().lastElementChild!.getAttribute("href"), text(".lap-l b"), text('.p-top a[href="#efficiency"]')]).toEqual(["#laptops", "Laptops and rules", "Efficiency →"]);
+    expect([view().lastElementChild!.getAttribute("href"), text(".lap-l b"), text('.p-top a[href="#efficiency"]')]).toEqual(["#laptops", "Laptops and rules", "Efficiency"]);
     // One project's.
     await click([...view().querySelectorAll(".seg.projects button")].find((b) => b.textContent === "Helix"));
     expect([text("#running"), texts("#others b")]).toEqual(["No agent is running on Helix. One shows here as soon as it starts.", ["Piet", "Kamek"]]);
@@ -218,7 +218,7 @@ describe("an agent's page (BOB-375 c3; AC 6, 7)", () => {
       { pending: [perm("r_2", "w_1", "Luigi", "orchestrator"), perm("r_1", "w_1", "Luigi", "human")] }));
     await go(li("Luigi").querySelector("a")!.getAttribute("href")!);
     expect($("tabs").querySelector("[aria-current]")!.textContent).toBe("Agents");
-    expect([text(".pg .back"), text(".p-h"), text(".o-st"), text(".pg-h p")]).toEqual(["‹ Agents", "Luigi", "waits on you", "BobNet · engineer · on mbp-1"]);
+    expect([text(".pg .back"), text(".p-h"), text(".o-st"), text(".pg-h p")]).toEqual(["Agents", "Luigi", "waits on you", "BobNet · engineer · on mbp-1"]);
     expect(flags()).toEqual([["context", "warn", "context over 150k"], ["growth", "warn", "growing fast, +46k in 10 min"]]);
     expect([...view().querySelectorAll(".dt > *")].map((x) => x.className.split(" ")[0])).toEqual(["dt-ask", "dt-lead", "dt-c", "dt-t", "dt-i"]);
     expect([text(".dt-ask"), view().querySelector(".dt-ask")!.getAttribute("href")]).toEqual(["Waits on you for 6 min Luigi wants Bash: git push Answer →", "#needs/r_1"]);

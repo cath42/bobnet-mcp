@@ -72,7 +72,7 @@ describe("the library's page (spec §4-§8)", () => {
     // The home reads only the index: no section's texts.
     expect(sent("library_page")).toEqual([]);
     expect(text(".p-top .fresh")).toMatch(/^As of main at 1c83f2b, 26 Nov \d\d:34 · checked 4 min ago from mbp-1$/);
-    expect([text(".p-h"), text(".back"), view().querySelector(".back")!.getAttribute("href")]).toEqual(["Toolshed's library", "‹ Toolshed", "#project/toolshed/progress"]);
+    expect([text(".p-h"), text(".back"), view().querySelector(".back")!.getAttribute("href")]).toEqual(["Toolshed's library", "Toolshed", "#project/toolshed/progress"]);
     expect(texts("#tabs [aria-current]", document)).toEqual(["Overview"]);
   });
 

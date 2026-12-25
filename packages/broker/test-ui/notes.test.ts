@@ -111,6 +111,13 @@ describe("backticks in an ask's words (2.5)", () => {
     none();
   });
 
+  it("a flag of 24 characters or fewer is never broken over two lines; a longer one and one with a space may be (BOB-403)", async () => {
+    waits = [wait("Q-1", { text: "Is `--report` or `certs/a-name-that-is-longer` or `git push` meant?" })];
+    await open("#needs");
+    expect([...view().querySelectorAll(".l-t code")].map((x) => x.className)).toEqual(["tick one", "tick", "tick"]);
+    expect(readFileSync(join(import.meta.dirname, "../public/style.css"), "utf8")).toContain("code.tick.one { white-space: nowrap; }");
+  });
+
   it("a command is shown as it runs, its own backticks too; a question an agent asks has them as code", async () => {
     const ask = (id: string, over: Record<string, unknown>) => ({ id, worker_id: "w_1", name: "Luigi", tier: "human", created_at: iso(6), ...over });
     const cmd = "echo `whoami` && rm `x`";
@@ -174,11 +181,11 @@ describe("the page hears nothing (n1, n3)", () => {
 
   it("Laptops says when it last heard and nothing about now", async () => {
     await open("#laptops");
-    const heads = () => texts("h2").slice(0, 2), status = () => [...view().querySelectorAll("#agents tbody tr")].map((r) => [r.querySelector(".dot")!.className, ...[1, 2].map((i) => r.children[i]!.textContent!.replace(/\s/g, " "))]);
-    expect([heads(), text("#laptops .meta")!.includes("up 2 h")]).toEqual([["Laptops", "Agents 2 online of 3"], true]);
+    const heads = () => texts("h2").slice(0, 3), status = () => [...view().querySelectorAll("#agents tbody tr")].map((r) => [r.querySelector(".dot")!.className, ...[1, 2].map((i) => r.children[i]!.textContent!.replace(/\s/g, " "))]);
+    expect([heads(), text("#laptops .meta")!.includes("up 2 h")]).toEqual([["Laptops and rules", "Laptops", "Agents 2 online of 3"], true]);
     expect(status()).toEqual([["dot on", "building", "3 h"], ["dot on", "", "1 h 30 min"], ["dot", "last seen 3 h ago", "–"]]);
     await drop(20);
-    expect(heads()).toEqual(["Laptops", "On BobNet 3"]);
+    expect(heads()).toEqual(["Laptops and rules", "Laptops", "On BobNet 3"]);
     expect(text("#laptops .badge")).toBe("not known");
     expect(text("#laptops .meta")).toContain("reported at 11:00");
     expect(text("#laptops .meta")).not.toMatch(/\bup\b|ago/);

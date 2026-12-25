@@ -49,6 +49,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+------------------------------------------------------------------------------
 
 Instrument Sans 1.000 (instrument-sans-1.000.woff2), variable, weights 400 to 700, cut down to Latin, from github.com/Instrument/instrument-sans
 

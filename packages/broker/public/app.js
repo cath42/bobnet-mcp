@@ -129,7 +129,7 @@ let toastTimer = null;
 function toast(text, ok = true, undo = null, keep = false) {
   const el = $("toast");
   // `keep`: it stays until closed or the next tab change (BOB-33: I'm caught up's Undo).
-  el.replaceChildren(text, undo ? button("Undo", "undo", () => { el.hidden = true; undo(); }) : "", keep ? button("×", "close-t", () => (el.hidden = true)) : "");
+  el.replaceChildren(ok === true ? "" : ui.icon("alert"), h("span", null, text), undo ? button("Undo", "undo", () => { el.hidden = true; undo(); }) : "", keep ? button("×", "close-t", () => (el.hidden = true)) : "");
   el.querySelector(".close-t")?.setAttribute("aria-label", "Close");
   el.dataset.ok = String(ok);
   el.dataset.keep = String(keep);
@@ -262,6 +262,8 @@ const boardError = () => ov.error ?? (svc.projects ? null : svc.error);
 /** Before the list of projects is read: that it is being read, or why it couldn't be. */
 const unread = () => (svc.error ? boardDown(svc.error) : ui.reading());
 /** No project to show: the list isn't read yet, or has none. */
+/** An address of a project where there is none, or none is read. */
+const noProject = () => ui.screen({ up: ["#overview", "Overview"], title: "Projects" }, { body: [noProjects()] });
 const noProjects = () => (svc.projects ? ui.empty("No project's board is in the service yet.") : unread());
 // ---------- The steps view: a feature in the service, its sessions, outcomes and tasks (BOB-4) ----------
 
@@ -312,10 +314,12 @@ function featureRoute() {
   const p = ps.find((x) => a.startsWith(`${x.prefix}-`)) ?? ps.find((x) => x.draft_prefix && a.startsWith(`${x.draft_prefix}-`));
   return p ? { p, ref: a } : null;
 }
+/** A feature before it is read, or that isn't there: its ref on the band, and what is known. */
+const early = (p, ref, what) => ui.screen({ up: p ? [tabHref(p.key, "features"), `${p.name}'s features`] : ["#overview", "Overview"], title: ref }, { body: [what] });
 function viewFeature() {
-  if (!svc.projects) return [unread()];
+  if (!svc.projects) return early(null, hashPath().at(-1), unread());
   const route = featureRoute();
-  return route ? viewServiceFeature(route.p, route.ref) : [ui.empty(`No project on BobNet has a feature ${hashPath().slice(1).join("/")}.`, null, { act: h("a", { href: "#features" }, "Features") })];
+  return route ? viewServiceFeature(route.p, route.ref) : early(null, hashPath().at(-1), ui.empty(`No project on BobNet has a feature ${hashPath().slice(1).join("/")}.`, null, { act: h("a", { href: "#features" }, "Features") }));
 }
 
 /** A feature's link: with its project when its board is in the service. */
@@ -504,13 +508,13 @@ function viewServiceFeature(p, ref) {
   const id = `${p.key}/${ref}`, fd = feats.get(id);
   if (!fd && !featLoading.has(id)) loadFeature(p.key, ref);
   if (!ov.waits && !ov.loading && !ov.error) loadOverview();
-  if (!data || (!fd?.item && !fd?.error)) return [ui.reading()];
+  if (!data || (!fd?.item && !fd?.error)) return early(p, ref, ui.reading());
   const f = data.features.find((x) => x.ref === ref || x.ref === fd?.item?.ref);
   // There is no such feature only when the board's list is fresh and read without error (Toad, review E minor 2).
-  if (!f && data.error) return [roadmapDown(p.key, data)];
-  if (!f && (data.stale || svc.loading.has(p.key))) return [ui.reading()];
-  if (!f) return [ui.empty(`No feature ${ref} in ${p.name}.`)];
-  if (!fd.item) return [boardDown(fd.error)];
+  if (!f && data.error) return early(p, ref, roadmapDown(p.key, data));
+  if (!f && (data.stale || svc.loading.has(p.key))) return early(p, ref, ui.reading());
+  if (!f) return early(p, ref, ui.empty(`No feature ${ref} in ${p.name}.`));
+  if (!fd.item) return early(p, ref, boardDown(fd.error));
   const r = data.releases.find((x) => x.ref === f.release);
   const st = featureState(f), on = onFeature(p.key, f.ref);
   const sessions = fd.sessions;
@@ -537,7 +541,7 @@ function viewServiceFeature(p, ref) {
       f.status === "Done" && open.length ? unticked(p, id, f, open) : null,
       fd.error ? boardDown(`Showing what it last said. ${fd.error}`) : null,
       nx ? nextBanner(nx) : null,
-      on.length ? ui.section("On it now", { cls: "card on-now", id: "on-now", flush: true },
+      on.length ? ui.section("On it now", { cls: "on-now", id: "on-now", card: true, level: 2 },
         h("ul", { class: "lines" }, on.map((w) => {
           const ss = sessions.find((x) => sessionKey(x) === w.session), run = runOf(w);
           const refs = taskRefs(w, f, tasks);
@@ -724,7 +728,7 @@ function stepItem(p, f, ss, sessions, tasks, last, runOf) {
   const loose = waitingRuns(ss).filter((r) => !agents.some((w) => w.id === r.worker));
   return h("li", { class: "step", id: stepId(ss), dataset: { kind: ss.kind, state: st } }, h("span", { class: "dot2", "aria-hidden": "true" }),
     h("div", { class: "card" },
-      h("div", { class: "top" }, h("span", { class: "kind" }, ss.kind), h("b", null, ss.label), h("span", { class: "when" }, span(ss.started_at, ss.ended_at)), ui.standing("session", st)),
+      h("div", { class: "top" }, ui.work(ss.kind), h("b", null, ss.label), h("span", { class: "when" }, span(ss.started_at, ss.ended_at)), ui.standing("session", st)),
       c ? h("div", { class: "outcome" },
         h("span", { class: "need", dataset: { need: c.need } }, `need: ${c.need}`, c.waits_on.length ? ` (${c.waits_on.join(", ")})` : ""),
         h("span", null, `${plural(c.blockers.length, "blocker")} · ${plural(c.majors.length, "major")}`),
@@ -1059,7 +1063,7 @@ function featureLi(key, data, f) {
   const waits = (ov.waits ?? []).filter((w) => w.project === key && (w.feature === f.ref || w.holds.items.includes(f.ref))).map((w) => w.ref);
   return h("li", { class: st === "done" ? "done" : st === "open" ? "is-open" : null, dataset: { ref: f.ref } },
     h("a", { class: "id", href: featureHref(key, f.ref) }, f.ref), h("a", { class: "ft", href: featureHref(key, f.ref) }, f.title),
-    h("span", { class: "fs" }, ui.standing("feature", st), " ", whereStands(f), on.length ? h("span", { class: "on-t" }, " · ", whoNames(on), " on it") : null,
+    h("span", { class: "fs" }, ui.standing("feature", st), whereStands(f, true), on.length ? h("span", { class: "on-t" }, " · ", whoNames(on), " on it") : null,
       h("span", { class: "muted" }, ` · ${r ? releaseName(r) : "Not in a release"}`),
       waits.length ? h("span", { class: "warn-t" }, ` · waits on you: ${upTo2(waits)}`) : null));
 }
@@ -1855,7 +1859,7 @@ function needItem(x, { compact = false, page = false, project = true } = {}) {
   ].filter(Boolean) : [];
   const unchanged = !compact && w ? staleSpan(w) : null;
   const act = compact ? null : p ? answerToggle(id, ANSWER_VERB.permission) : ANSWER_VERB[w.kind] ? answerToggle(id, ANSWER_VERB[w.kind]) : waitLink(w);
-  return h("li", { id: `w-${id}`, class: `need${open ? " open" : ""}${compact ? " compact" : ""}`, dataset: { id, ref: p ? p.id : w.ref, kind: p ? "permission" : w.kind, blocking: String(!!x.blocking) } },
+  return h("li", { id: `w-${id}`, class: `need${open ? " open" : ""}${compact ? " compact" : ""}`, dataset: { id, ref: p ? p.id : w.ref, kind: p ? "permission" : w.kind, blocking: String(!!x.blocking), tier: tierOf(x) } },
     h("span", { class: "n-b" }, ui.kind(st, label), w ? h("span", { class: "id" }, w.ref) : null),
     h("span", { class: "l-h" },
       h("span", { class: "l-t", id: `t-${id}`, role: "button", tabindex: "0", "aria-expanded": String(open), title: open ? null : "Show all",
@@ -3368,16 +3372,17 @@ function totalLine(runs) {
 /** A release by its ref and title, which often starts with it: "R2 Edit and audit". */
 const releaseName = (r) => (r.title.startsWith(r.ref) ? r.title : `${r.ref} ${r.title}`);
 /** Where a feature stands, in words (spec 2.6): a done one when, an open one what is left, a Ready or a Draft one what it has. */
-function whereStands(f) {
+function whereStands(f, after = false) {
+  const said = (word) => (after ? ", " : `${word} · `);
   const c = f.own ?? f.progress, t = f.tasks ?? { done: 0, total: 0 }, left = c.total - c.checked, tasks = t.total - t.done;
-  if (f.status === "Done") return h("span", { class: "muted" }, f.done_at ? `done ${day(f.done_at)}` : "done");
+  if (f.status === "Done") return h("span", { class: "muted" }, after ? f.done_at && ` ${day(f.done_at)}` : f.done_at ? `done ${day(f.done_at)}` : "done");
   // An open feature reads as open whatever its status (spec 2.6; Daisy, review E minor 2).
   if (f.status === "Draft" && !f.open_since) {
-    return h("span", { class: "muted" }, "draft · ", !c.total ? "no criteria yet" : c.checked ? `${left} of ${plural(c.total, "criterion", "criteria")} left` : `${plural(c.total, "criterion", "criteria")} written`);
+    return h("span", { class: "muted" }, said("draft"), !c.total ? "no criteria yet" : c.checked ? `${left} of ${plural(c.total, "criterion", "criteria")} left` : `${plural(c.total, "criterion", "criteria")} written`);
   }
-  if (f.status === "Ready" && !f.open_since) return h("span", { class: "muted" }, `ready · ${c.total ? `${plural(left, "criterion", "criteria")} to meet` : "no criteria yet"}`);
-  if (!left && !tasks) return h("span", { class: "left" }, c.total ? `${c.total === 1 ? "its criterion is" : `all ${c.total} criteria are`} met` : "no criteria yet");
-  return h("span", { class: "left" }, [c.total ? `${left} of ${plural(c.total, "criterion", "criteria")}` : null, t.total ? `${tasks} of ${plural(t.total, "task")}` : null].filter(Boolean).join(" and "), " left");
+  if (f.status === "Ready" && !f.open_since) return h("span", { class: "muted" }, `${said("ready")}${c.total ? `${plural(left, "criterion", "criteria")} to meet` : "no criteria yet"}`);
+  if (!left && !tasks) return h("span", { class: "left" }, after ? " " : null, c.total ? `${c.total === 1 ? "its criterion is" : `all ${c.total} criteria are`} met` : "no criteria yet");
+  return h("span", { class: "left" }, after ? " " : null, [c.total ? `${left} of ${plural(c.total, "criterion", "criteria")}` : null, t.total ? `${tasks} of ${plural(t.total, "task")}` : null].filter(Boolean).join(" and "), " left");
 }
 /** Who ran last in a project with nobody running: from the laptops' reports and boards, and from its page's sessions when they are read. */
 function lastRun(key, page = null) {
@@ -3482,8 +3487,7 @@ function viewLaptops() {
   const peers = [...state.peers].sort((a, c) => Number(c.online) - Number(a.online) || a.address.localeCompare(c.address));
   // Before the first read there is nothing to say of them, not even none.
   const unheard = state.refreshed === null, cut = cutOff();
-  return ui.screen({ title: "Laptops and rules" }, { banners: cutBanner(), body: [
-    h("p", { class: "note", style: "margin:0" }, "The laptops' supervisors, the agents on BobNet, and the rules for every project."),
+  return ui.screen({ up: ["#agents", "Agents"], title: "Laptops and rules", sub: h("p", null, "The laptops' supervisors, the agents on BobNet, and the rules for every project.") }, { banners: cutBanner(), body: [
     ui.section("Laptops", {}, h("div", { class: "cards", id: "laptops" },
       state.laptops.size ? [...state.laptops.values()].map(laptopCard) : unheard ? ui.reading("Reading the laptops…", "cards", 2) : ui.empty("No laptop has reported in the last 30 days.", null, { at: "cards", ic: "laptop" }))),
     ui.section(cut ? "On BobNet" : "Agents", { n: unheard ? "" : cut ? peers.length : `${peers.filter((p) => p.online).length} online of ${peers.length}`, countId: "agents-count" },
@@ -3607,8 +3611,14 @@ const VIEWS = {
   overview: [overview.view, "overview"], agents: [agentViews.viewAgents, "agents"], agent: [agentViews.viewAgent, "agents"], efficiency: [efficiency.view, "agents"], needs: [viewNeeds, "needs"], usage: [viewUsage, "usage"],
   project: [pages.view, "overview"], library: [pages.viewLibrary, "overview"], feature: [viewFeature, "overview"], laptops: [viewLaptops, "agents"],
   // Of the project last looked at, once the projects are read and say which.
-  roadmap: [() => [noProjects()], "overview"], features: [() => [noProjects()], "overview"], triage: [() => [noProjects()], "overview"],
+  roadmap: [noProject, "overview"], features: [noProject, "overview"], triage: [noProject, "overview"],
 };
+// The header's icons, from the one set.
+document.querySelector("header h1 a").prepend(ui.logo());
+$("capture-open").prepend(ui.icon("plus"));
+for (const [i, name] of ["overview", "agents", "hand", "usage"].entries()) $("tabs").children[i].prepend(ui.icon(name));
+// What was measured before the typeface came is measured again: a folded text, a graph's width.
+void document.fonts?.ready.then(() => { measureAsks(); scheduleRender(); });
 const viewName = () => (VIEWS[hashPath()[0]] ? hashPath()[0] : "overview");
 /** The screen that shows: a view, or on a project's page its tab. */
 const screen = () => (viewName() === "project" ? pages.route().tab : viewName());
@@ -3624,16 +3634,18 @@ function render() {
   document.title = "BobNet";
   if (v === "project" || v === "library") lookedAt(hashPath()[1]);
   for (const a of $("tabs").querySelectorAll("a")) a.getAttribute("href") === `#${under}` ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+  // Every screen is one width now; a test names the class.
+  $("view").classList.add("wide");
   // Nothing waits: the count leaves the tab.
   $("needs-n").textContent = (!pageLate() && waitCount()) || "";
   drawConn();
   // Capture always has a project (Casper, 2026-11-13): only once the service has one.
   $("capture-open").hidden = !svc.projects?.length;
-  $("view").classList.toggle("wide", ["overview", "agents", "agent", "efficiency", "feature", "usage", "project", "library"].includes(v));
   // The find box keeps its place and caret while he types and while the laptops report: what it finds is drawn under it.
   const find = document.activeElement;
   if (screen() === "features" && find?.id === "find") {
-    $("features-list")?.replaceWith(h("div", null, ...draw().filter(Boolean)).querySelector("#features-list"));
+    const list = h("div", null, ...draw().filter(Boolean)).querySelector("#features-list");
+    keepSegs(() => $("features-list")?.replaceWith(list));
     return;
   }
   // The answer box he is typing in keeps its focus and caret across a draw.
@@ -3641,7 +3653,8 @@ function render() {
   const at = box?.selectionStart;
   // So does a control that names itself (a graph's bar, its detail's buttons): a live frame must not take the keyboard's place.
   const fk = document.activeElement?.getAttribute?.("data-fk");
-  drawView(draw().filter(Boolean));
+  const els = draw().filter(Boolean);
+  keepSegs(() => drawView(els));
   drawnLate = lateNow();
   // Before the focus goes back: its line can have it.
   agentViews.drawn();
@@ -3667,6 +3680,36 @@ function drawView(els) {
   keep.before(...els.slice(0, at));
   keep.after(...els.slice(at + 1));
 }
+/** What is chosen of a "one of a few", and its word without the count, which changes. */
+const chosenIn = (seg) => seg.querySelector(':scope > :is([aria-pressed="true"], [aria-current])');
+const chosenWord = (seg) => chosenIn(seg)?.textContent.trim().replace(/\s+\d+$/, "");
+/** Brings what is chosen into view inside its "one of a few", its neighbour's edge beside it; the page itself doesn't move. */
+function showChosen(seg) {
+  const on = chosenIn(seg);
+  if (!on) return;
+  const room = seg.getBoundingClientRect(), it = on.getBoundingClientRect(), edge = 24;
+  if (it.left < room.left + edge) seg.scrollLeft -= room.left + edge - it.left;
+  else if (it.right > room.right - edge) seg.scrollLeft += Math.min(it.right - room.right + edge, it.left - room.left - edge);
+}
+/** The screen whose "one of a few" stand in the page. */
+let segsOf = "";
+/** Draws, and each "one of a few" that scrolls stands where he left it; one whose choice is another, or that wasn't there, shows its choice. */
+function keepSegs(draw) {
+  // A day or a panel opened on Usage is the same screen.
+  const here = hashPath().slice(0, viewName() === "usage" ? 2 : 3).join("/"), was = new Map();
+  /** Each with its name: its class, its label, and which of those it is. */
+  const segs = () => { const n = {}; return [...$("view").querySelectorAll(".seg")].map((seg) => { const id = `${seg.className} ${seg.getAttribute("aria-label")}`; n[id] = (n[id] ?? 0) + 1; return [`${id} ${n[id]}`, seg]; }); };
+  if (here === segsOf) for (const [id, seg] of segs()) was.set(id, { left: seg.scrollLeft, word: chosenWord(seg) });
+  draw();
+  segsOf = here;
+  for (const [id, seg] of segs()) {
+    const old = was.get(id);
+    if (old) seg.scrollLeft = old.left;
+    if (!old || old.word !== chosenWord(seg)) showChosen(seg);
+  }
+}
+// One that marks its choice without a draw (the library's cards).
+$("view").addEventListener("click", (e) => { const seg = e.target.closest?.(".seg"); if (seg?.isConnected) showChosen(seg); });
 /** Focuses the control a redraw made in the place of the one that had `fk`, where the page is scrolled. */
 function focusKey(fk) {
   [...$("view").querySelectorAll("[data-fk]")].find((el) => el.getAttribute("data-fk") === fk)?.focus({ preventScroll: true });

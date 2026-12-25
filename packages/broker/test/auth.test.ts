@@ -31,7 +31,7 @@ describe("Worker auth", () => {
     expect(md.headers.get("content-type")).toMatch(/javascript/);
     expect((await get("/vendor/mermaid-11.17.2.min.js")).headers.get("cache-control")).toBe("private, max-age=31536000, immutable");
     const font = await get("/vendor/instrument-sans-1.000.woff2");
-    expect([font.status, font.headers.get("cache-control"), (await font.arrayBuffer()).byteLength]).toEqual([200, "private, max-age=31536000, immutable", 30_092]);
+    expect([font.status, font.headers.get("content-type"), font.headers.get("cache-control"), (await font.arrayBuffer()).byteLength]).toEqual([200, "font/woff2", "private, max-age=31536000, immutable", 30_092]);
     const licences = await (await get("/vendor/LICENSES.txt")).text();
     expect(licences).toContain("Copyright 2022 The Instrument Sans Project Authors");
     expect(licences).toContain("SIL OPEN FONT LICENSE Version 1.1");

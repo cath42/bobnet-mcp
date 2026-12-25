@@ -79,7 +79,8 @@ describe("what a Done feature closed without (BOB-186 c1)", () => {
     await settle(400);
     expect(view().querySelector(".unticked")).toBeNull();
     expect(text("#feature-head .stands")).toBe("2 of 3 criteria and 5 of 14 tasks left");
-    expect(texts(".crit-list li")).toEqual(["✓AC 1 The use-case map", "○AC 2 The prototype", "○DoD 1 Landed"]);
+    expect(texts(".crit-list li")).toEqual(["AC 1 The use-case map", "AC 2 The prototype", "DoD 1 Landed"]);
+    expect([...view().querySelectorAll(".crit-list li .mark")].map((m) => m.getAttribute("aria-label"))).toEqual(["met", "open", "open"]);
     expect(text(".crit-list p")).toBe("1 of 3 criteria met");
   });
 });
@@ -103,19 +104,21 @@ describe("criteria dropped, moved and acted on Casper's ruling (ADR 0018; BOB-26
     await open("#feature/bobnet/BOB-121");
     expect(text(".crit-list p")).toBe("2 of 3 criteria met");
     expect(texts(".crit-list li")).toEqual([
-      "✓AC 1 The use-case map",
-      "✓AC 4 Seen on a phonechecked on your words: Q-31 Yes, it reads well · by Peach",
-      "○DoD 1 Landed",
-      `–AC 2 Casper accepts the prototypemoved to BOB-60 AC 3moved on your words: ${WORDS} (Riker's session, relayed by poe, 2026-11-28 19:56) · by Riker`,
-      "–AC 3 A second lookdropped: Same as AC 1",
+      "AC 1 The use-case map",
+      "AC 4 Seen on a phonechecked on your words: Q-31 Yes, it reads well · by Peach",
+      "DoD 1 Landed",
+      `AC 2 Casper accepts the prototypemoved to BOB-60 AC 3moved on your words: ${WORDS} (Riker's session, relayed by poe, 2026-11-28 19:56) · by Riker`,
+      "AC 3 A second lookdropped: Same as AC 1",
     ]);
+    expect([...view().querySelectorAll(".crit-list li .mark")].map((m) => m.getAttribute("aria-label"))).toEqual(["met", "met", "open", "moved", "dropped"]);
     const dropped = [...view().querySelectorAll(".crit-list li[data-dropped='true']")];
     expect(dropped.map((li) => li.querySelector(".mark")!.getAttribute("aria-label"))).toEqual(["moved", "dropped"]);
     expect(dropped[0]!.querySelector("a")!.getAttribute("href")).toBe("#feature/bobnet/BOB-60");
     await go("#feature/bobnet/BOB-60");
     await settle(400);
     const moved = view().querySelectorAll(".crit-list li")[2]!;
-    expect(moved.textContent).toBe("○AC 3 Casper accepts the prototypefrom BOB-121 AC 2");
+    expect(moved.textContent).toBe("AC 3 Casper accepts the prototypefrom BOB-121 AC 2");
+    expect(moved.querySelector(".mark")!.getAttribute("aria-label")).toBe("open");
     expect(moved.querySelector("a")!.getAttribute("href")).toBe("#feature/bobnet/BOB-121");
   });
 
@@ -327,7 +330,8 @@ describe("an item's own words, and a task opened (BOB-340)", () => {
     expect(row().querySelector("button.tt")!.getAttribute("aria-expanded")).toBe("true");
     expect(text(".t-more .doc", row())).toBe("Put the note under the form.");
     expect(text(".t-more .doc strong", row())).toBe("the note");
-    expect(texts(".t-more .crit-list li", row())).toEqual(["✓AC 1 It reads well"]);
+    expect(texts(".t-more .crit-list li", row())).toEqual(["AC 1 It reads well"]);
+    expect(row().querySelector(".t-more .mark")!.getAttribute("aria-label")).toBe("met");
     await click(row());
     expect(row().querySelector(".t-more")).toBeNull();
   });

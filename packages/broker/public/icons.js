@@ -74,7 +74,7 @@ export const STATE = {
 export function iconsOn(h, s) {
   const draw = (shapes, attrs) => s("svg", { "aria-hidden": "true", ...attrs }, ...shapes.map(([tag, x]) => s(tag, x)));
   const icon = (name, cls = "") => draw(ICONS[name], { class: `i${cls ? ` ${cls}` : ""}`, viewBox: "0 0 24 24" });
-  const logo = () => draw(MARK, { class: "mark", viewBox: "0 0 32 32" });
+  const logo = () => draw(MARK, { class: "logo", viewBox: "0 0 32 32" });
   /** A state's disc with its icon: `size` s 20, m 28, l 36. The word stands beside it. */
   const mark = (state, size = "m") => { const [tone, name] = STATE[state]; return h("span", { class: `mk mk-${size}`, dataset: { t: tone }, "aria-hidden": "true" }, name && icon(name)); };
   return { icon, logo, mark };

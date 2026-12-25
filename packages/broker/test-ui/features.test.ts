@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { $, changed, click, go, iso, open, project, refuse, report, settle, snapshot, text, texts, view, worker, world, type Op } from "./page.ts";
 
 // Features (BOB-185; BOB-121 AC9): a project's features from the board service, by state and by words.
@@ -54,11 +54,11 @@ describe("Features (BOB-185)", () => {
     expect(texts(".flist.big .fs")).toEqual([
       "open 1 of 1 criterion left · R2 One orchestrator",
       "open 14 of 20 criteria left · Luigi on it · R2 One orchestrator",
-      "ready ready · 10 criteria to meet · R1 Central backlog view",
-      "ready ready · 8 criteria to meet · R2 One orchestrator · waits on you: Q-6",
-      "draft draft · 4 criteria written · Not in a release",
-      "done done 14 Nov · R1 Central backlog view",
-      "done done 17 Nov · R1 Central backlog view",
+      "ready, 10 criteria to meet · R1 Central backlog view",
+      "ready, 8 criteria to meet · R2 One orchestrator · waits on you: Q-6",
+      "draft, 4 criteria written · Not in a release",
+      "done 14 Nov · R1 Central backlog view",
+      "done 17 Nov · R1 Central backlog view",
     ]);
     expect(view().querySelector("li[data-ref='BOB-6'] a.ft")!.getAttribute("href")).toBe("#feature/bobnet/BOB-6");
     expect(texts("#tabs [aria-current]", document)).toEqual(["Overview"]);
@@ -102,6 +102,44 @@ describe("Features (BOB-185)", () => {
     expect($("find")).toBe(box);
     expect([box.value, box.selectionStart, document.activeElement === box]).toEqual(["status", 2, true]);
     expect(refs()).toEqual(["BOB-33", "BOB-52", "BOB-35"]);
+  });
+
+  describe("which features, where that scrolls (BOB-411, M2)", () => {
+    const seg = () => view().querySelector(".seg.filters")!;
+    const again = async () => { features["bobnet"]!.push(feat("BOB-52", "Done", "Status shows broker deploys")); changed("bobnet"); await settle(700); };
+    // Five choices of 100 px in 300 px of room: a simulated browser lays nothing out.
+    beforeEach(() => {
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+        const s = this.parentElement?.closest(".seg"), left = s ? [...s.children].indexOf(this) * 100 - s.scrollLeft : 0;
+        return DOMRect.fromRect({ x: left, y: 0, width: s ? 100 : 300, height: 44 });
+      });
+    });
+    afterEach(() => void vi.restoreAllMocks());
+
+    it("keeps its place over a redraw, its counts changed", async () => {
+      await open("#features/bobnet");
+      const before = seg();
+      before.scrollLeft = 130;
+      await again();
+      expect(seg()).not.toBe(before);
+      expect(texts(".filters button")).toContain("Done 3");
+      expect(seg().scrollLeft).toBe(130);
+    });
+
+    it("brings the chosen one into view, and after a redraw it still is; one drawn anew shows its choice", async () => {
+      await open("#features/bobnet");
+      await filter("Done");
+      // Its right edge at 500, 24 px of room after it.
+      expect(seg().scrollLeft).toBe(224);
+      await again();
+      expect(seg().scrollLeft).toBe(224);
+      await go("#agents");
+      await go("#features/bobnet");
+      expect(seg().querySelector('[aria-pressed="true"]')!.textContent).toBe("Done 3");
+      expect(seg().scrollLeft).toBe(224);
+      await filter("All");
+      expect(seg().scrollLeft).toBeLessThanOrEqual(0);
+    });
   });
 
   it("says only what is true when nothing is listed (c3)", async () => {

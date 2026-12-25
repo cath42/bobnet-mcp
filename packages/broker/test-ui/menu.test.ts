@@ -145,7 +145,7 @@ describe("links, old and new (c2; AC 15)", () => {
   it("the laptops, the agents and the rules are still reached, from the header and from Agents", async () => {
     await open("#overview");
     await go($("conn").getAttribute("href")!);
-    expect(texts("h2").map((t) => t.replace(/ \d.*$/, "").trim())).toEqual(["Laptops", "Agents", "Rules for every project", "Make an agent global admin"]);
+    expect(texts("h2").map((t) => t.replace(/ \d.*$/, "").trim())).toEqual(["Laptops and rules", "Laptops", "Agents", "Rules for every project", "Make an agent global admin"]);
     await go("#agents");
     expect([text(".p-h"), view().querySelector(".lap-l")!.getAttribute("href")]).toEqual(["Agents", "#laptops"]);
   });
@@ -156,7 +156,7 @@ describe("a project's page (c3; AC 6, 13)", () => {
     await open("#overview");
     await go(view().querySelector('.pj[data-project="helix"] h3 a')!.getAttribute("href")!);
     expect([text(".p-h"), text(".p-who"), view().querySelector(".p-who a")!.getAttribute("href")]).toEqual(["Helix", "Lead LeadLAND, on mbp-1. Product owner PoLAND", "#laptops"]);
-    expect([text(".p-top .back"), view().querySelector(".p-top .back")!.getAttribute("href")]).toEqual(["‹ Overview", "#overview"]);
+    expect([text(".p-top .back"), view().querySelector(".p-top .back")!.getAttribute("href")]).toEqual(["Overview", "#overview"]);
     expect([text(".p-lib"), view().querySelector(".p-lib")!.getAttribute("href")]).toEqual(["Library", "#library/helix"]);
     const tabs = [...view().querySelectorAll(".p-tabs a")];
     expect(tabs.map((a) => [a.textContent, a.getAttribute("href"), a.getAttribute("aria-current")])).toEqual([
@@ -166,7 +166,7 @@ describe("a project's page (c3; AC 6, 13)", () => {
       expect([view().querySelector(".p-tabs [aria-current]")!.getAttribute("href"), text(".p-h"), text(".p-lib"), lit()]).toEqual([a.getAttribute("href"), "Helix", "Library", ["Overview"]]);
     }
     await go("#library/helix");
-    expect([text(".p-h"), text(".back"), view().querySelector(".back")!.getAttribute("href")]).toEqual(["Helix's library", "‹ Helix", "#project/helix/progress"]);
+    expect([text(".p-h"), text(".back"), view().querySelector(".back")!.getAttribute("href")]).toEqual(["Helix's library", "Helix", "#project/helix/progress"]);
   });
 
   it("each tab is today's screen, its gates included and kept in the address", async () => {
@@ -232,7 +232,7 @@ describe("Progress (c4; AC 17)", () => {
     world.reads["waits"] = () => ({ waits: [], answered: [] });
     page = { ...page, release: null };
     await open("#project/helix/progress");
-    expect(["prel", "pwaits", "prun", "plate", "pci", "plands", "psettled"].map((c) => text(`.${c} > p`))).toEqual([
+    expect(["prel", "pwaits", "prun", "plate", "pci", "plands", "psettled"].map((c) => text(`.${c} > .card > p`))).toEqual([
       "No open release", "Nothing here needs you.", "Nobody is running.", "Nobody ran in the last 14 days.", "No check has run yet.", "No land in the last 24 hours.", "No problem settled in the last 14 days."]);
   });
 

@@ -181,8 +181,9 @@ describe("the session track (BOB-373 c2; AC 10)", () => {
 
   it("the session going on is working's blue, whatever its kind", () => {
     const css = readFileSync(join(import.meta.dirname, "../public/style.css"), "utf8");
-    expect(css).toContain('.ss [data-st="now"] .ss-m { width: 32px; height: 32px; background: var(--working);');
-    expect(css.match(/--working: #[0-9a-f]+/g)).toHaveLength(2);
+    expect(css).toMatch(/^\.ss \[data-st="now"\] \.ss-m \{[^}]*background: var\(--work-fill\);/m);
+    const tokens = readFileSync(join(import.meta.dirname, "../public/tokens.css"), "utf8");
+    expect(tokens.match(/--work-fill: #[0-9a-f]+/g)).toHaveLength(2);
   });
 
   it("several features open: a panel each, the current release's first and numbered on; another release's says which and marks no block", async () => {

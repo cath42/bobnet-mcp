@@ -60,13 +60,13 @@ export function projectPages(app) {
   }
 
   function view() {
-    if (!svc.projects && !svc.error) return [unread()];
+    if (!svc.projects && !svc.error) return ui.screen({ up: ["#overview", "Overview"], title: "Reading…" }, { body: [unread()] });
     const { key, tab, edit } = route();
-    if (!key) return [noProjects()];
+    if (!key) return ui.screen({ up: ["#overview", "Overview"], title: "Projects" }, { body: [noProjects()] });
     if (svc.projects && !ov.rows && !ov.loading && !ov.error) loadOverview();
     const known = knownProjects().find((p) => p.key === key), page = known ? null : pageRead(key).reply;
     const p = page?.project ?? known, name = p?.name ?? key;
-    const head = { at: "bar", up: ["#overview", "Overview"], title: name, sub: leads(p), aside: p ? h("a", { class: "btn p-lib", href: libHref(key) }, "Library") : null };
+    const head = { at: "bar", up: ["#overview", "Overview"], title: name, sub: leads(p), aside: p ? h("a", { class: "btn p-lib", href: libHref(key) }, ui.icon("book"), "Library") : null };
     if (!p) return ui.screen(head, { body: [unknown(key)] });
     // Casper's gates read the list of projects; without it nothing on these three is drawn.
     const body = tab === "progress" ? progress(key, p) : svc.projects ? tabs[tab](p, edit, tab === "triage" ? ready(key) : null) : [unread()];
@@ -75,14 +75,14 @@ export function projectPages(app) {
 
   /** The library in the same head, one step under its project; another project keeps the section (BOB-212 spec §4). */
   function viewLibrary() {
-    if (!svc.projects && !svc.error) return [unread()];
+    if (!svc.projects && !svc.error) return ui.screen({ up: ["#overview", "Overview"], title: "Reading…" }, { body: [unread()] });
     const at = library.route();
-    if (!at?.key) return [noProjects()];
+    if (!at?.key) return ui.screen({ up: ["#overview", "Overview"], title: "Projects" }, { body: [noProjects()] });
     const { key, section } = at, p = knownProjects().find((x) => x.key === key), name = p?.name ?? key, title = `${name}'s library`;
     document.title = `${name} library${section ? ` · ${section}` : ""} · BobNet`;
     const others = svc.projects?.length > 1 ? h("span", { class: "seg projects" }, svc.projects.map((q) =>
       h("button", { type: "button", "aria-pressed": String(q.key === key), onclick: () => (location.hash = libHref(q.key, section)) }, q.name))) : null;
-    const head = { at: "bar", up: [projectHref(key), name], title, sub: p ? library.asOf(key) : null, aside: others };
+    const head = { at: "bar", up: [projectHref(key), name], title, sub: p ? library.asOf(key) : null, aside: others, flat: true };
     return p ? ui.screen(head, { over: staleBanners(), banners: cutBanner(), body: library.view(p) }) : ui.screen(head, { body: [unknown(key)] });
   }
 
@@ -90,6 +90,8 @@ export function projectPages(app) {
 
   /** A card of the page: its name, how many (left out while that isn't known), where it leads, what it holds. */
   const card = (cls, title, n, link, ...kids) => ui.section(title, { cls, n, link, card: true }, ...kids);
+  /** Where a card leads for the rest, under it. */
+  const onward = (el, foot) => { if (foot) el.append(foot); return el; };
   /** In a card: that nothing is there, that it is read, that it couldn't be, and that what shows is from before. */
   const none = (title, ic) => ui.empty(title, null, { at: "card", ic }), wait = (words) => ui.reading(words, "card", 3), broken = (title) => ui.failed(title, null, { at: "card" });
   const behind = (words, at) => ui.dated(`${words} couldn't be read again. This is from ${clock(new Date(at).toISOString())}.`);
@@ -136,9 +138,9 @@ export function projectPages(app) {
 
   function needsCard(key) {
     const waits = needsItems().filter((x) => x.project === key).sort((a, b) => Number(b.blocking) - Number(a.blocking)), fresh = ov.waits && !ov.error;
-    return card("pwaits", "Needs you", (fresh && waits.length) || null, null,
+    return onward(card("pwaits", "Needs you", (fresh && waits.length) || null, null,
       waits.length ? h("ul", { class: "lines" }, waits.map((x) => needItem(x, { compact: true, project: false }))) : fresh ? ui.empty("Nothing here needs you.", null, { at: "card", good: true, ic: "check" }) : null,
-      fresh ? null : !boardError() ? wait() : ov.waits ? behind("What needs you", ov.at) : broken("What needs you couldn't be read."),
+      fresh ? null : !boardError() ? wait() : ov.waits ? behind("What needs you", ov.at) : broken("What needs you couldn't be read.")),
       waits.length ? h("a", { class: "more-t", href: "#needs", onclick: () => (state.waitsProject = key) }, "Answer them on Needs you →") : null);
   }
   /** Who runs is the laptops' to say: before they have, nobody is said to run. */
@@ -187,7 +189,7 @@ export function projectPages(app) {
     const consults = runs.filter((r) => r.outcome === "stopped" && r.outcome_reason === "consult answered"), work = runs.filter((r) => !consults.includes(r));
     const found = c ? [c.blockers ? plural(c.blockers, "blocker") : null, c.majors ? plural(c.majors, "major") : null, c.sent_back ? `${c.sent_back} sent back` : null].filter(Boolean).join(" · ") || "no findings" : "";
     return h("li", { class: open ? "is-open" : null, dataset: { session: sessionKey(ss) } },
-      h("div", { class: "lt-h" }, h("span", { class: "kind", dataset: { kind: ss.kind } }, ss.kind), h("b", null, ss.label), featLink(key, ss.feature), h("span", { class: "ft-t", title: x.feature_title }, x.feature_title),
+      h("div", { class: "lt-h" }, ui.work(ss.kind), h("b", null, ss.label), featLink(key, ss.feature), h("span", { class: "ft-t", title: x.feature_title }, x.feature_title),
         h("span", { class: "muted lt-at" }, open ? ["open for ", lasting(x.started_at)] : span(x.started_at, x.ended_at)),
         h("span", { class: "lt-tok" }, lost ? h("span", { class: "warn-t" }, "tokens unknown") : `${fmtTokens(sum)}${open ? " so far" : ""}`)),
       c ? h("div", { class: "outcome" }, h("span", { class: "need", dataset: { need: c.need } }, `need: ${c.need}`), h("span", { class: "muted" }, found), c.summary ? h("span", { class: "sum" }, c.summary) : null) : null,

@@ -179,7 +179,7 @@ describe("Now's parts on the Overview (BOB-5 as built 3)", () => {
 describe("Laptops (BOB-175)", () => {
   it("has the laptops, the agents, the rules and the message log folded; no session updates nor ended workers", async () => {
     await go("#laptops");
-    expect([...view().querySelectorAll("h2")].map((x) => x.textContent!.replace(/ \d.*$/, "").trim())).toEqual(["Laptops", "Agents", "Rules for every project", "Make an agent global admin"]);
+    expect([...view().querySelectorAll("h2")].map((x) => x.textContent!.replace(/ \d.*$/, "").trim())).toEqual(["Laptops and rules", "Laptops", "Agents", "Rules for every project", "Make an agent global admin"]);
     const messages = view().querySelector("details.msgs") as HTMLDetailsElement;
     expect(messages.open).toBe(false);
     expect(messages.querySelector("summary")!.textContent).toBe("Messages in the last 24 hours 1");
@@ -392,7 +392,8 @@ describe("laptops that stopped reporting, dead requests and a stuck board outbox
     }
     // First on the page.
     await go("#needs");
-    expect(view().firstElementChild!.classList.contains("stale-banners")).toBe(true);
+    expect(view().firstElementChild!.classList.contains("band")).toBe(true);
+    expect(view().children[1]!.classList.contains("stale-banners")).toBe(true);
     // Its card: all tiers under a day, marked, never offered.
     await go("#laptops");
     expect(card("mbp-2").querySelector(".meta")!.textContent).toContain("2 requests wait until it reports again");
@@ -593,7 +594,10 @@ describe("the roadmap from the board, and Casper's gates (BOB-7)", () => {
     expect($("feature-head").querySelector(".stands")!.textContent).toBe("done");
     await go("#feature/bobnet/BOB-99");
     await opened();
-    expect(view().textContent).toBe("No feature BOB-99 in BobNet.");
+    // The band names its way back and the id, and claims nothing of it; under it that one card and nothing else.
+    expect([...view().children].map((x) => x.classList[0])).toEqual(["band", "empty-card"]);
+    expect(view().querySelector(".band")!.textContent).toBe("BobNet's featuresBOB-99");
+    expect(view().querySelector(".empty-card")!.textContent).toBe("No feature BOB-99 in BobNet.");
     await go("#roadmap/bobnet");
   });
 
@@ -3465,12 +3469,12 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
     });
 
     it("says each workflow's latest run in words, its mark and tone, a passed one too, from the board's CI and no laptop's", async () => {
-      const tones = () => [...view().querySelector(".pci")!.querySelectorAll("li")].map((li) => [li.querySelector(".ci-wf b")!.textContent, li.querySelector(".ci-mark")!.textContent, li.dataset["tone"]]);
+      const tones = () => [...view().querySelector(".pci")!.querySelectorAll("li")].map((li) => [li.querySelector(".ci-wf b")!.textContent, (li.querySelector(".ci-mark") as HTMLElement).dataset["t"], li.dataset["tone"]]);
       // Those not ended first, then the one that ended last.
-      expect(tones()).toEqual([["ci", "◔", "run"], ["lint", "◔", "run"], ["pages", "○", "idle"], ["waiting", "○", "idle"], ["nightly", "●", "idle"], ["e2e", "✓", "ok"]]);
+      expect(tones()).toEqual([["ci", "work", "run"], ["lint", "work", "run"], ["pages", "idle", "idle"], ["waiting", "idle", "idle"], ["nightly", "idle", "idle"], ["e2e", "done", "ok"]]);
       expect(["ci", "e2e", "lint", "nightly", "pages", "waiting"].map(words)).toEqual(["running 4\u00a0min · usually 9\u00a0min", "passed 52\u00a0min\u00a0ago", "running 2\u00a0min", "cancelled 20\u00a0min\u00a0ago", "queued", "queued 3\u00a0min"]);
       await go("#project/bobnet/progress");
-      expect([tones(), words("test"), row("test").querySelector(".ci-wf")!.textContent]).toEqual([[["test", "✕", "bad"]], "failed 2\u00a0h\u00a0ago", "✕test on v2"]);
+      expect([tones(), words("test"), row("test").querySelector(".ci-wf")!.textContent]).toEqual([[["test", "bad", "bad"]], "failed 2\u00a0h\u00a0ago", "test on v2"]);
       // A laptop's own report of CI is read nowhere on it.
       FakeSocket.last.frame({ t: "board", laptop: "mbp-1", at: iso(0), board: { ...board, ci: [{ ...board.ci[0]!, name: "from-a-laptop" }] } });
       expect(view().textContent).not.toContain("from-a-laptop");
@@ -3490,7 +3494,8 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
     it("says who landed it when the board knows, links the run when it has one, and has no failure line", async () => {
       expect(row("test").querySelector(".ci-st .muted")!.textContent).toBe(" · 4be01c7 · Toad's land");
       for (const a of row("test").querySelectorAll("a.ci-wf, a.ci-link")) expect([a.getAttribute("href"), a.getAttribute("target")]).toEqual(["https://github.com/x/y/actions/runs/4be01c77aa", "_blank"]);
-      expect([...row("test").querySelectorAll("a")].map((a) => a.textContent)).toEqual(["✕test on v2", "Run ↗"]);
+      expect([...row("test").querySelectorAll("a")].map((a) => a.textContent)).toEqual(["test on v2", "Run ↗"]);
+      expect([(row("test").querySelector(".ci-mark") as HTMLElement).dataset["t"], row("test").querySelector(".ci-word")!.textContent!.split(" ")[0]]).toEqual(["bad", "failed"]);
       expect([...row("test").children].map((c) => c.className)).toEqual(["ci-wf", "ci-st", "ci-hist", "ci-link"]);
       await go("#project/helix/progress");
       expect(row("ci").querySelector(".ci-st .muted")!.textContent).toBe(" · 7c1e2a9 · Howard's land");
@@ -3506,23 +3511,26 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
       expect(rules).toEqual(["@media (prefers-reduced-motion: no-preference) { .ci-mark.spin { animation: spin 1.6s linear infinite; } }"]);
     });
 
-    it("has the four kinds in --text, 4.5:1 or more in light and dark, their colour a square before them (BOB-200 c4)", () => {
+    it("has the four kinds in --text, 4.5:1 or more in light and dark, their icon before them, no kind a colour of its own (BOB-200 c4; BOB-363)", () => {
       const css = readFileSync(join(import.meta.dirname, "../public/style.css"), "utf8");
-      const [light, dark] = [css.split("@media (prefers-color-scheme: dark)")[0]!, css.split("@media (prefers-color-scheme: dark)")[1]!];
+      const tokens = readFileSync(join(import.meta.dirname, "../public/tokens.css"), "utf8");
+      const [light, dark] = [tokens.split("@media (prefers-color-scheme: dark)")[0]!, tokens.split("@media (prefers-color-scheme: dark)")[1]!];
       const colour = (scheme: string, name: string) => new RegExp(`--${name}: (#[0-9a-f]{6})`).exec(scheme)![1]!;
       const lum = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((n, c, i) => n + c * [0.2126, 0.7152, 0.0722][i]!, 0);
       const ratio = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x! + 0.05) / (y! + 0.05); };
       for (const scheme of [light, dark]) expect(ratio(colour(scheme, "text"), colour(scheme, "surface"))).toBeGreaterThanOrEqual(4.5);
       expect(css).toMatch(/^\.kind \{[^}]*color: var\(--text\)/m);
-      expect(css).toMatch(/^\.kind::before \{[^}]*background: var\(--k, /m);
+      expect(css).toMatch(/\.kind \.i \{[^}]*color: var\(--muted\)/);
       // No rule colours a kind's word by its kind.
       expect(css).not.toMatch(/\.kind[^{,]*\{[^}]*[^-]color: var\(--k/);
-      for (const k of ["design", "build", "review", "retro"]) expect(css).toContain(`.lt-h .kind[data-kind="${k}"] { --k: var(--k-${k}); }`);
+      for (const file of [css, tokens]) expect(file).not.toMatch(/--k-(design|build|review|retro)|data-kind="(design|build|review|retro)"/);
+      for (const scheme of [light, dark]) expect(ratio(colour(scheme, "muted"), colour(scheme, "surface"))).toBeGreaterThanOrEqual(4.5);
     });
 
     it("says a queued and a cancelled run in words that read: 4.5:1 or more in light and dark, its mark and dots in --idle (c5)", () => {
       const css = readFileSync(join(import.meta.dirname, "../public/style.css"), "utf8");
-      const [light, dark] = [css.split("@media (prefers-color-scheme: dark)")[0]!, css.split("@media (prefers-color-scheme: dark)")[1]!];
+      const tokens = readFileSync(join(import.meta.dirname, "../public/tokens.css"), "utf8");
+      const [light, dark] = [tokens.split("@media (prefers-color-scheme: dark)")[0]!, tokens.split("@media (prefers-color-scheme: dark)")[1]!];
       const colour = (scheme: string, name: string) => new RegExp(`--${name}: (#[0-9a-f]{6})`).exec(scheme)![1]!;
       const lum = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((n, c, i) => n + c * [0.2126, 0.7152, 0.0722][i]!, 0);
       const ratio = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x! + 0.05) / (y! + 0.05); };

@@ -28,4 +28,7 @@ for (const p of PINS) {
   licences.push(`${p.name} ${p.version} (${name}), from npm\n\n${readFileSync(join(dir, "package", "LICENSE"), "utf8").trim()}\n`);
   console.log(`${name}: ${Math.round(code.length / 1024)} KB`);
 }
-writeFileSync(join(out, "LICENSES.txt"), licences.join(`\n${"-".repeat(78)}\n\n`));
+// The licences of what is vendored by hand, the font's, stay as they are.
+const file = join(out, "LICENSES.txt"), line = `\n${"-".repeat(78)}\n\n`;
+const kept = readFileSync(file, "utf8").split(line).filter((x) => !PINS.some((p) => x.startsWith(`${p.name} `)));
+writeFileSync(file, [...licences, ...kept].join(line));

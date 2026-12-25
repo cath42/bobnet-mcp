@@ -143,7 +143,7 @@ export function overviewPage(app) {
   function askRow(x) {
     const { p, w } = x, id = p ? permId(p) : waitId(w), held = holds(x);
     return h("li", { dataset: { ref: p ? p.id : w.ref, id, tier: tierOf(x) } }, h("a", { class: "nd", href: p ? `#needs/${p.id}` : needsHref(w.project, w.ref), "data-fk": `ask/${id}`, onclick: () => { state.whole.add(id); saveWhole(); } },
-      h("span", { class: "nd-t" }, p ? permText(p) : ticks(w.text)), h("span", { class: "nd-age" }, age(x.since)),
+      ui.about(p ? "permission" : w.kind, tierOf(x)), h("span", { class: "nd-t" }, p ? permText(p) : ticks(w.text)), h("span", { class: "nd-age" }, age(x.since)),
       h("span", { class: "nd-m" }, held ? h("span", { class: "nd-h" }, whole(held)) : null, x.urgent ? h("span", { class: "nd-u" }, "Urgent") : null, held ? null : h("span", null, "holds nothing yet"),
         h("span", null, [p ? "Permission" : waitKindName(w), x.project ? projectName(x.project) : p?.laptop].join(" · ")))));
   }
@@ -220,7 +220,7 @@ export function overviewPage(app) {
     ]).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
     const more = rows.reduce((n, r) => n + (r.more?.["done.features"] ?? 0) + (r.more?.["done.releases"] ?? 0), 0), [shown, rest] = firstOf("done", all);
     return ui.section("Done in the last 24 hours", { cls: "ov-done" }, h("div", { class: "box" },
-      all.length ? h("ul", { class: "ov-rows", id: "done" }, shown.map((x) => h("li", { dataset: { ref: x.ref } }, h("a", { class: "nd dn", href: x.href }, h("span", { class: "nd-t" }, h("b", null, x.ref), " ", x.title), h("span", { class: "nd-age" }, age(x.at)),
+      all.length ? h("ul", { class: "ov-rows", id: "done" }, shown.map((x) => h("li", { dataset: { ref: x.ref } }, h("a", { class: "nd dn", href: x.href }, ui.mark("done"), h("span", { class: "nd-t" }, h("b", null, x.ref), " ", x.title), h("span", { class: "nd-age" }, age(x.at)),
         h("span", { class: "nd-m" }, `${projectName(x.key)}${x.what} · ${at(Math.floor(Date.parse(x.at) / 60_000) * 60_000)}`))))) : null,
       rest, more ? muted(`and ${more} more, older, on each project’s Roadmap.`) : null,
       !day.reply ? (whyUnread() ? ui.failed("What was done couldn’t be read.", null, { at: "box" }) : ui.reading(undefined, "box", 2)) : old() ? asOf("What was done") : all.length ? null : none("Nothing done in the last 24 hours.")));

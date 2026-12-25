@@ -123,7 +123,7 @@ export function agentPages(app) {
     return h("li", { dataset: { worker: w.id, state: st.tone } }, h("a", { class: "ag", href: agentHref(w), "data-fk": `agent/${w.id}` },
       ui.dot(st),
       h("span", { class: "ag-n" }, whoOnly(w), " ", h("span", { class: "ag-on" }, `${project ? `${projectName(w.project)} · ` : ""}${stepOf(w)}`)), " ",
-      h("span", { class: "ag-s", dataset: { tone: st.tone }, title: st.title ?? null }, st.text, st.more), " ", flags, " ", wide ? [tokensCell(w), " "] : null, meter(w), h("span", { class: "ag-c", "aria-hidden": "true" }, "›")));
+      h("span", { class: "ag-s", dataset: { tone: st.tone, t: st.t }, title: st.title ?? null }, st.text, st.more), " ", flags, " ", wide ? [tokensCell(w), " "] : null, meter(w), h("span", { class: "ag-c", "aria-hidden": "true" }, "›")));
   }
   const key = () => h("p", { class: "key-l" }, h("span", { class: "kx", "aria-hidden": "true" }, h("i"), h("i")), "Context: where it started, and now. The ticks are 150k and 200k.");
   /** `project` false: on its project's own page. */
@@ -224,7 +224,7 @@ export function agentPages(app) {
     const who = named(), w = running().filter((x) => same(x, who)).sort((a, b) => (b.started_at ?? "").localeCompare(a.started_at ?? ""))[0];
     if (!w) return notRunning(who);
     const st = stateOf(w), cut = cutOff(), quiet = !cut && isQuiet(w);
-    return ui.screen({ at: "page", up: UP, title: w.name, sub: [h("span", { class: "o-st", dataset: { tone: st.tone } }, ui.dot(st), st.text),
+    return ui.screen({ at: "page", up: UP, title: w.name, sub: [h("span", { class: "o-st", dataset: { tone: st.tone, t: st.t } }, ui.dot(st), st.text),
         h("p", null, knownProjects().some((p) => p.key === w.project) ? h("a", { href: projectHref(w.project) }, projectName(w.project)) : w.project, w.role.toLowerCase() === w.name.toLowerCase() ? "" : ` · ${w.role}`, " · on ", lapLink(w.laptop)), flagsOf(w)] }, {
       attrs: { dataset: { worker: w.id } },
       banners: [cutBanner(), quiet ? ui.banner("quiet", `${w.laptop} stopped reporting`, [["This is its last report, from ", ago(state.laptops.get(w.laptop).at), "."]], { act: lapLink("Laptops →") }) : null],
