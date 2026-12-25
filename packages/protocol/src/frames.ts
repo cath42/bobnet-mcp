@@ -120,6 +120,16 @@ export const WorkerSnapshot = z.object({
   ctx: z.array(z.number().int().nonnegative()).max(400).default([]),
   /** `ctx` is evenly taken over all its calls, first and last kept (BOB-195); absent from an older supervisor, whose `ctx` is the last 400 calls. */
   ctx_even: z.boolean().optional(),
+  /** When each point of `ctx` was read, in whole seconds since `started_at` (ADR 0022 §3); absent from an older supervisor. */
+  ctx_at: z.array(z.number().int().nonnegative()).max(400).optional(),
+  /** How much its context has grown in the last 10 minutes, for a running worker; null until it has a reading that old. */
+  grew_10m: z.number().int().nonnegative().nullable().optional(),
+  /** When it wrote `checkpoint`; null for one written before its supervisor last started, or once it has ended. */
+  checkpoint_at: z.string().max(40).nullable().optional(),
+  /** Its supervisor's own finding: no progress for the configured time, and waiting on nothing it knows of. Never a lead. */
+  stalled: z.boolean().optional(),
+  /** Between turns, waiting for its next message or for its background work. */
+  idle: z.boolean().optional(),
   /** Its Remote Control session on claude.ai, while it runs with one. */
   remote_url: z.string().url().startsWith("https://claude.ai/").max(200).nullable().default(null),
   /** A remote spawn's authorised sender (`supervisor@mbp-1`) and the agent it named (`poe`, ADR 0007 §7); null when spawned here. */
@@ -278,6 +288,11 @@ export const LaptopSnapshot = z.object({
       code: z.string().max(40).nullable(),
     })
     .optional(),
+  /**
+   * The account's weekly usage as this laptop last read it (ADR 0022 §2): `used` the fraction as sent (it
+   * can pass 1). Null before a first reading; absent from an older supervisor.
+   */
+  weekly: z.object({ used: z.number().nonnegative(), resets_at: z.string().max(40), read_at: z.string().max(40) }).nullable().optional(),
 });
 export type LaptopSnapshot = z.infer<typeof LaptopSnapshot>;
 

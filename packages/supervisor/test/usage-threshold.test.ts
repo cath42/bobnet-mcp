@@ -286,6 +286,39 @@ describe("a crossing holds the laptop (BOB-324)", () => {
   });
 });
 
+describe("the week in the snapshot (BOB-368, ADR 0022 §2)", () => {
+  it("is null before a first reading, then the latest one; kept across a restart, which opens no hold: only a new reading does", async () => {
+    const file = join(dir, "week.db");
+    const first = new Store(file);
+    const a = await setup({ store: first, at: {} });
+    expect(a.sup.snapshot().weekly).toBeNull();
+    const luigi = await startWorker(a);
+    play(luigi.session, [reading(2), reading(3)]);
+    const week = { used: 0.97, resets_at: iso(WEEKLY_RESET), read_at: iso(NOW) };
+    await until(() => a.sup.snapshot().weekly?.used === 0.97);
+    expect(a.sup.snapshot().weekly).toEqual(week);
+    await running.splice(running.indexOf(a.sup), 1)[0]!.shutdown();
+    first.close();
+
+    // Started again with a threshold the kept reading is at: shown, and nothing held.
+    const again = new Store(file);
+    clock = NOW + 60_000;
+    const b = await setup({ store: again, at: { weekly: 97 } });
+    expect(b.sup.snapshot().weekly).toEqual(week);
+    expect(b.view()).toMatchObject({ hold: null, usage: { weekly: { pct: 97, read_at: iso(NOW) }, five_hour: { pct: 0 } } });
+    const daisy = await startWorker(b, "daisy");
+    await b.sup.limitTick();
+    expect(again.openHold()).toBeNull();
+    expect(b.sup.status(daisy.w.id).state).toBe("running");
+    play(daisy.session, [reading(3)]);
+    await until(() => again.openHold() !== null);
+    expect(b.sup.snapshot().weekly).toEqual({ ...week, read_at: iso(NOW + 60_000) });
+    await until(() => b.sup.status(daisy.w.id).state === "stopped");
+    await running.splice(running.indexOf(b.sup), 1)[0]!.shutdown();
+    again.close();
+  });
+});
+
 describe("the wake (BOB-325)", () => {
   it("lifts at the weekly reset plus a minute: the lead takes one turn, the worker is respawned on its session; poe told once", async () => {
     const s = await setup();

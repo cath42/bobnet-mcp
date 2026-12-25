@@ -46,6 +46,26 @@ export function sumTokens(list: TokenCounts[]): TokenCounts {
 
 export const ZERO_USAGE: Usage = { tokens: { input: 0, output: 0, cache_read: 0, cache_write: 0 } };
 
+/**
+ * How much a run's context has grown in the last `windowMs` (ADR 0022 §3): the latest call's less the
+ * lowest since then, the one in force when the window began included, so growth after a compaction shows.
+ * Null until a call is that old: every run grows while it reads itself in. A call that carried nothing (the
+ * CLI's own message on a limit or an error) isn't a reading: from it, the next call would look like growth.
+ */
+export function grewIn(ctx: readonly number[], at: readonly number[], now: number, windowMs = 600_000): number | null {
+  const from = now - windowMs;
+  let latest: number | null = null;
+  let lowest = Infinity;
+  for (let i = ctx.length - 1; i >= 0; i--) {
+    const c = ctx[i]!;
+    if (c === 0) continue;
+    latest ??= c;
+    lowest = Math.min(lowest, c);
+    if (at[i]! <= from) return latest - lowest;
+  }
+  return null;
+}
+
 /** `limit`: the run ended on a usage limit its main thread met (BOB-188 §1). */
 export type Outcome =
   | { state: "done"; result: string }
@@ -109,6 +129,8 @@ export interface WorkerRunOptions {
   prompt: string;
   systemAppend: string;
   resumeSession: string | null;
+  /** What the resumed session had used before this run, as `usage` counts it; ZERO_USAGE for a fresh one. */
+  baseline: Usage;
   logPath: string;
   queryFn: QueryFn;
   canUseTool: CanUseTool;
@@ -157,13 +179,16 @@ export class WorkerRun {
   backgroundTasks = 0;
   /**
    * Live token counts summed from each model response, until a result
-   * reports the session's exact cumulative totals.
+   * reports the session's exact cumulative totals. A resumed session's start from its earlier
+   * total, as the SDK's do, so that net of the baseline they are this run's own from its first call.
    */
-  usage: Usage = structuredClone(ZERO_USAGE);
+  usage: Usage;
   /** What each response has added so far: the SDK repeats a response's usage on every content block. */
   private readonly counted = new Map<string, TokenCounts>();
   /** Context each model call carried (its input, cached or not), in call order. */
   readonly ctx: number[] = [];
+  /** When each of those calls answered, in epoch ms: one per entry of `ctx`. */
+  readonly ctxAt: number[] = [];
   /** Remote Control once asked for: its URL, or why it has none. */
   remote: RemoteControl | null = null;
   /** A long-lived worker between turns: waiting for a message, not stuck. */
@@ -206,6 +231,7 @@ export class WorkerRun {
   constructor(opts: WorkerRunOptions) {
     this.opts = opts;
     this.id = opts.id;
+    this.usage = structuredClone(opts.baseline);
     this.exited = new Promise((r) => (this.markExited = r));
   }
 
@@ -416,6 +442,9 @@ export class WorkerRun {
         if (msg.type === "assistant") {
           this.modelTurn = true;
           this.unpark();
+          // A background command's end starts a turn that no inject() began: it isn't idle in it. A
+          // subagent's answer can come between turns, and starts none.
+          if (!(msg as { parent_tool_use_id?: string | null }).parent_tool_use_id) this.idle = false;
         }
         if (msg.type === "system" && msg.subtype === "background_tasks_changed") {
           this.backgroundTasks = msg.tasks.filter((t) => !t.ambient).length;
@@ -563,7 +592,10 @@ export class WorkerRun {
       if (!(msg as { parent_tool_use_id?: string | null }).parent_tool_use_id) {
         const context = now.input + now.cache_read + now.cache_write;
         if (id && id === this.lastCallId) this.ctx[this.ctx.length - 1] = context;
-        else this.ctx.push(context);
+        else {
+          this.ctx.push(context);
+          this.ctxAt.push(Date.now());
+        }
         this.lastCallId = id ?? null;
       }
     }

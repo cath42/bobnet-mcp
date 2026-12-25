@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { LimitHit } from "../src/limits.ts";
-import { type Outcome, WorkerRun } from "../src/worker.ts";
+import { grewIn, type Outcome, WorkerRun, ZERO_USAGE } from "../src/worker.ts";
 import { fakeQuery, fixture, play, testConfig, tick, until } from "./fakes.ts";
 
 // BOB-188 build A2: a run's limit end, and its onLimit and onModelOk (design §1).
@@ -22,7 +22,7 @@ function run(opts: { longLived?: boolean } = {}) {
   let oks = 0;
   let outcome: Outcome | null = null;
   const r = new WorkerRun({
-    id: "w_limit", role, prompt: "go", systemAppend: "", resumeSession: null, logPath: join(dir, "w_limit.jsonl"), queryFn,
+    id: "w_limit", role, prompt: "go", systemAppend: "", resumeSession: null, baseline: ZERO_USAGE, logPath: join(dir, "w_limit.jsonl"), queryFn,
     canUseTool: async (_t, input) => ({ behavior: "allow", updatedInput: input }), mcpServers: {},
     ...(opts.longLived ? { longLived: true } : {}),
     onEvent: () => {},
@@ -36,6 +36,39 @@ function run(opts: { longLived?: boolean } = {}) {
 
 const answer = (id: string, text = "on it") =>
   ({ type: "assistant", message: { id, model: "claude-opus-5-5", content: [{ type: "text", text }], usage: { input_tokens: 1, output_tokens: 1 } }, parent_tool_use_id: null }) as unknown as SDKMessage;
+
+describe("grewIn (BOB-368, ADR 0022 §3)", () => {
+  const NOW = Date.parse("2026-12-24T12:00:00.000Z");
+  /** Readings as [minutes ago, context]. */
+  const grew = (...r: Array<[number, number]>) => grewIn(r.map(([, c]) => c), r.map(([m]) => NOW - m * 60_000), NOW);
+
+  it("is null with no reading, and until one is 10 minutes old", () => {
+    expect(grew()).toBeNull();
+    expect(grew([9.9, 20_000], [1, 90_000])).toBeNull();
+    expect(grew([10, 20_000], [1, 90_000])).toBe(70_000);
+  });
+
+  it("counts from the reading in force when the 10 minutes began, not from older ones", () => {
+    expect(grew([30, 10_000], [12, 50_000], [8, 80_000], [1, 95_000])).toBe(45_000);
+    // Quiet for the whole window: the latest was in force all along.
+    expect(grew([30, 10_000], [12, 50_000])).toBe(0);
+  });
+
+  it("counts from the lowest, so growth after a compaction shows, and is never negative", () => {
+    expect(grew([15, 180_000], [6, 30_000], [1, 75_000])).toBe(45_000);
+    expect(grew([15, 180_000], [1, 30_000])).toBe(0);
+  });
+
+  it("passes over a call that carried nothing, as the CLI's own message on a limit does", () => {
+    expect(grew([15, 150_000], [12, 0], [1, 152_000])).toBe(2_000);
+    expect(grew([15, 150_000], [1, 0])).toBe(0);
+    expect(grew([12, 0], [1, 40_000])).toBeNull();
+  });
+
+  it("takes another window", () => {
+    expect(grewIn([1, 5, 9], [0, 50, 90], 100, 50)).toBe(4);
+  });
+});
 
 describe("a run that meets a usage limit", () => {
   it("ends failed with outcome.limit, not done, and isn't parked for its background tasks", async () => {

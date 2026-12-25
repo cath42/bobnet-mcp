@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import type { Envelope } from "@bobnet/protocol";
-import type { Episode } from "./limits.ts";
+import type { Episode, Readings, UsageReading } from "./limits.ts";
 import type { Tier } from "./policy.ts";
 
 // Everything the supervisor must not lose across a restart: workers, open
@@ -165,6 +165,9 @@ CREATE TABLE IF NOT EXISTS usage_holds (
   attempt INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL, hit_at TEXT NOT NULL, closed_at TEXT,
   told_paused INTEGER NOT NULL DEFAULT 0, waits_key TEXT, waits_ref TEXT, first_resets_at TEXT, waits_why TEXT,
   threshold INTEGER, pct INTEGER, cleared INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS usage_readings (
+  window TEXT PRIMARY KEY, utilization REAL NOT NULL, resets_at TEXT NOT NULL, at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS limit_parked (
   hold_id INTEGER NOT NULL, unit TEXT NOT NULL, worker_id TEXT NOT NULL, state TEXT NOT NULL,
@@ -876,6 +879,20 @@ export class Store {
       )
       .run(e.kind, e.limit_type, e.resets_at, e.wake_at, e.attempt, e.state, e.hit_at, e.closed_at, e.first_resets_at, e.waits_why, e.threshold ?? null, e.pct ?? null);
     return this.hold(Number(r.lastInsertRowid))!;
+  }
+
+  /** The latest reading of each window, as the last run kept them (ADR 0022 §2). */
+  readings(): Readings {
+    const rows = this.all<UsageReading & { at: string }>("SELECT window, utilization, resets_at, at FROM usage_readings");
+    return Object.fromEntries(rows.map((r) => [r.window, { ...r }]));
+  }
+
+  saveReading(r: UsageReading & { at: string }): void {
+    this.run(
+      `INSERT INTO usage_readings (window, utilization, resets_at, at) VALUES (?, ?, ?, ?)
+       ON CONFLICT (window) DO UPDATE SET utilization = excluded.utilization, resets_at = excluded.resets_at, at = excluded.at`,
+      r.window, r.utilization, r.resets_at, r.at,
+    );
   }
 
   /** Each window's latest reset a cleared threshold hold (BOB-321 §2) suppresses it until, if still to come. */

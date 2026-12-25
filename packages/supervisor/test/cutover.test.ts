@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { LaptopSnapshot } from "@bobnet/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseSupervisorConfig } from "../src/config.ts";
 import { Policy } from "../src/policy.ts";
@@ -266,6 +267,22 @@ describe("stuck workers", () => {
     expect(store.auditLog(10).some((a) => a.action === "stalled" && a.worker_id === homer.id)).toBe(false);
     expect(sessions[0]!.interrupted).toBe(false);
   });
+
+  it("says so in the snapshot until the worker makes progress again, and reports both at once; never for a lead (BOB-368)", async () => {
+    const { sup, broker, sessions } = await setup();
+    const w = sup.spawn({ project: "helix", role: "bill", task: "t" });
+    await until(() => sessions[0]?.inputs.length === 1 && store.worker(w.id)!.session_id !== null);
+    const stalled = (snap: unknown) => (snap as LaptopSnapshot).workers.find((x) => x.id === w.id)!.stalled;
+    expect(stalled(sup.snapshot())).toBe(false);
+    quietFor(sup, w.id, 16);
+    expect(stalled(sup.snapshot())).toBe(true);
+    // The report goes at most once in 3 s: this one is due by then.
+    await until(() => broker.reports.some((r) => (r as LaptopSnapshot).workers.length > 0 && stalled(r) === true), 5000);
+    // A tool's result is progress, though it is no answer of the model's.
+    sessions[0]!.toolResult("tu1");
+    await until(() => stalled(sup.snapshot()) === false);
+    await until(() => stalled(broker.reports.at(-1)) === false, 5000);
+  }, 15_000);
 
   it("records an interactive agent's long hold on the slot, once, and tells no one", async () => {
     const { sup, broker } = await setup();

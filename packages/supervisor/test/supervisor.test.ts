@@ -746,6 +746,111 @@ describe("usage and snapshots", () => {
     expect(sup.snapshot().usage[0]!.tokens.input).toBe(1600);
   });
 
+  it("a resumed run's tokens are its own from its first call, before any result (BOB-368)", async () => {
+    const { sup, sessions } = await setup();
+    const first = sup.spawn({ project: "helix", role: "bill", task: "build" });
+    await until(() => sessions.length === 1 && store.worker(first.id)!.session_id !== null);
+    sessions[0]!.totals = { inputTokens: 1000, outputTokens: 100, cacheReadInputTokens: 9000, cacheCreationInputTokens: 0, costUSD: 0 };
+    sessions[0]!.finish();
+    await until(() => sup.status(first.id).state === "done");
+
+    const second = sup.spawn({ project: "helix", role: "bill", task: "fix", resume_session: store.worker(first.id)!.session_id! });
+    await until(() => sessions.length === 2);
+    const row = () => sup.snapshot().workers.find((w) => w.id === second.id)!;
+    expect(row().tokens).toEqual({ input: 0, output: 0, cache_read: 0, cache_write: 0 });
+    sessions[1]!.say("on it", { input_tokens: 50, output_tokens: 5, cache_read_input_tokens: 400, cache_creation_input_tokens: 7 });
+    await until(() => row().calls === 1);
+    expect(row().tokens).toEqual({ input: 50, output: 5, cache_read: 400, cache_write: 7 });
+    // The day's total holds both runs, each once.
+    expect(sup.snapshot().usage[0]!.tokens).toEqual({ input: 1050, output: 105, cache_read: 9400, cache_write: 7 });
+
+    // Stopped before a result, its row holds the session's total: a third run starts from there.
+    void sessions[1]!.end();
+    await until(() => sup.status(second.id).state === "failed");
+    expect(row().tokens).toEqual({ input: 50, output: 5, cache_read: 400, cache_write: 7 });
+    store.updateWorker(second.id, { session_id: store.worker(first.id)!.session_id });
+    const third = sup.spawn({ project: "helix", role: "bill", task: "more", resume_session: store.worker(first.id)!.session_id! });
+    await until(() => sessions.length === 3);
+    sessions[2]!.totals = { inputTokens: 1080, outputTokens: 108, cacheReadInputTokens: 9400, cacheCreationInputTokens: 7, costUSD: 0 };
+    sessions[2]!.finish();
+    await until(() => sup.status(third.id).state === "done");
+    expect(sup.snapshot().workers.find((w) => w.id === third.id)!.tokens).toEqual({ input: 30, output: 3, cache_read: 0, cache_write: 0 });
+  });
+
+  it("a resume after a run lost to a supervisor restart doesn't count the session again (BOB-368)", async () => {
+    const one = await setup();
+    const first = one.sup.spawn({ project: "helix", role: "bill", task: "build" });
+    await until(() => one.sessions.length === 1 && store.worker(first.id)!.session_id !== null);
+    const session = store.worker(first.id)!.session_id!;
+    one.sessions[0]!.totals = { inputTokens: 1000, outputTokens: 100, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: 0 };
+    one.sessions[0]!.finish();
+    await until(() => one.sup.status(first.id).state === "done");
+    const lost = one.sup.spawn({ project: "helix", role: "bill", task: "fix", resume_session: session });
+    await until(() => one.sessions.length === 2 && store.worker(lost.id)!.session_id !== null);
+    // The CLI keeps a resumed session's id; the fake makes a new one.
+    store.updateWorker(lost.id, { session_id: session });
+
+    // The supervisor dies without the run's exit; a new one starts on the same store.
+    const two = await setup();
+    const of = (id: string) => two.sup.snapshot().workers.find((w) => w.id === id)!;
+    expect(of(lost.id)).toMatchObject({ state: "failed", tokens: { input: 0, output: 0 } });
+    const again = two.sup.spawn({ project: "helix", role: "bill", task: "fix", resume_session: session });
+    await until(() => two.sessions.length === 1);
+    two.sessions[0]!.say("on it", { input_tokens: 40, output_tokens: 4, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 });
+    await until(() => of(again.id).calls === 1);
+    expect(of(again.id).tokens).toMatchObject({ input: 40, output: 4 });
+    two.sessions[0]!.totals = { inputTokens: 1060, outputTokens: 106, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: 0 };
+    two.sessions[0]!.finish();
+    await until(() => two.sup.status(again.id).state === "done");
+    expect(of(again.id).tokens).toMatchObject({ input: 60, output: 6 });
+    expect(two.sup.snapshot().usage[0]!.tokens).toMatchObject({ input: 1060, output: 106 });
+  });
+
+  it("carries each context point's time, thinned with the points, and the growth over the last 10 minutes (BOB-368)", async () => {
+    const { sup, sessions } = await setup();
+    const w = sup.spawn({ project: "helix", role: "bill", task: "t" });
+    await until(() => sessions.length === 1);
+    const row = () => sup.snapshot().workers[0]!;
+    expect(row()).toMatchObject({ ctx: [], ctx_at: [], grew_10m: null });
+    for (let n = 1; n <= 1000; n++) sessions[0]!.emit({ type: "assistant", parent_tool_use_id: null, message: { id: `msg_${n}`, content: [{ type: "text", text: "x" }], usage: { input_tokens: n, output_tokens: 1 } } } as never);
+    await until(() => row().calls === 1000);
+    // Every reading is seconds old: how much it grew isn't known yet.
+    expect(row().grew_10m).toBeNull();
+    // Call n answered n seconds after the run's start, which was 1000 seconds ago.
+    const started = Date.now() - 1000_000;
+    store.updateWorker(w.id, { started_at: new Date(started).toISOString() });
+    const run = (sup as unknown as { runs: Map<string, { ctxAt: number[] }> }).runs.get(w.id)!;
+    expect(run.ctxAt).toHaveLength(1000);
+    run.ctxAt.forEach((_, i) => (run.ctxAt[i] = started + (i + 1) * 1000 + 400));
+    const r = row();
+    // A point's value and its second are both its call's number.
+    expect(r.ctx_at).toEqual(r.ctx);
+    expect(r.ctx_at).toHaveLength(400);
+    // The one in force 600 s ago was call 399, or a later one if this test was slow.
+    expect(r.grew_10m).toBeGreaterThan(590);
+    expect(r.grew_10m).toBeLessThanOrEqual(601);
+    sessions[0]!.finish();
+    await until(() => row().state === "done");
+    expect(row()).not.toHaveProperty("ctx_at");
+    expect(row()).not.toHaveProperty("grew_10m");
+  });
+
+  it("carries when the checkpoint was written, while the worker runs (BOB-368)", async () => {
+    const { sup, sessions } = await setup();
+    const w = sup.spawn({ project: "helix", role: "bill", task: "t" });
+    await until(() => sessions.length === 1);
+    const row = () => sup.snapshot().workers[0]!;
+    expect(row()).toMatchObject({ checkpoint: null, checkpoint_at: null });
+    const before = new Date().toISOString();
+    const tools = (sessions[0]!.options.mcpServers!["bobnet"] as unknown as { instance: { _registeredTools: Record<string, { handler: (a: unknown, x: unknown) => Promise<unknown> }> } }).instance._registeredTools;
+    await tools["checkpoint"]!.handler({ line: "half way" }, {});
+    expect(row().checkpoint).toBe("half way");
+    expect(row().checkpoint_at! >= before && row().checkpoint_at! <= new Date().toISOString()).toBe(true);
+    sessions[0]!.finish();
+    await until(() => sup.status(w.id).state === "done");
+    expect(row()).toMatchObject({ checkpoint: "half way", checkpoint_at: null });
+  });
+
   it("shows pending requests in the snapshot", async () => {
     const { sup, sessions } = await setup();
     sup.spawn({ project: "helix", role: "bill", task: "t" });
@@ -1442,6 +1547,7 @@ describe("ADR 0013, Consequences: a report always fits the broker's limit (BOB-5
       task: "x".repeat(200), model: s(60, "claude-opus-5-5"), effort: "high", checkpoint: "y".repeat(300), started_at: "2026-11-22T09:00:00.000Z", ended_at: null,
       last_event_at: "2026-11-22T09:00:00.000Z", tokens: { input: 1e9, output: 1e9, cache_read: 1e9, cache_write: 1e9 }, session: s(60, "BOB-51 build A"),
       task_ref: "BOB-51", task_refs: ["BOB-51"], calls: 400, context: 1_000_000, ctx: Array.from({ length: 400 }, () => 1_000_000), ctx_even: true,
+      grew_10m: 1_000_000, checkpoint_at: "2026-11-22T09:00:00.000Z", stalled: false, idle: false,
       remote_url: null, remote_from: null, remote_by: null,
     }));
     const usage = Array.from({ length: 500 }, (_, i) => ({
@@ -1457,7 +1563,7 @@ describe("ADR 0013, Consequences: a report always fits the broker's limit (BOB-5
       id: `r_d${i}`, worker_id: `w_${i}`, name: s(40, "Luigi"), project: s(40, "bobnet"), kind: "approval" as const, tool: s(80, "Bash"),
       created_at: "2026-11-22T09:00:00.000Z", decided_at: "2026-11-22T09:01:00.000Z", decision: "allow" as const, preview: "v".repeat(400), note: "z".repeat(2000),
     }));
-    return { supervisor: { started_at: "2026-11-22T00:00:00.000Z", concurrency: 3, active: 3, queued: 0 }, workers, pending, usage, cleanup: null, decided, board_outbox: { count: 0, oldest_at: null, code: null } };
+    return { supervisor: { started_at: "2026-11-22T00:00:00.000Z", concurrency: 3, active: 3, queued: 0 }, workers, pending, usage, cleanup: null, decided, board_outbox: { count: 0, oldest_at: null, code: null }, weekly: { used: 0.14, resets_at: "2026-11-26T04:00:00.000Z", read_at: "2026-11-22T09:00:00.000Z" } };
   }
   const frame = (snap: LaptopSnapshot) => Buffer.byteLength(JSON.stringify({ t: "report", rid: "r_0123456789abcdef", as: "supervisor", snapshot: snap }));
 
@@ -1483,6 +1589,25 @@ describe("ADR 0013, Consequences: a report always fits the broker's limit (BOB-5
     expect(fit.decided!.every((d) => d.note !== null)).toBe(true);
     // The snapshot it was given is unchanged.
     expect(snap.pending.every((p) => p.ask !== null)).toBe(true);
+  });
+
+  it("leaves out the context points' times before any ask, the oldest worker's first (BOB-368)", () => {
+    const plain = worst(false);
+    const snap = { ...plain, workers: plain.workers.map((w) => ({ ...w, ctx_at: Array.from({ length: 400 }, (_, i) => 1_000_000 + i) })) };
+    expect(frame(snap)).toBeGreaterThan(LIMITS.boardFrameBytes);
+    const fit = fitReport(snap);
+    expect(frame(fit)).toBeLessThan(LIMITS.boardFrameBytes);
+    expect(LaptopSnapshot.safeParse(fit).success).toBe(true);
+    const kept = fit.workers.map((w) => w.ctx_at !== undefined);
+    expect([kept[0], kept.at(-1)]).toEqual([false, true]);
+    // No more of them than it takes, and their context stays.
+    const dropped = kept.indexOf(true);
+    expect(kept.slice(dropped).every(Boolean)).toBe(true);
+    expect(frame({ ...fit, workers: fit.workers.map((w, i) => (i === dropped - 1 ? snap.workers[i]! : w)) })).toBeGreaterThan(LIMITS.boardFrameBytes - 1024);
+    expect(fit.workers.every((w) => w.ctx.length === 400)).toBe(true);
+    expect(fit.pending.every((p) => p.ask !== null)).toBe(true);
+    // The snapshot it was given is unchanged.
+    expect(snap.workers.every((w) => w.ctx_at.length === 400)).toBe(true);
   });
 
   it("then the decided notes, oldest first, then the decided rows, when the asks aren't enough", () => {

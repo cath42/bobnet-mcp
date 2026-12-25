@@ -546,6 +546,29 @@ describe("a live worker's context, evenly taken (BOB-195 c2)", () => {
   });
 });
 
+describe("the week, and a worker's live readings (BOB-368)", () => {
+  const worker = {
+    id: "w_1", name: "Luigi", project: "bobnet", role: "luigi", state: "running", task: "BOB-2", checkpoint: null, ctx: [1, 9],
+    started_at: null, ended_at: null, last_event_at: null, tokens: { input: 1, output: 2, cache_read: 3, cache_write: 4 },
+  };
+  const live = { grew_10m: 45_000, ctx_at: [3, 700], checkpoint_at: "2026-12-24T09:00:00.000Z", stalled: false, idle: true };
+  const weekly = { used: 1.01, resets_at: "2026-12-26T04:00:00.000Z", read_at: "2026-12-24T09:00:00.000Z" };
+  const snap = (w: object, more = {}) => ({ supervisor: { started_at: "x", concurrency: 1, active: 1, queued: 0 }, workers: [w], pending: [], usage: [], ...more });
+
+  it("are kept as sent, and null where not known", () => {
+    const got = LaptopSnapshot.parse(snap({ ...worker, ...live }, { weekly }));
+    expect(got.workers[0]).toMatchObject(live);
+    expect(got.weekly).toEqual(weekly);
+    expect(LaptopSnapshot.parse(snap({ ...worker, grew_10m: null, checkpoint_at: null }, { weekly: null }))).toMatchObject({ weekly: null, workers: [{ grew_10m: null, checkpoint_at: null }] });
+  });
+
+  it("are absent from an older supervisor's snapshot, which still reads", () => {
+    const got = LaptopSnapshot.parse(snap(worker));
+    expect(got).not.toHaveProperty("weekly");
+    for (const k of Object.keys(live)) expect(got.workers[0]).not.toHaveProperty(k);
+  });
+});
+
 describe("a laptop's last cleanup (BOB-123 AC 6)", () => {
   const snap = { supervisor: { started_at: "x", concurrency: 1, active: 0, queued: 0 }, workers: [], pending: [], usage: [] };
   const run = {

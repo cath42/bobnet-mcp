@@ -7,7 +7,7 @@ import { callTool, handlers } from "../src/mcp.ts";
 import { Policy } from "../src/policy.ts";
 import { Store } from "../src/store.ts";
 import { remoteName, sandboxProblem, Supervisor } from "../src/supervisor.ts";
-import { WorkerRun } from "../src/worker.ts";
+import { WorkerRun, ZERO_USAGE } from "../src/worker.ts";
 import { FakeBroker, fakeQuery, quiet, testConfig, tick, until } from "./fakes.ts";
 
 const POLICY_TEXT = `
@@ -193,6 +193,24 @@ describe("a lead", () => {
     run.lastEventAt = Date.now() - 5 * 3600_000;
     (sup as unknown as { checkStalls: () => void }).checkStalls();
     expect(s.interrupted).toBe(false);
+    expect(snapshot(sup).workers.find((w) => w.id === lead.id)!.stalled).toBe(false);
+  });
+
+  it("is idle in the snapshot between turns only: not in one that a background command's end started (BOB-368)", async () => {
+    const { sup, lead, leadSession: s } = await withLead();
+    const idle = () => snapshot(sup).workers.find((w) => w.id === lead.id)!.idle;
+    expect(idle()).toBe(false);
+    s.turnDone("waiting for Ann");
+    await until(() => idle() === true);
+    // A background subagent's answer comes between turns, and starts none.
+    s.emit({ type: "assistant", parent_tool_use_id: "toolu_sub", message: { id: "msg_sub", content: [], usage: { input_tokens: 7, output_tokens: 1 } } } as never);
+    await until(() => snapshot(sup).workers.find((w) => w.id === lead.id)!.tokens.input === 7);
+    expect(idle()).toBe(true);
+    // No message was handed to it: the CLI woke it.
+    s.say("The build is done; landing it.");
+    await until(() => idle() === false);
+    s.turnDone("landed");
+    await until(() => idle() === true);
   });
 
   it("holds no worker slot: it starts past the cap, and its builders don't wait behind it", async () => {
@@ -322,7 +340,7 @@ describe("a worker's exit", () => {
     let atExit = "";
     const exited = new Promise<void>((resolve) => {
       const run = new WorkerRun({
-        id: "w_flush", role, prompt: "go", systemAppend: "", resumeSession: null, logPath, queryFn,
+        id: "w_flush", role, prompt: "go", systemAppend: "", resumeSession: null, baseline: ZERO_USAGE, logPath, queryFn,
         canUseTool: async (_t, input) => ({ behavior: "allow", updatedInput: input }), mcpServers: {},
         onEvent: () => {},
         onExit: () => {

@@ -70,7 +70,7 @@ import { LandPlacer, type Placed } from "./land-placer.ts";
 export { parseExports } from "./proc.ts";
 import { type Episode, holds, KIND_NAME, type LimitHit, limitKey, MAX_ATTEMPTS, onCrossing, onHit, onOk, onReading, onTick, percentOf, type Readings, type UsageReading, type UsageWindow } from "./limits.ts";
 import { ACTIVE_STATES, type HoldRow, newWorkerId, type ParkedRow, type RemoteAskRow, type RemoteSentRow, type RemoteWorkerRow, type RequestRow, type Store, type WorkerRow, type WorkerState } from "./store.ts";
-import { type Outcome, type QueryFn, sumTokens, type Usage, WorkerRun, type WorkerRunOptions, workerEnv, ZERO_USAGE } from "./worker.ts";
+import { grewIn, type Outcome, type QueryFn, sumTokens, type Usage, WorkerRun, type WorkerRunOptions, workerEnv, ZERO_USAGE } from "./worker.ts";
 import { WORKER_SERVER, workerTools } from "./worker-tools.ts";
 import { type ChangeAsk, checkChange, ConfigRefused, configShow, readMarker, stageChange } from "./config-change.ts";
 import { CONFIG_OUTCOME_MS, type ConfigEvent, configNotice, configOverdueNotice, ConfigRestarts } from "./config-restart.ts";
@@ -549,6 +549,9 @@ export class Supervisor {
   private readonly policy: Policy;
   private readonly runs = new Map<string, WorkerRun>();
   private readonly checkpoints = new Map<string, string>();
+  /** When each of those was written, for the snapshot. */
+  private readonly checkpointTimes = new Map<string, string>();
+  /** Workers found stalled, until they make progress again. */
   private readonly stallReported = new Set<string>();
   /** Workers waiting on the supervisor itself (a slot, a land, a listed run), and how many waits: never stuck while they last. */
   private readonly supervisorWaits = new Map<string, number>();
@@ -651,7 +654,7 @@ export class Supervisor {
   private holdCleared: number | null = null;
   /** Worker runs a limit has hit and that haven't exited: poe's lines wait for them to park (§7). */
   private readonly limitHitRuns = new Set<string>();
-  /** The latest utilisation read per window (BOB-321 §2): held in memory, read afresh from the next event. */
+  /** The latest utilisation read per window (BOB-321 §2), as the store keeps it across a restart (ADR 0022 §2). */
   private usage: Readings = {};
   /** Worker runs a threshold hold stopped (BOB-321 §2): parked at their exit, as a limit-ended run is. */
   private readonly holdStops = new Set<string>();
@@ -876,6 +879,8 @@ export class Supervisor {
     if (crash) this.store.audit("supervisor", "crash:read", null, { crash: crash.seq });
     // An open usage-limit episode survives the restart (BOB-188 §2): read after the orphan pass, armed before schedule().
     this.limitHold = this.store.openHold();
+    // Shown, not acted on: a hold opens only on a new reading (onUsage).
+    this.usage = this.store.readings();
     const orphanedRequests = this.store.requests(["open"]);
     for (const r of orphanedRequests) {
       this.store.markOrphaned(r.id);
@@ -3016,6 +3021,7 @@ export class Supervisor {
       // A v: 2 worker's orchestrator is on the requester's laptop (§3): named in full, since a bare name resolves here.
       systemAppend: role.lead ? leadAppend(role, project.orchestrator) : isV2(w) ? systemAppend(role, `${w.remote_by}@${laptopOf(w.spawned_by!)}`, true) : systemAppend(role, project.orchestrator),
       resumeSession: w.resume_session,
+      baseline,
       logPath: this.logPath(w),
       queryFn: this.queryFn,
       canUseTool: consult
@@ -3031,6 +3037,7 @@ export class Supervisor {
           peers: async () => this.livePeers((await this.broker.request<{ peers: PeerInfo[] }>({ t: "peers" })).peers),
           checkpoint: (line) => {
             this.checkpoints.set(w.id, line);
+            this.checkpointTimes.set(w.id, new Date().toISOString());
             this.store.updateWorker(w.id, { checkpoint: line });
             this.progress(w, line);
           },
@@ -3074,8 +3081,8 @@ export class Supervisor {
       longLived: role.lead && !consult,
       onEvent: (msg) => {
         if (msg.type === "system" && msg.subtype === "init") this.store.updateWorker(w.id, { session_id: msg.session_id });
-        this.stallReported.delete(w.id);
-        if (msg.type === "assistant" || msg.type === "result") this.report();
+        const stalled = this.stallReported.delete(w.id);
+        if (stalled || msg.type === "assistant" || msg.type === "result") this.report();
       },
       onToolResult: (toolUseId) => this.releaseCall(toolUseId),
       onInterrupted: () => this.releaseCalls(w.id),
@@ -3089,7 +3096,8 @@ export class Supervisor {
       state: "running",
       started_at: new Date().toISOString(),
       handoff,
-      usage: JSON.stringify({ cum: ZERO_USAGE, base: baseline }),
+      // Its total so far is the session's: should this run be lost, the next resume starts from there, not from zero.
+      usage: JSON.stringify({ cum: baseline, base: baseline }),
     });
     this.store.audit("supervisor", consult ? "start:consult" : "start", w.id, { role: role.name, cwd: role.dir, resume: w.resume_session, ...(consult ? { consult: consult.id } : {}) });
     this.runs.set(w.id, run);
@@ -3637,6 +3645,7 @@ export class Supervisor {
     for (const r of readings) {
       const taken = onReading(this.usage, r, now);
       this.usage = taken.readings;
+      if (taken.fresh) this.store.saveReading({ ...r, at: now });
       const at = this.config.usageHoldAt[r.window];
       if (!taken.fresh || at === undefined) continue;
       // A cleared hold keeps its window suppressed: another crossing is a new episode, not that one again.
@@ -4201,6 +4210,7 @@ export class Supervisor {
     const w = this.store.worker(id)!;
     const checkpoint = this.checkpoints.get(id) ?? w.checkpoint;
     this.checkpoints.delete(id);
+    this.checkpointTimes.delete(id);
     let consultWorker = false;
     for (const c of [...this.consults.values()]) {
       if (c.from === id) {
@@ -4800,10 +4810,22 @@ export class Supervisor {
     return TOKEN_KINDS.every((k) => sum[k] === tokens[k]) ? models : undefined;
   }
 
-  /** Calls so far and the latest one's context; a running worker's whole line goes with it, evenly taken (BOB-195). */
-  private callsOf(w: WorkerRow, run: WorkerRun | undefined): Pick<WorkerSnapshot, "calls" | "context" | "ctx" | "ctx_even"> {
+  /**
+   * Calls so far and the latest one's context; a running worker's whole line goes with it, evenly taken
+   * (BOB-195), each point's time taken with it, and how much it grew in the last 10 minutes (ADR 0022 §3).
+   */
+  private callsOf(w: WorkerRow, run: WorkerRun | undefined, now: number): Pick<WorkerSnapshot, "calls" | "context" | "ctx" | "ctx_even" | "ctx_at" | "grew_10m"> {
     const ctx = run ? run.ctx : w.ctx ? (JSON.parse(w.ctx) as number[]) : [];
-    return { calls: ctx.length, context: ctx.at(-1) ?? null, ctx: run ? downsample(run.ctx, LIVE_CTX_MAX) : [], ...(run ? { ctx_even: true } : {}) };
+    const calls = { calls: ctx.length, context: ctx.at(-1) ?? null };
+    if (!run) return { ...calls, ctx: [] };
+    const started = Date.parse(w.started_at!);
+    return {
+      ...calls,
+      ctx: downsample(run.ctx, LIVE_CTX_MAX),
+      ctx_even: true,
+      ctx_at: downsample(run.ctxAt, LIVE_CTX_MAX).map((at) => Math.max(0, Math.floor((at - started) / 1000))),
+      grew_10m: grewIn(run.ctx, run.ctxAt, now),
+    };
   }
 
   snapshot(): LaptopSnapshot {
@@ -4834,7 +4856,10 @@ export class Supervisor {
         session: sessions.get(w.id)?.name ?? null,
         task_ref: workerTasks(w)[0] ?? null,
         task_refs: workerTasks(w),
-        ...this.callsOf(w, run),
+        ...this.callsOf(w, run, now),
+        checkpoint_at: this.checkpointTimes.get(w.id) ?? null,
+        stalled: this.stallReported.has(w.id),
+        idle: run?.idle ?? false,
         remote_url: run?.remote && "url" in run.remote ? run.remote.url : null,
         // Only a remote spawn's address: a local one's "orchestrator" or a lead's worker id stays here (ADR 0007 §7).
         remote_from: w.spawned_by?.includes("@") ? w.spawned_by : null,
@@ -4901,6 +4926,7 @@ export class Supervisor {
       usage: [...days.values()].sort((a, b) => a.day.localeCompare(b.day)).slice(-500),
       cleanup: this.lastCleanup,
       board_outbox: this.boardOutbox(),
+      weekly: this.usage.weekly ? { used: this.usage.weekly.utilization, resets_at: this.usage.weekly.resets_at, read_at: this.usage.weekly.at } : null,
     });
   }
 
@@ -5067,14 +5093,22 @@ export const REPORT_FIT_BYTES = LIMITS.boardFrameBytes - 1024;
 
 /**
  * A report the broker takes (ADR 0013, Consequences): one over its limit is refused whole, and the laptop
- * drops off the dashboard. Past `max` it nulls the asks, the last one filled first (orchestrator tier from
- * the newest, then human); then the decided notes, oldest first; then the decided rows, oldest first.
+ * drops off the dashboard. Past `max` it leaves out the times of the context points, the oldest worker's
+ * first (without them the page draws call by call, as for an older supervisor); then it nulls the asks,
+ * the last one filled first (orchestrator tier from the newest, then human); then the decided notes,
+ * oldest first; then the decided rows, oldest first.
  * Workers, usage and pending rows are never dropped.
  */
 export function fitReport(snap: LaptopSnapshot, max = REPORT_FIT_BYTES): LaptopSnapshot {
   const bytes = (v: unknown) => Buffer.byteLength(JSON.stringify(v));
   let size = bytes(snap);
   if (size <= max) return snap;
+  const workers = snap.workers.map((w) => {
+    if (size <= max || !w.ctx_at) return w;
+    const { ctx_at, ...rest } = w;
+    size -= bytes({ ctx_at }) - 1;
+    return rest;
+  });
   const pending = snap.pending.map((p) => ({ ...p }));
   const order = [...pending.filter((p) => p.tier !== "human").reverse(), ...pending.filter((p) => p.tier === "human").reverse()];
   for (const p of order) {
@@ -5091,7 +5125,7 @@ export function fitReport(snap: LaptopSnapshot, max = REPORT_FIT_BYTES): LaptopS
     d.note = null;
   }
   while (decided.length && size > max) size -= bytes(decided.pop()) + 1;
-  return { ...snap, pending, ...(snap.decided ? { decided } : {}) };
+  return { ...snap, workers, pending, ...(snap.decided ? { decided } : {}) };
 }
 
 /**

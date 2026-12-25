@@ -416,6 +416,19 @@ describe("dashboard", () => {
     expect((await owner.request({ t: "dashboard" })).laptops[0].snapshot.supervisor).not.toHaveProperty("slots");
   });
 
+  it("keeps the week's reading and a worker's live readings, and an older supervisor's snapshot without them (BOB-368)", async () => {
+    const owner = await Client.open(await ownerToken(), { origin: ORIGIN });
+    const supervisor = await agent(1, "supervisor");
+    const weekly = { used: 0.14, resets_at: "2026-11-05T04:00:00.000Z", read_at: "2026-10-30T00:01:00.000Z" };
+    const live = { grew_10m: 41_000, ctx_at: [4, 30, 61], checkpoint_at: "2026-10-30T00:00:50.000Z", stalled: true, idle: false };
+    const sent = { ...snapshot, weekly, workers: [{ ...snapshot.workers[0]!, ...live }] };
+    await supervisor.request({ t: "report", as: "supervisor", snapshot: sent });
+    expect(await owner.next((f) => f.t === "report")).toMatchObject({ snapshot: { weekly, workers: [live] } });
+    expect((await owner.request({ t: "dashboard" })).laptops[0].snapshot).toEqual({ ...sent, cleanup: null });
+    await supervisor.request({ t: "report", as: "supervisor", snapshot });
+    expect((await owner.request({ t: "dashboard" })).laptops[0].snapshot).toEqual({ ...snapshot, cleanup: null });
+  });
+
   const ask = {
     text: "echo probe",
     cut: false,
