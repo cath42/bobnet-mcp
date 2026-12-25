@@ -73,3 +73,17 @@ Read line by line. **They check the same promises,** and stay inside rulings (a)
 - 768 and 1024 in dark, but for Agents, Overview, Triage and Roadmap's gates. A feature's 31,000 px at 390: seven places of it.
 - 200% zoom, print, a screen reader.
 - The whole of `style.css` and `app.js`: only the rules the findings touch.
+
+## Second look, 2026-12-25: the four majors, at 217243b
+
+**Yes, it can go live.** All four are mended and so is minor 2. Nothing new found in them. Looked at in a copy of `luigi/work` at 217243b, in Chromium, on made-up data; I looked at these five only.
+
+| | | What I saw |
+|---|---|---|
+| **M1** | Mended | Roadmap's and Triage's gates at 390, 768, 1024 and 1440, light and dark: the words stop with "…" before the arrow, nothing scrolls sideways. **`min(200px, 24vw)`: yes.** At 768 the list is 184 px and says "R13 One model for e…", at 1024 203 to 207 px, "R13 One model for every…" (Triage: "for ever…"). With a 44-letter name, "R13 One place for ev…" and "R13 One place for every acc…". The number and the first words tell which release it is; the whole name is in the opened list. At 390, "R13 One model f…" |
+| **M2** | Mended | 390, light and dark: Features, Triage, Needs you and the Library's projects. The last one tapped is in view, and still is after a redraw. Scrolled away by hand, it stays where it was put, on Features while finding too. The Library cards' own choice I didn't try |
+| **M3** | Mended | HLX-57's criteria at 390 and 1440: a white tick on the green disc, light and dark |
+| **M4** | Mended | `#laptops` and `#rules` at 390 and 1440, light and dark: by address, by a changed address and reloaded, the page stands at its top, the name and the way back in sight |
+| **Minor 2** | Mended | Features at 390, 768, 1024 and 1440: "ready, 7 criteria to meet", "draft, no criteria yet", "done 6 Oct", on one baseline. Roadmap's table still says "ready" beside "ready · 7 criteria to meet": two columns, not part of this |
+
+I didn't run the tests or the whole `--check` again; Luigi's handoff has both passing. The other minors stand, each in its step.
