@@ -84,6 +84,12 @@ and every read returns that, so all screens agree:
 - A lead may list the whole track or only what is left: declared ones drop out of the planned part either way.
 - A planned session that was skipped stays `planned` until the lead replaces the plan. Nothing is guessed.
 - Two sessions open at once are both `current`. Between two sessions none is.
+- **Current with nobody on it** (*amended 2026-12-25, not built*). `current` says a session isn't closed, not that
+  anyone works on it. On the real board some had been quiet for 14 to 33 days, and the track said "Now design A" while
+  Problems said "Nobody is on" it. So a `current` session gains an optional `idle_since`: the time
+  `status.stuck.idle_sessions` gives, by the same rule (ADR 0005 §2: no live run, quiet over 2 h) in one shared
+  function, else null. The state stays `current`, so an older page draws what it does today. The page says "Now" only of
+  current sessions without it, and that nobody is on the others, with a mark of their own. Nothing is closed by itself.
 - With no plan, `plan` is null and there are no planned entries.
 
 **Which features have a track on a project's row** (`OverviewRow.tracks`, `ProjectPage.tracks`): each open feature,
@@ -261,6 +267,13 @@ model and effort. All of it is derived from closes, runs and pushes. Nothing new
 - **24 hours, not longer.** A week back, Helix would show 10 red CI runs on branches nobody uses any more. A failed
   run or check therefore leaves Problems after a day; the project's Progress tab still has it. The three "held"
   kinds have no such limit.
+- **Only the main branch's checks count** (*amended 2026-12-25, not built*). A failed check on a throwaway branch, such
+  as a merge queue's, has no later pass on that branch, so it stayed for the whole 24 hours. `stuck.ci`, and the `ci`
+  entries of `settled`, take a run whose source isn't `slot` only when its branch is the project's main one: the
+  `branch` of its latest `pushes` row, which is the branch its lands go to (`supervisor.ts:4737`). BobNet holds no
+  project's branch names. With no push recorded, or no branch on the run, it counts as before. What settles it doesn't
+  change: a later pass on the same branch. A pass on any other branch must not settle it, or a feature branch's pass
+  would hide a red main. Every branch's runs stay in the project's CI history (ADR 0014 §3).
 - **A fix to that read.** A failed land is settled by a later pass of the same name (`store.ts:955`), and a land
   placed on another laptop is named `land@ubu1` (ADR 0020). So a failed `land@ubu1` stays stuck after a good `land`
   here. For source `slot`, both names count as `land`.

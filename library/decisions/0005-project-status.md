@@ -158,8 +158,11 @@ what settles it (requirement 5: when the source says it is settled, it leaves):
     screen's "red CI".
     *Amended 2026-12-24 (ADR 0022 §6, for BOB-370):* for source `slot`, `land` and `land@<laptop>` are one
     name, so a land that passes on any laptop settles a failed one.
+    *Amended 2026-12-25 (ADR 0022 §6, not built):* for the other sources, only runs on the project's main branch.
   - *idle sessions*: open (`ended_at` null), no run of the session with `ended_at` null, and the
     last of `started_at` and its runs' `ended_at` more than 2 h ago. Settled by a run or the close.
+    *Amended 2026-12-25:* not one whose feature is Done: it holds nothing. It is listed again if the
+    feature is reopened.
   - *idle features*: status In Progress, `open_since` null, and its last session ended (or, with
     none, its last status event) more than 2 h ago. Settled by a session or a status move.
   - *answered and still holding*: a question `answered` more than 2 h ago, that holds items or

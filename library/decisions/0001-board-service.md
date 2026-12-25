@@ -477,6 +477,7 @@ reads join `projects`, `list`, `get` and `grants` in `BOARD_READS` (`BoardReadNa
   Who is on a feature now comes from the snapshots, not from this read.
 - `ReleaseRecord` gains an optional `backlog: BacklogCounts` (items that aren't archived and name
   the release, the bugs among them, the oldest's creation). Optional, so it is additive.
+  *Amended 2026-12-25:* every `BacklogCounts` leaves out Done items too, the oldest's creation included.
 
 Neither read is an MCP tool. The dashboard calls them, from the same deploy that serves it.
 
