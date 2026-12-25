@@ -143,7 +143,7 @@ send. In outline:
 2. **Before the first night:** run `board-restore --repo ~/Code/bobnet-board-backup` with the new release. It reads
    04ebd3c or later in the old form, which checks the way back for old backups on the real repo.
 3. **The first night** always commits: `board.json` shrinks to about 18 KB, `board/` appears, about 6 MB is pushed.
-4. **The next morning:** `git status -sb` shows nothing ahead of origin; `git ls-tree -r -l origin/HEAD` shows no file
+4. **The next morning:** `git status -sb` shows nothing ahead of origin; `git ls-tree -r -l origin/main` shows no file
    over 5 MB; `board-restore` on `HEAD` names all five projects and the commit's event number. That is the evidence for
    both of BOB-384's criteria.
 5. **The backup repo's README** says the export is in `board.json`. Whoever does step 4 changes it to name the files and
@@ -153,6 +153,16 @@ send. In outline:
 reads that and ignores `board/`. After that date its file is over GitHub's limit. The push is refused, and so is every
 later push, because the commit stays in the history. The same happens if this release is late. The way out is by hand:
 take the commits that were never pushed off the branch, then run the new release.
+
+## As built
+
+Landed as 1725821, 023a06b and 7eabeca; reviewed in `reviews/bob384-backup-files.md`. Three things differ from the above:
+
+1. **The import doesn't use `fetch`,** which gives up after about 300 s whatever its signal says. It uses `node:http` and
+   `node:https`, so the 10 minutes hold. `import-backlog` goes the same way.
+2. **The night splits the document as fetched,** not as the schema parsed it, which would drop a table this release
+   doesn't know.
+3. **`git add -A -f`,** so an ignore rule can't leave a file out unnoticed.
 
 ## The build: one builder session, three tasks
 
