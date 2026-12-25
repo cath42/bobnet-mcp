@@ -80,7 +80,7 @@ function normPath(p) {
  * broker's clock.
  */
 export function libraryPages(app) {
-  const { h, keptRead, scheduleRender, toast, brokerNow } = app;
+  const { h, keptRead, scheduleRender, toast, brokerNow, cutOff } = app;
 
   // ---------- the route ----------
   /** The library's part of the address: section, item, focus, decoded. null when the page isn't a library's. */
@@ -124,7 +124,10 @@ export function libraryPages(app) {
   const sectionOfPath = (read, lib, path) => lib.index?.files.find((f) => f.path === path)?.section
     ?? sectionsOf(read).find((s) => (s.path.endsWith("/") ? path.startsWith(s.path) : path === s.path))?.id ?? null;
   const problemsIn = (read, lib, sid) => lib.problems.filter((x) => x.kind !== "fetch_failed" && (!sid || sectionOfPath(read, lib, x.path) === sid));
-  const behind = (lib) => brokerNow() - Date.parse(lib.checked_at) >= BEHIND_MS;
+  /** Not said while the page is cut off: its laptop may have checked since. */
+  const behind = (lib) => !cutOff() && brokerNow() - Date.parse(lib.checked_at) >= BEHIND_MS;
+  /** When it was last checked: "4 min ago", or at what time while the page is cut off. */
+  const checked = (lib) => (cutOff() ? `at ${dayOf(lib.checked_at)} ${hm(lib.checked_at)}` : agoWords(brokerNow() - Date.parse(lib.checked_at)));
   /** "Superseded by" is derived from the other decisions' supersedes (ADR 0017 §2). */
   const supersededBy = (lib, num) => cardsOf(lib, "decisions").filter((c) => listOf(c.head.supersedes).includes(num)).map((c) => c.num);
   /** The UX cards that name a use case. */
@@ -314,7 +317,7 @@ export function libraryPages(app) {
     const n = problemsIn(read, lib, null).length;
     return h("span", { class: `fresh${behind(lib) || failed ? " warn" : ""}` }, `As of ${branchOf(lib)} at `,
       ext(lib.github ? `${lib.github}/commit/${lib.commit}` : null, h("code", null, sha7(lib.commit))),
-      `, ${dayOf(lib.committed_at)} ${hm(lib.committed_at)} · checked ${agoWords(brokerNow() - Date.parse(lib.checked_at))} from ${lib.laptop}`,
+      `, ${dayOf(lib.committed_at)} ${hm(lib.committed_at)} · checked ${checked(lib)} from ${lib.laptop}`,
       n ? [" · ", h("a", { class: "probs-n", href: `${libHref(key)}` }, plural(n, "problem"))] : null);
   }
   function banners(lib, name) {
@@ -322,7 +325,7 @@ export function libraryPages(app) {
     const at = `${branchOf(lib)} at ${sha7(lib.commit)} (${dayOf(lib.committed_at)})`;
     if (fail) {
       return h("div", { class: "banner" }, h("b", null, `${lib.laptop} couldn't fetch ${name} ${agoWords(brokerNow() - Date.parse(fail.at))}.`),
-        h("span", null, `${fail.message}. The library is ${at}, last checked ${agoWords(brokerNow() - Date.parse(lib.checked_at))}. It updates at the next fetch.`));
+        h("span", null, `${fail.message}. The library is ${at}, last checked ${checked(lib)}. It updates at the next fetch.`));
     }
     if (behind(lib)) {
       return h("div", { class: "banner" }, h("b", null, `This may be behind ${branchOf(lib)}.`),

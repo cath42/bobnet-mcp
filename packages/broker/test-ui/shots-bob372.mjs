@@ -95,7 +95,8 @@ function fakeBroker(state) {
     readyState = 1;
     constructor() {
       super();
-      setTimeout(() => this.frame({ t: "welcome", v: 1, identity: { kind: "owner", email: "owner@example.com" } }));
+      window.__ws = this;
+      if (!window.__off) setTimeout(() => this.frame({ t: "welcome", v: 1, identity: { kind: "owner", email: "owner@example.com" } }));
     }
     frame(f) { this.dispatchEvent(Object.assign(new Event("message"), { data: JSON.stringify(f) })); }
     send(data) {
@@ -114,6 +115,7 @@ const SIZE = { 390: [390, 844], 768: [768, 1024], 1024: [1024, 768], 1440: [1440
 const SCREENS = [
   ["overview", "#overview", "", true], ["progress", "#project/helix/progress", "", true], ["roadmap", "#project/helix/roadmap", "", true], ["roadmap-gates", "#project/helix/roadmap/edit", "", true],
   ["features", "#project/helix/features", "", true], ["triage", "#project/helix/triage", "", true], ["triage-gates", "#project/helix/triage/edit", "", false], ["progress-error", "#project/helix/progress", "error", true],
+  ...["progress", "roadmap", "features", "triage"].map((t) => [`${t}-offline`, `#project/helix/${t}`, "offline", true]), ["library-offline", "#library/helix", "offline", false], ["laptops-offline", "#laptops", "offline", false], ["feature-offline", "#feature/helix/HLX-57", "offline", false],
   ["triage-error", "#project/helix/triage", "error", false], ["progress-older", "#project/helix/progress", "older", false], ["progress-empty", "#project/fieldnotes/progress", "", false], ["library", "#library/helix", "", false], ["agents", "#agents", "", false], ["needs", "#needs/Q-12", "", false], ["usage", "#usage/helix", "", false], ["feature", "#feature/helix/HLX-57", "", false],
 ];
 let bad = 0;
@@ -148,6 +150,8 @@ for (const [w, [width, height]] of Object.entries(SIZE)) {
     // Drawn once its reads have come: a tab's second read goes out after the first is drawn.
     if (state !== "error") await page.waitForFunction(() => document.querySelector("#view").childElementCount && !/Reading (the board|its|what|who|usage)/.test(document.querySelector("#view").innerText), null, { timeout: 5000 }).catch(() => fail("still reading", name, w));
     await page.waitForTimeout(state === "error" ? 1500 : 400);
+    // The page cut off, twenty minutes on: its socket closes, and those after it are never answered.
+    if (state === "offline") { await page.evaluate(() => { window.__off = true; window.__ws.dispatchEvent(new Event("close")); }); await page.clock.setFixedTime(Date.now() + 20 * 60_000); await page.waitForTimeout(1300); }
     const wide = await page.evaluate((n) => document.documentElement.scrollWidth - n, width);
     if (wide > 0) fail("sideways scroll", name, w, wide, await page.evaluate((n) => [...document.querySelectorAll("#view *, header *")].filter((e) => e.getBoundingClientRect().right > n + 1).slice(0, 4).map((e) => `${e.tagName}.${e.className}`), width));
     if (w === "390") {
@@ -160,8 +164,9 @@ for (const [w, [width, height]] of Object.entries(SIZE)) {
     }
     if (keep && !only && (w === "390" || w === "1440")) {
       await page.evaluate(() => window.scrollTo(0, 0));
-      await page.addStyleTag({ content: "header { position: static !important; }" });
-      await save(page, `${name}-${w}`);
+      await page.evaluate(() => { document.querySelector("header").style.position = "static"; });
+      // Cut off, only what says so is new: the first screen of it.
+      await save(page, `${name}-${w}`, state !== "offline");
     }
     await page.close();
   }

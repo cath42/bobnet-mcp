@@ -19,7 +19,7 @@ export function percent(share) {
 
 /** On the dashboard's own helpers and state. */
 export function efficiencyPage(app) {
-  const { h, button, svc, keptRead, unread, render, setPath, hashPath, viewName, projectName, modelLabel, fmtTokens, plural, clock } = app;
+  const { h, button, svc, keptRead, unread, cutBanner, render, setPath, hashPath, viewName, projectName, modelLabel, fmtTokens, plural, clock } = app;
   const role = (r) => cap(r.role), model = (r) => (r.model ? modelLabel(r.model) : "default model"), effort = (r) => r.effort ?? "default effort";
   /** Per split: its button, its column's head, the read's rows, and what a row is called. */
   const SPLITS = {
@@ -91,6 +91,7 @@ export function efficiencyPage(app) {
     // An older broker refuses the frame of a read it doesn't know.
     if (r.error && !e && r.code === "bad_frame") return h("div", { class: "empty-card" }, "What went to fixes isn’t known: this BobNet doesn’t send it yet.");
     return [
+      cutBanner(),
       r.error ? h("div", { class: "banner down" }, h("b", null, "Efficiency couldn’t be read"), h("span", null, e ? `${r.error} What shows is from ${clock(new Date(r.read).toISOString())}.` : r.error), button("Retry", "", () => { read(true); render(); })) : null,
       e ? (e.total.runs ? [top(e.total), split(e), notes(e)] : none(e)) : r.error ? null : h("div", { class: "empty-card" }, "Reading what went to fixes…"),
     ];

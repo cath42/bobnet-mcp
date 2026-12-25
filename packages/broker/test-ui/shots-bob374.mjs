@@ -154,7 +154,7 @@ for (const [w, height] of Object.entries(WIDTHS)) {
     if (Number(w) >= 960 && (column[0] !== "wk" || (any && column[1] !== "ov-prob") || column.at(-1) !== "ov-done")) fail("order", state, w, column.join());
     if (cut.length) fail("cut off", state, w, cut.join());
     if (["pace", "used", "early", "none", "quiet"].includes(state) && any !== (state === "used" || state === "early" || state === "none")) fail("problems", state, w, any);
-    if (shot) await page.addStyleTag({ content: "header { position: static !important; }" });
+    if (shot) await page.evaluate(() => { document.querySelector("header").style.position = "static"; });
     if (shot && ["hot", "pace"].includes(state)) await save(page, `overview-${state === "hot" ? "problems" : "no-problems"}-${w}`, { fullPage: true });
     if (shot && ["used", "early", "none", "pace"].includes(state)) await save(page.locator(".wk"), `week-${state}-${w}`);
     if (shot && ["held", "many"].includes(state)) await save(page.locator(".ov-prob"), `problems-${state}-${w}`);
@@ -164,7 +164,7 @@ for (const [w, height] of Object.entries(WIDTHS)) {
   }
   if (!only && (w === "390" || w === "1440")) {
     const page = await open(w, height, "hot", "#overview", "dark");
-    await page.addStyleTag({ content: "header { position: static !important; }" });
+    await page.evaluate(() => { document.querySelector("header").style.position = "static"; });
     await save(page, `overview-problems-${w}-dark`, { fullPage: true });
     await page.close();
   }

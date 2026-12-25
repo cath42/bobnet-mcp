@@ -31,7 +31,7 @@ export function weekOf(readings, now) {
 /** On the dashboard's own helpers and state. */
 export function overviewPage(app) {
   const {
-    h, button, state, svc, ov, boardOp, boardDown, boardError, loadOverview, scheduleRender, render, brokerNow, pageLate, freshLine, projectName, knownProjects, plural, clock, WD,
+    h, button, state, svc, ov, boardOp, boardDown, boardError, loadOverview, scheduleRender, render, brokerNow, cutOff, heardWhen, pageLate, lateSince, freshLine, projectName, knownProjects, plural, clock, stClock, WD,
     running, agentsPart, agentHref, projectRow, quietLaptops, livePending, laptopsOf, needsItems, tierOf, needsHref, permText, permId, waitId, waitKindName, sessionOf, declaredStep, heldParts,
     stAge, stAgo, sessName, stepId, stuckRun, stuckCi, featureHref, humanPerms, saveWhole, goPlace, scrollTo, couldntWaits, viewName,
   } = app;
@@ -68,12 +68,12 @@ export function overviewPage(app) {
   }
   /** Why there is nothing read, or null while it is only on its way. */
   const whyUnread = () => day.error ?? (svc.projects ? null : boardError());
-  /** What was read can no longer be taken for now: the last read failed, or none came for three minutes. */
-  const old = () => day.reply && (day.error || Date.now() - day.at > 3 * 60_000);
+  /** What was read can no longer be taken for now: the page is cut off, the last read failed, or none came for three minutes. */
+  const old = () => day.reply && (cutOff() || day.error || Date.now() - day.at > 3 * 60_000);
   const inDay = (iso) => brokerNow() - Date.parse(iso) < DAY;
   const muted = (...text) => h("p", { class: "ov-say muted" }, ...text);
   const retry = () => button("Retry", "", () => { load(); render(); });
-  const asOf = (part) => muted(day.error ? `${part} couldn’t be read again. This is from ${clock(new Date(day.at).toISOString())}. ` : `This is from ${clock(new Date(day.at).toISOString())}. `, day.error ? retry() : null);
+  const asOf = (part) => muted(day.error ? `${part} couldn’t be read again. This is from ${stClock(new Date(day.at).toISOString())}. ` : `This is from ${stClock(new Date(day.at).toISOString())}. `, day.error ? retry() : null);
   /** The first of a list, and Show all while there are more. */
   function firstOf(id, list) {
     const all = state.open.has(id);
@@ -97,7 +97,7 @@ export function overviewPage(app) {
     const line = (attrs, ...kids) => h(href ? "a" : "div", { ...attrs, href }, ...kids);
     const say = (verdict, more) => h("span", { class: "wk-say" }, h("span", { class: "wk-t" }, "This week"), " ", h("b", null, verdict), more ? [" ", h("span", { class: "wk-more" }, more)] : null);
     // The laptops say it: before they have, whether there is one isn't known.
-    if (!w) return line({ class: "wk none" }, state.refreshed === null ? say("Reading…") : say("No reading yet", "it comes with the next run on a laptop"));
+    if (!w) return line({ class: "wk none" }, state.refreshed === null ? say("Reading…") : cutOff() ? say("Not known", "BobNet can’t be reached") : say("No reading yet", "it comes with the next run on a laptop"));
     const [tone, verdict, more] = WORDS[w.state](w), pc = (x) => `${(Math.min(1, x) * 100).toFixed(1)}%`;
     // Past the mark is coloured only where there is a verdict.
     const past = tone && w.used > w.gone;
@@ -161,7 +161,7 @@ export function overviewPage(app) {
     ];
   }
   function problems() {
-    const quiet = live() ? quietLaptops() : [], off = new Set(quiet.map((l) => l.laptop)), mine = new Set(humanPerms().map((p) => p.worker_id));
+    const quiet = quietLaptops(), off = new Set(quiet.map((l) => l.laptop)), mine = new Set(humanPerms().map((p) => p.worker_id));
     const all = [
       // Its supervisor's own finding (ADR 0022 §3), never a guess here from how long it has been quiet.
       ...running().filter((w) => w.stalled === true && !off.has(w.laptop) && !mine.has(w.id)).map((w) => { const ss = sessionOf(w); return { kind: "stalled", what: "Agent stalled", key: w.project,
@@ -213,12 +213,13 @@ export function overviewPage(app) {
     const down = boardError();
     return [
       down ? boardDown(down) : null,
-      h("div", { class: "ov", dataset: { late: String(pageLate()) } },
+      h("div", { class: "ov" },
         week("#usage"), needs(), problems(),
         agentsPart(),
         h("section", { class: "ov-proj" }, h("h2", null, "Projects"),
           h("div", { class: "plist", id: "plist" }, ov.rows?.length ? ov.rows.map(projectRow)
-            : h("div", { class: "empty-card" }, ov.rows && !down ? "No project's board yet." : down ? "The board's projects couldn't be read." : "Reading the board…"))),
+            : h("div", { class: "empty-card" }, ov.rows && !down ? "No project's board yet." : down ? "The board's projects couldn't be read." : "Reading the board…")),
+          ov.rows?.length && pageLate() ? muted(`This is from ${stClock(new Date(lateSince()).toISOString())}.`) : null),
         done()),
     ];
   }

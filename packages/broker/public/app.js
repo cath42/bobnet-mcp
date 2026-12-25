@@ -191,7 +191,7 @@ const CLEANUP_TRIGGER = { schedule: "scheduled", floor: "disk low", demand: "ask
 const OUTBOX_STUCK_MS = 5 * 60_000;
 /** A laptop's board reports it couldn't send (BOB-28; design/BOB-48/spec.md §2b): only when stuck, never "0", nothing from an older supervisor. */
 function outboxLine(o) {
-  if (!o || !o.count || !o.oldest_at || brokerNow() - Date.parse(o.oldest_at) <= OUTBOX_STUCK_MS) return null;
+  if (!o || !o.count || !o.oldest_at || heardAt() - Date.parse(o.oldest_at) <= OUTBOX_STUCK_MS) return null;
   return h("div", { class: "outbox", title: `This laptop's supervisor has board reports it couldn't send since ${stamp(o.oldest_at)}. It retries every minute; the board on the dashboard is behind until they go through.` },
     h("b", null, "Board reports stuck"), ` · ${o.count} waiting · oldest `, ago(o.oldest_at), o.code ? ` · last error ${o.code}` : null);
 }
@@ -522,6 +522,7 @@ function viewServiceFeature(p, ref) {
   const runOf = (w) => sessions.flatMap(waitingRuns).find((c) => c.worker === w.id) ?? null;
   return [
     h("a", { class: "back", href: tabHref(p.key, "features") }, `‹ ${p.name}'s features`),
+    cutBanner(),
     h("div", { class: "feat" },
       h("div", { class: `card feature-head${st === "open" ? " is-open" : ""}`, id: "feature-head" },
         h("div", { class: "fh-top" }, h("span", { class: "id" }, f.ref), h("a", { href: projectHref(p.key) }, p.name), h("span", { class: "muted" }, r ? releaseName(r) : "Not in a release"), badge(st)),
@@ -1303,8 +1304,17 @@ const onFeature = (key, ref) => running().filter((w) => w.project === key && ses
  */
 let skew = 0;
 const brokerNow = () => Date.now() - skew;
-/** A laptop whose supervisor hasn't reported for three heartbeats (60 s each): it is down or cut off, so its last report is history. */
-const staleReport = (l) => brokerNow() - Date.parse(l.at) > 3 * 60_000;
+const FRESH_MS = 3 * 60_000;
+/** The page itself is cut off (BOB-390): no socket, or no read of who runs for three minutes, as after a phone's sleep. What shows is from `state.refreshed`; no laptop is to blame, and nothing is "now". */
+const cutOff = () => $("conn").dataset.state !== "live" || Date.now() - (state.refreshed ?? 0) > FRESH_MS;
+/** The time, by the broker's clock, that what the laptops said is true at: now, or while cut off when the page last heard. */
+const heardAt = () => (cutOff() && state.refreshed !== null ? state.refreshed - skew : brokerNow());
+/** That time as the page says it, "04:22"; "Thu 04:22" from another day. */
+const heardWhen = () => stClock(new Date(heardAt()).toISOString());
+/** The one banner of a screen whose parts don't say it themselves; none before anything was read, when each part says so. */
+const cutBanner = () => (cutOff() && state.refreshed !== null ? h("div", { class: "banner cut" }, h("b", null, "BobNet can’t be reached."), " ", h("span", null, `This is from ${heardWhen()}.`)) : null);
+/** A laptop whose supervisor hasn't reported for three heartbeats (60 s each): it is down or cut off, so its last report is history. While the page is cut off, whether it was so when the page last heard. */
+const staleReport = (l) => heardAt() - Date.parse(l.at) > FRESH_MS;
 /** A request lives a day wherever it is shown: the supervisor's ORPHAN_TTL_MS, applied here too for an older supervisor or a stale report (ADR 0012 §1). */
 const REQUEST_MAX_AGE_MS = 24 * 3600_000;
 /**
@@ -1361,7 +1371,7 @@ function lapMark(w, key = w.project) {
   if (!w?.laptop) return null;
   const l = state.laptops.get(w.laptop);
   if (l && staleReport(l)) {
-    const min = Math.floor((brokerNow() - Date.parse(l.at)) / 60_000);
+    const min = Math.floor((heardAt() - Date.parse(l.at)) / 60_000);
     return [h("span", { class: "lap stale", title: `Runs on ${w.laptop}; no report for ${min} min` }, `@${w.laptop}`), h("span", { class: "lap-age" }, ` · no report ${min} min`)];
   }
   return laptopsOf(key).length > 1 ? h("span", { class: "lap", title: `Runs on ${w.laptop}` }, `@${w.laptop}`) : null;
@@ -1416,14 +1426,13 @@ function heldParts(w) {
   return [parts.slice(0, 2).map((x, i) => [i ? ", " : null, x]), parts.length > 2 ? ` +${parts.length - 2} more` : null];
 }
 
-/** The laptops that stopped reporting within a day, oldest report first. */
-const quietLaptops = () => [...state.laptops.values()].filter((l) => staleReport(l) && brokerNow() - Date.parse(l.at) < REQUEST_MAX_AGE_MS).sort((a, b) => a.at.localeCompare(b.at));
+/** The laptops that stopped reporting within a day, oldest report first; none while the page itself is cut off, for whether they still are isn't known. */
+const quietLaptops = () => (cutOff() ? [] : [...state.laptops.values()]).filter((l) => staleReport(l) && brokerNow() - Date.parse(l.at) < REQUEST_MAX_AGE_MS).sort((a, b) => a.at.localeCompare(b.at));
 /**
  * A laptop that stopped reporting, at the top of Needs you and a project's page; the Overview has it under Problems (design/BOB-48/spec.md §1): one banner each, oldest
  * report first, or one for three or more. Only for a report under a day old, and never while this page itself is cut off.
  */
 function staleBanners() {
-  if ($("conn").dataset.state !== "live") return null;
   const quiet = quietLaptops();
   if (!quiet.length) return null;
   const forYou = (l) => livePending(l).filter((p) => p.tier === "human").length;
@@ -1874,9 +1883,11 @@ const COULDNT_WAITS = "What waits on you couldn't be read.";
 function needsBody(items) {
   const unreadWaits = !ov.waits;
   if (unreadWaits && !items.length) return [h("p", { class: "muted", style: "margin:8px 0" }, boardError() ? COULDNT_WAITS : "Reading the board…")];
-  if (!items.length) return [h("p", { class: "st-empty ok" }, "Nothing needs you. Anything new shows here within a minute."), freshLine()];
+  // Behind, what there is shows; that there is no more isn't said.
+  const late = pageLate();
+  if (!items.length) return [late ? null : h("p", { class: "st-empty ok" }, "Nothing needs you. Anything new shows here within a minute."), freshLine()];
   const of = (tier) => items.filter((x) => tierOf(x) === tier), urgent = of("urgent");
-  const group = (id, tone, name, list, none) => h("div", { class: "ngrp", id: `needs-${id}`, dataset: { tone } }, h("h3", null, name, " ", h("span", { class: "count" }, list.length || "")),
+  const group = (id, tone, name, list, none) => late && !list.length ? null : h("div", { class: "ngrp", id: `needs-${id}`, dataset: { tone } }, h("h3", null, name, " ", h("span", { class: "count" }, list.length || "")),
     list.length ? h("ul", { class: "lines", id: id === "holding" ? "needs" : null }, list.map((x) => needItem(x, { page: true }))) : h("p", { class: "st-empty" }, none));
   return [
     group("holding", "bad", "Holds work up", of("hold"), "Nothing is held up by you."),
@@ -1886,16 +1897,17 @@ function needsBody(items) {
   ];
 }
 
-const FRESH_MS = 3 * 60_000;
 /** The waits were last read before this socket's welcome: a change while it was cut off isn't in them (Toad, review C minor 2). */
 const waitsBehind = () => ov.at !== null && ov.at < state.welcomed;
-/** Whether what the page shows may be behind: cut off, a read that failed, none for three minutes, or the waits not yet read again. */
-const pageLate = () => $("conn").dataset.state !== "live" || !!ov.error || waitsBehind() || Date.now() - (state.refreshed ?? 0) > FRESH_MS;
+/** Whether what the board said may be behind: the page is cut off, or it isn't and the board's own read failed or hasn't come again yet. */
+const pageLate = () => cutOff() || !!ov.error || waitsBehind();
+/** When what the board said is from, while that is behind; null when nothing was read. */
+const lateSince = () => (ov.error || waitsBehind() ? ov.at : state.refreshed);
 /** What Needs you is up to date with: each laptop that reports, or in warn that the page itself isn't (spec 2.2). */
 function freshLine() {
   if (!ov.waits) return null;
   if (pageLate()) {
-    const at = ov.error || waitsBehind() ? ov.at : state.refreshed;
+    const at = lateSince();
     return h("p", { class: "fresh late", dataset: { late: "true" } }, "Last updated ", at ? [ago(new Date(at).toISOString()), " ago"] : "before this page opened");
   }
   const live = [...state.laptops.values()].filter((l) => !staleReport(l));
@@ -3283,6 +3295,7 @@ function viewUsage() {
   const r = usageRead(null, state.span), weights = r.reply?.weights;
   const retry = () => button("Retry", "", () => { usageRead(null, state.span, true); render(); });
   return [
+    cutBanner(),
     svc.projects ? null : boardDown(svc.error),
     // Where the Overview's week line leads (BOB-359 AC 17).
     overview.week(),
@@ -3432,10 +3445,10 @@ function runTokens(r, w, weights, unknown = "tokens unknown") {
   if (live && w) return `${fmtTokens(workerTokens(w))} raw so far`;
   return h("span", { class: "warn-t" }, live ? "no report" : unknown);
 }
-const library = libraryPages({ h, button, keptRead, scheduleRender, toast, brokerNow: () => brokerNow() });
+const library = libraryPages({ h, button, keptRead, scheduleRender, toast, brokerNow: () => brokerNow(), cutOff: () => cutOff() });
 const pages = projectPages({
   h, button, state, svc, ov, library, drawing, holdingAsks, tabs: { roadmap: viewRoadmap, features: viewFeatures, triage: viewTriage }, workers, running, keptRead, usageRead, usageTz,
-  render, loadOverview, loadRoadmap, roadmapOf, unread, noProjects, boardError, staleBanners, knownProjects, shortName, poOf, plural, releaseName,
+  render, loadOverview, loadRoadmap, roadmapOf, unread, noProjects, boardError, staleBanners, cutOff, cutBanner, knownProjects, shortName, poOf, plural, releaseName,
   whereStands, onFeature, whoNames, ranName, featureHref, featLink, runningOf, needsItems, needItem, ciRow, cutLine, whole, settledOf, sessionKey, stepName, span, ago,
   clock, stClock, details, localDay, dayStart, brokerNow, wordDay, fmtTokens, tokensWord, usageSoFar, usageFigures, weighSwitch, runOutcome, runFigure, runTokens, withLive,
 });
@@ -3466,13 +3479,14 @@ function loadBlock(sup, stale) {
 }
 
 function laptopCard(l) {
-  const sup = l.snapshot.supervisor, stale = staleReport(l), n = livePending(l).length, version = supervisorVersion(l.laptop);
+  // While the page is cut off whether it still reports isn't known, nor who holds its slots now.
+  const sup = l.snapshot.supervisor, cut = cutOff(), stale = !cut && staleReport(l), n = livePending(l).length, version = supervisorVersion(l.laptop);
   return h("div", { class: "card" },
-    h("div", { class: "top" }, h("span", { class: "name" }, l.laptop), h("span", { class: "badge", dataset: { state: stale ? "stopped" : "running" } }, stale ? "no recent report" : "supervisor up")),
+    h("div", { class: "top" }, h("span", { class: "name" }, l.laptop), h("span", { class: "badge", dataset: { state: cut || stale ? "stopped" : "running" } }, cut ? "not known" : stale ? "no recent report" : "supervisor up")),
     h("div", { class: "meta" }, h("span", null, `${sup.active} of ${sup.concurrency} slots busy`), h("span", null, `${sup.queued} queued`), h("span", null, "up ", ago(sup.started_at)), h("span", null, "reported ", ago(l.at), " ago"),
       version ? h("span", null, version) : null,
       stale && n ? h("span", null, `${plural(n, "request")} wait${n === 1 ? "s" : ""} until it reports again`) : null),
-    loadBlock(sup, stale),
+    loadBlock(sup, cut || stale),
     outboxLine(l.snapshot.board_outbox),
     cleanupLine(l.snapshot.cleanup ?? null));
 }
@@ -3480,11 +3494,14 @@ function laptopCard(l) {
 /** Not a tab: the header's connection and a quiet laptop's banner lead here. */
 function viewLaptops() {
   const peers = [...state.peers].sort((a, c) => Number(c.online) - Number(a.online) || a.address.localeCompare(c.address));
+  // Before the first read there is nothing to say of them, not even none.
+  const unheard = state.refreshed === null;
   return [
+    cutBanner(),
     h("p", { class: "note", style: "margin:0" }, "The laptops' supervisors, the agents on BobNet, and the rules for every project."),
     h("section", null, h("h2", null, "Laptops"), h("div", { class: "cards", id: "laptops" },
-      state.laptops.size ? [...state.laptops.values()].map(laptopCard) : h("div", { class: "empty" }, "No laptop has reported in the last 30 days."))),
-    h("section", null, h("h2", null, "Agents ", h("span", { class: "count", id: "agents-count" }, `${peers.filter((p) => p.online).length} online of ${peers.length}`)),
+      state.laptops.size ? [...state.laptops.values()].map(laptopCard) : h("div", { class: "empty" }, unheard ? "Reading the laptops…" : "No laptop has reported in the last 30 days."))),
+    h("section", null, h("h2", null, "Agents ", h("span", { class: "count", id: "agents-count" }, unheard ? "" : `${peers.filter((p) => p.online).length} online of ${peers.length}`)),
       h("div", { class: "table-wrap" }, h("table", { class: "stack", id: "agents" },
         h("thead", null, h("tr", null, h("th", null, "Agent"), h("th", null, "Status"), h("th", { class: "num" }, "Up"), h("th", { class: "num" }, "In / out 24h"), h("th", { class: "num" }, "Inbox"))),
         h("tbody", null, peers.map((p) => h("tr", null,
@@ -3495,10 +3512,10 @@ function viewLaptops() {
           h("td", { class: "num", "data-label": "Inbox" }, p.stats.inbox ? String(p.stats.inbox) : "–"))))))),
     ...rulesSections(),
     details("messages", { class: "card msgs" },
-      h("summary", null, "Messages in the last 24 hours ", h("span", { class: "count" }, state.traffic.length < TRAFFIC_MAX ? state.traffic.length : `the latest ${TRAFFIC_MAX}`)),
+      h("summary", null, "Messages in the last 24 hours ", h("span", { class: "count" }, unheard ? "" : state.traffic.length < TRAFFIC_MAX ? state.traffic.length : `the latest ${TRAFFIC_MAX}`)),
       h("ul", { class: "feed", id: "traffic" }, state.traffic.length
         ? state.traffic.map((t) => h("li", null, h("time", { datetime: t.at, title: t.at }, clock(t.at)), h("span", null, t.from, t.type === "broadcast" ? ` broadcast to ${t.to.length}` : ` → ${t.to.join(", ")}`, t.urgent ? " (urgent)" : "")))
-        : h("li", { class: "empty" }, "No messages in the last 24 hours.")),
+        : h("li", { class: "empty" }, unheard ? "Reading the messages…" : "No messages in the last 24 hours.")),
       h("p", { class: "note" }, "Who messaged whom, never what was said.")),
   ];
 }
@@ -3575,11 +3592,11 @@ function rulesSections() {
 // ---------- Who runs: their lines, the Agents screen and an agent's page (agents.js) ----------
 
 const agentViews = agentPages({
-  h, s, button, state, ov, boardOp, scheduleRender, render, act, brokerNow, staleReport, live: () => $("conn").dataset.state === "live", running, workers, workerTokens, pendingAll, knownProjects, projectName, projectHref,
+  h, s, button, state, ov, boardOp, scheduleRender, render, act, brokerNow, staleReport, cutOff, heardAt, heardWhen, cutBanner, running, workers, workerTokens, pendingAll, knownProjects, projectName, projectHref,
   whoName, waitsOnName, sessionOf, declaredStep, sessionLink, refsOf, spawnedLine, queuedLine, askOf, permId, permText, quietLaptops, usageTz, liveLine, callAt, modelLabel, fmtTokens, plural, clock, stClock, stAge, stAgo,
 });
 
-const efficiency = efficiencyPage({ h, button, svc, keptRead, unread, render, setPath, hashPath, viewName: () => viewName(), projectName, modelLabel, fmtTokens, plural, clock });
+const efficiency = efficiencyPage({ h, button, svc, keptRead, unread, cutBanner, render, setPath, hashPath, viewName: () => viewName(), projectName, modelLabel, fmtTokens, plural, clock });
 
 // ---------- The Overview (overview.js), and where a problem on it leads ----------
 
@@ -3593,7 +3610,7 @@ function placeScroll() {
   underHeader($("view").querySelector(`.prog .${place.cls}`));
 }
 const overview = overviewPage({
-  h, button, state, svc, ov, boardOp, boardDown, boardError, loadOverview, scheduleRender, render, brokerNow, pageLate, freshLine, projectName, knownProjects, plural, clock, WD,
+  h, button, state, svc, ov, boardOp, boardDown, boardError, loadOverview, scheduleRender, render, brokerNow, cutOff, heardWhen, pageLate, lateSince, freshLine, projectName, knownProjects, plural, clock, stClock, WD,
   running, agentsPart: agentViews.part, agentHref: agentViews.agentHref, projectRow, quietLaptops, livePending, laptopsOf, needsItems, tierOf, needsHref, permText, permId, waitId, waitKindName: (w) => WAIT_NAME[w.kind], sessionOf, declaredStep, heldParts, stAge, stAgo, sessName, stepId,
   stuckRun, stuckCi, featureHref, humanPerms, saveWhole, goPlace, scrollTo: (id) => (scrollAfter = id), couldntWaits: COULDNT_WAITS, viewName: () => viewName(),
 });
@@ -3611,6 +3628,10 @@ const viewName = () => (VIEWS[hashPath()[0]] ? hashPath()[0] : "overview");
 /** The screen that shows: a view, or on a project's page its tab. */
 const screen = () => (viewName() === "project" ? pages.route().tab : viewName());
 
+/** Whether the page was cut off, and the board behind, at the last draw. */
+let drawnLate = "";
+const lateNow = () => `${cutOff()} ${pageLate()}`;
+
 function render() {
   // A chart drawn away gets no pointerleave; one still pointed at holds again as the pointer moves.
   holdRender = false;
@@ -3619,7 +3640,7 @@ function render() {
   if (v === "project" || v === "library") lookedAt(hashPath()[1]);
   for (const a of $("tabs").querySelectorAll("a")) a.getAttribute("href") === `#${under}` ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   // Nothing waits: the count leaves the tab.
-  $("needs-n").textContent = waitCount() || "";
+  $("needs-n").textContent = (!pageLate() && waitCount()) || "";
   drawConn();
   // Capture always has a project (Casper, 2026-11-13): only once the service has one.
   $("capture-open").hidden = !svc.projects?.length;
@@ -3636,6 +3657,7 @@ function render() {
   // So does a control that names itself (a graph's bar, its detail's buttons): a live frame must not take the keyboard's place.
   const fk = document.activeElement?.getAttribute?.("data-fk");
   drawView(draw().filter(Boolean));
+  drawnLate = lateNow();
   // Before the focus goes back: its line can have it.
   agentViews.drawn();
   measureAsks();
@@ -3725,9 +3747,8 @@ setInterval(() => {
   for (const el of document.querySelectorAll("[data-ago]")) el.textContent = since(el.dataset.ago);
   // An answer's Undo goes once the board no longer takes it back.
   if ([...undoable].filter(([id, u]) => Date.now() >= u.until && undoable.delete(id)).length) scheduleRender();
-  // The page itself gone late, with no frame to say so (a phone that slept): Needs you says it.
-  const fresh = document.querySelector(".fresh[data-late], .ov[data-late]");
-  if (fresh && renderTimer === null && fresh.dataset.late !== String(pageLate())) scheduleRender();
+  // The page itself gone late, with no frame to say so (a phone that slept): every screen says it.
+  if (renderTimer === null && drawnLate !== lateNow()) scheduleRender();
 }, 1000);
 
 // ---------- Socket ----------
@@ -3741,10 +3762,11 @@ function setConn(st) {
 /** The connection, a link to Laptops: "live · 2 laptops", or "1 quiet" in warn while one has stopped reporting (spec 2.0). */
 function drawConn() {
   const el = $("conn"), st = el.dataset.state;
-  const quiet = st === "live" ? quietLaptops().length : 0;
-  const up = [...state.laptops.values()].filter((l) => !staleReport(l)).length;
+  // The socket stands but nothing came for three minutes: neither "live" nor how many laptops is known.
+  const mute = st === "live" && cutOff(), quiet = st === "live" ? quietLaptops().length : 0;
+  const up = mute ? 0 : [...state.laptops.values()].filter((l) => !staleReport(l)).length;
   el.toggleAttribute("data-quiet", quiet > 0);
-  el.replaceChildren(quiet ? `${quiet} quiet` : st === "live" ? "live" : st === "down" ? "reconnecting" : "connecting",
+  el.replaceChildren(quiet ? `${quiet} quiet` : mute ? "no answer" : st === "live" ? "live" : st === "down" ? "reconnecting" : "connecting",
     st === "live" && !quiet && up ? h("span", { class: "lap-n" }, ` · ${plural(up, "laptop")}`) : "");
 }
 
@@ -3830,6 +3852,8 @@ function connect() {
         break;
       }
       case "report":
+        // It came, so the page isn't cut off, and what it shows is from now.
+        if ($("conn").dataset.state === "live") state.refreshed = Date.now();
         skew = Date.now() - Date.parse(f.at);
         state.laptops.set(f.laptop, { laptop: f.laptop, at: f.at, snapshot: f.snapshot });
         pruneDecidedHere();

@@ -14,7 +14,7 @@ const FIRST = { sessions: 8, checks: 6, lands: 6, settled: 6 };
 export function projectPages(app) {
   const {
     h, button, state, svc, ov, library, drawing, holdingAsks, tabs, workers, running, keptRead, usageRead, usageTz, render, loadOverview, loadRoadmap, roadmapOf,
-    unread, noProjects, boardError, staleBanners, knownProjects, shortName, poOf, plural, releaseName, whereStands, onFeature,
+    unread, noProjects, boardError, staleBanners, cutOff, cutBanner, knownProjects, shortName, poOf, plural, releaseName, whereStands, onFeature,
     whoNames, ranName, featureHref, featLink, runningOf, needsItems, needItem, ciRow, cutLine, whole, settledOf, sessionKey, stepName, span, ago,
     clock, stClock, details, localDay, dayStart, brokerNow, wordDay, fmtTokens, tokensWord, usageSoFar, usageFigures, weighSwitch,
     runOutcome, runFigure, runTokens, withLive,
@@ -72,7 +72,7 @@ export function projectPages(app) {
     if (!p) return [top, unknown(key)];
     // Casper's gates read the list of projects; without it nothing on these three is drawn.
     const body = tab === "progress" ? progress(key, p) : svc.projects ? tabs[tab](p, edit, tab === "triage" ? ready(key) : null) : [unread()];
-    return [staleBanners(), top, tabBar(key, name, tab), ...body];
+    return [staleBanners(), top, tabBar(key, name, tab), cutBanner(), ...body];
   }
 
   /** The library in the same head, one step under its project; another project keeps the section (BOB-212 spec §4). */
@@ -85,7 +85,7 @@ export function projectPages(app) {
     const others = svc.projects?.length > 1 ? h("span", { class: "seg projects" }, svc.projects.map((q) =>
       h("button", { type: "button", "aria-pressed": String(q.key === key), onclick: () => (location.hash = libHref(q.key, section)) }, q.name))) : null;
     const top = head([projectHref(key), name], title, p ? library.asOf(key) : null, others);
-    return p ? [staleBanners(), top, ...library.view(p)] : [top, unknown(key)];
+    return p ? [staleBanners(), top, cutBanner(), ...library.view(p)] : [top, unknown(key)];
   }
 
   // ---------- Progress ----------
@@ -107,7 +107,8 @@ export function projectPages(app) {
     // `usage` is the page's fourteen days, read on their own: they weigh a running run too.
     const u = usageRead(key, PAGE_DAYS), weights = u.reply?.weights;
     return [
-      r.error ? h("div", { class: "banner down" }, h("b", null, page ? "The board couldn't be read again" : "The board couldn't be read"),
+      // Cut off, the page says so once, above.
+      r.error && !(page && cutOff()) ? h("div", { class: "banner down" }, h("b", null, page ? "The board couldn't be read again" : "The board couldn't be read"),
         h("span", null, page ? `${r.error} Its release, sessions and lands are from ${clock(new Date(r.read).toISOString())}.` : `${r.error} Its release, sessions and lands aren't shown.`), retry()) : null,
       // In one column in this order; from 1000 px the release and the lists beside the rest (style.css, .prog).
       h("div", { class: "prog" },

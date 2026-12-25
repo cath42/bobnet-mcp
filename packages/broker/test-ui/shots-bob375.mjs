@@ -91,7 +91,8 @@ function fakeBroker(state) {
     readyState = 1;
     constructor() {
       super();
-      setTimeout(() => this.frame({ t: "welcome", v: 1, identity: { kind: "owner", email: "owner@example.com" } }));
+      window.__ws = this;
+      if (!window.__off) setTimeout(() => this.frame({ t: "welcome", v: 1, identity: { kind: "owner", email: "owner@example.com" } }));
     }
     frame(f) { this.dispatchEvent(Object.assign(new Event("message"), { data: JSON.stringify(f) })); }
     send(data) {
@@ -131,7 +132,7 @@ const SCREENS = [
   ["overview-agents", "", "#overview", ".ov-agents"], ["overview-none", "none", "#overview", ".ov-agents"], ["overview-long", "long", "#overview", ".ov-agents"],
   ["agents", "", "#agents", "#view"], ["agents-none", "none", "#agents", "#view"], ["agents-reading", "reading", "#agents", "#view"], ["agents-failed", "failed", "#agents", "#view"], ["agents-long", "long", "#agents", "#view"],
   ["agent", "", "#agent/Luigi@mbp-1", "#view"], ["agent-waits-on-you", "", "#agent/Howard@ubu1", "#view"], ["agent-waits-on-lead", "", "#agent/Daisy@mbp-1", "#view"], ["agent-heavy", "", "#agent/Marvin@ubu1", "#view"], ["agent-ten-times", "", "#agent/Bea@ubu1", "#view"], ["agent-stalled", "", "#agent/Rosa@ubu1", "#view"],
-  ["agent-idle-lead", "", "#agent/Mario@mbp-1", "#view"], ["agent-new", "", "#agent/Finn@ubu1", "#view"], ["agent-few", "", "#agent/Nils@ubu1", "#view"], ["agent-older-supervisor", "", "#agent/Tess@mbp-1", "#view"], ["agent-quiet-laptop", "", "#agent/Vera@mini-1", "#view"],
+  ["agent-idle-lead", "", "#agent/Mario@mbp-1", "#view"], ["agent-new", "", "#agent/Finn@ubu1", "#view"], ["agent-few", "", "#agent/Nils@ubu1", "#view"], ["agent-older-supervisor", "", "#agent/Tess@mbp-1", "#view"], ["agent-quiet-laptop", "", "#agent/Vera@mini-1", "#view"], ["agent-offline", "offline", "#agent/Luigi@mbp-1", "#view"],
   ["agent-not-running", "", "#agent/Peach@mbp-1", "#view"], ["agent-usual-unread", "failed", "#agent/Luigi@mbp-1", "#view"],
 ];
 const open = async (w, height, state, hash, scheme = "light") => {
@@ -143,6 +144,8 @@ const open = async (w, height, state, hash, scheme = "light") => {
   await page.goto(base + hash);
   if (state !== "reading") await page.waitForFunction(() => document.getElementById("conn").dataset.state === "live" && !/reading (who|its|when)|Reading who/i.test(document.getElementById("view").textContent), null, { timeout: 8000 }).catch(() => fail("still reading", state, hash, w));
   await page.waitForTimeout(900);
+  // The page cut off, twenty minutes on: its socket closes, and those after it are never answered.
+  if (state === "offline") { await page.evaluate(() => { window.__off = true; window.__ws.dispatchEvent(new Event("close")); }); await page.clock.setFixedTime(NOW + 20 * 60_000); await page.waitForTimeout(1300); }
   const wide = await page.evaluate((n) => document.documentElement.scrollWidth - n, width);
   if (wide > 0) fail("sideways scroll", state, hash, w, wide);
   return page;

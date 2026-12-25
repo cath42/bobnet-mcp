@@ -129,7 +129,7 @@ for (const [w, height] of Object.entries(WIDTHS)) {
       for (const x of await page.evaluate(drawn)) fail("drawing", where, state, w, x);
       if (w === "390") for (const x of await page.evaluate(small)) fail("tap", where, state, x);
       if (!only && (w === "390" || w === "1440")) {
-        await page.addStyleTag({ content: "header { position: static !important; }" });
+        await page.evaluate(() => { document.querySelector("header").style.position = "static"; });
         if (where === "overview" && state === "now") {
           await save(page.locator(".ov-proj"), `rows-${w}`);
           await page.emulateMedia({ colorScheme: "dark" });
