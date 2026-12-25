@@ -387,7 +387,7 @@ a.wk:hover { border-color: var(--accent); } a.wk:focus-visible { outline: 2px so
 .kx { display: inline-flex; flex: none; } .kx i { width: 12px; height: 7px; background: var(--accent); border-radius: 0 4px 4px 0; } .kx i:first-child { background: color-mix(in srgb, var(--accent) 45%, var(--surface)); border-radius: 4px 0 0 4px; margin-right: 1.5px; }
 .ag-t { grid-column: 2 / -1; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; } .ag-t b { color: var(--text); font-weight: 600; } .ag-hd { display: none; }
 .key-l + .ov-say { border-top: 1px solid var(--line); } :is(.ov-agents, .ag-on-now) > .more.queued { margin: 8px 2px 0; font-size: 13px; }
-.prun .ov-rows, .prun .key-l { margin: 0 -14px; } .prun .key-l { padding: 8px 14px; } .prun .ag { padding-inline: 14px 10px; }
+.prun .ov-rows { margin: 0 -14px; } .prun .key-l { padding: 8px 0 0; } .prun .ag { padding-inline: 14px 10px; }
 /* On a phone a name has its row, its project and step the next. */
 @media (max-width: 599px) { .ag .ag-on { display: block; margin-left: 0; } }
 /* Under 900 px the Agents screen's lines are the Overview's: the tokens are on the page. */
@@ -536,18 +536,10 @@ a.more-t { text-decoration: none; justify-self: start; padding: 0; min-height: 0
 .whole { display: grid; gap: 6px; font-size: 13.5px; min-width: 0; padding: 2px 0; }
 .whole .rec b { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
 .whole .rec { color: var(--text); white-space: pre-line; overflow-wrap: anywhere; }
-.now-list .a-btn { display: grid; gap: 2px 10px; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; }
-.now-list .l-path { grid-column: 1 / -1; grid-row: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 14px; }
-.now-list .l-path .id { margin-right: 4px; }
-.now-list .l-who { padding-left: 14px; text-indent: -14px; }
-.now-list .l-who * { text-indent: 0; }
-.now-list .l-task { color: var(--text); text-decoration: none; }
-.now-list .l-m { white-space: nowrap; font-variant-numeric: tabular-nums; text-align: right; }
 .dot.warn { background: var(--warn); }
 .plist { display: grid; gap: 10px; }
 .clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 @media (max-width: 520px) {
-  .now-list .l-path { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .lines li.need { grid-template-columns: minmax(0, 1fr) auto; }
   li.need .n-b { grid-row: auto; grid-column: 1; display: flex; gap: 8px; align-items: baseline; }
   li.need .age { grid-column: 2; grid-row: 1; }
