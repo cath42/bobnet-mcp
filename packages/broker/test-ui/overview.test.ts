@@ -489,6 +489,29 @@ describe("the page (BOB-374 c6; AC 9, 12, 14)", () => {
     expect(text(".ov-done")).toBe("Done in the last 24 hoursThis is from 11:00.");
     expect($("problems")).toBeNull();
   });
+
+  it.each([["an hour ahead", H], ["an hour behind", -H]])("with this device's clock %s, from when it is goes by the broker's, in every part (BOB-424)", async (_, off) => {
+    const real = world.dashboard, at = (min: number) => vi.setSystemTime(NOW + (off + min) * 60_000);
+    at(0);
+    world.dashboard = () => ({ ...real(), now: new Date(Date.now() - off * 60_000).toISOString() });
+    try {
+      world.laptops = [laptop("mbp-1", {}, [], off)];
+      await open("#overview");
+      const says = () => [".ov-needs .box", ".ov-prob", ".ov-proj .ov-say", ".ov-done"].map((x) => /This is from ([\w: ]+)\./.exec(text(x) ?? "")?.[1]);
+      expect(says()).toEqual([undefined, undefined, undefined, undefined]);
+      // Read again and refused: what was read before is from then.
+      world.reads["status"] = () => refuse("The board can't be reached");
+      at(1);
+      report("mbp-1", snapshot([]), iso(off));
+      await settle(700);
+      expect([says()[1], says()[3]]).toEqual(["11:00", "11:00"]);
+      $("conn").dataset["state"] = "down";
+      at(10);
+      await go("#overview");
+      // The board was read at 11:00; who runs was heard of last at 11:01.
+      expect(says()).toEqual(["11:01", "11:00", "11:01", "11:00"]);
+    } finally { world.dashboard = real; }
+  }, 10_000);
 });
 
 describe("Status is no screen (BOB-374 c5; AC 14, 15, 17)", () => {

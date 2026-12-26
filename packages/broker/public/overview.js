@@ -37,7 +37,7 @@ export function weekOf(readings, now) {
 /** On the dashboard's own helpers and state. */
 export function overviewPage(app) {
   const {
-    h, ui, button, state, svc, ov, boardOp, boardDown, boardError, loadOverview, scheduleRender, render, brokerNow, cutOff, staleReport, pageLate, lateSince, freshLine, projectName, knownProjects, plural, clock, stClock, WD,
+    h, ui, button, state, svc, ov, boardOp, boardDown, boardError, loadOverview, scheduleRender, render, brokerNow, cutOff, staleReport, pageLate, fromWords, lateWords, freshLine, projectName, knownProjects, plural, clock, WD,
     running, agentsPart, agentHref, projectRow, quietLaptops, livePending, laptopsOf, needsItems, tierOf, needsHref, permText, permId, waitId, waitKindName, sessionOf, declaredStep, heldBy, inSession, andList,
     ago, age, ticks, sessName, stepId, stuckRun, stuckCi, featureHref, humanPerms, saveWhole, goPlace, scrollTo, couldntWaits, viewName,
   } = app;
@@ -80,7 +80,7 @@ export function overviewPage(app) {
   /** A line in a part's box that is only said, and one that says nothing is there. */
   const muted = (...text) => h("p", { class: "ov-say muted" }, ...text), none = (title) => ui.empty(title, null, { at: "box" });
   const retry = () => button("Retry", "", () => { load(); render(); });
-  const asOf = (part) => ui.dated(`${day.error ? `${part} couldn’t be read again. ` : ""}This is from ${stClock(new Date(day.at).toISOString())}.`, "box", day.error ? retry() : null);
+  const asOf = (part) => ui.dated(`${day.error ? `${part} couldn’t be read again. ` : ""}${fromWords(day.at)}`, "box", day.error ? retry() : null);
   /** The first of a list, and Show all while there are more; then Show fewer in its place. */
   function firstOf(id, list) {
     if (list.length <= FIRST) return [list, null];
@@ -262,7 +262,7 @@ export function overviewPage(app) {
         ui.section("Projects", { cls: "ov-proj" },
           h("div", { class: "plist", id: "plist" }, ov.rows?.length ? ov.rows.map(projectRow)
             : down ? ui.failed("The board's projects couldn't be read.", null, { at: "page" }) : ov.rows ? ui.empty("No project's board yet.") : ui.reading(undefined, "page", 0, [240, 240])),
-          ov.rows?.length && pageLate() ? ui.dated(`This is from ${stClock(new Date(lateSince()).toISOString())}.`, "box") : null),
+          ov.rows?.length && pageLate() ? ui.dated(lateWords(), "box") : null),
         done()),
     ] });
   }

@@ -2049,8 +2049,10 @@ const waitsBehind = () => ov.at !== null && ov.at < state.welcomed;
 const pageLate = () => cutOff() || !!ov.error || waitsBehind();
 /** When what the board said is from, while that is behind; null when nothing was read. */
 const lateSince = () => (ov.error || waitsBehind() ? ov.at : state.refreshed);
-/** From when what the board said is, while that is behind: by the broker's clock. */
-const lateWords = () => { const at = lateSince(); return `This is from ${at ? stClock(new Date(at - skew).toISOString()) : "before this page opened"}.`; };
+/** From when a read is that came at `at` on this device's clock, said by the broker's. */
+const fromWords = (at) => `This is from ${at ? stClock(new Date(at - skew).toISOString()) : "before this page opened"}.`;
+/** From when what the board said is, while that is behind. */
+const lateWords = () => fromWords(lateSince());
 /** What Needs you is up to date with: each laptop that reports, or from when it is while the page itself is behind (spec 2.2; BOB-363 2.4). */
 function freshLine() {
   if (!ov.waits) return null;
@@ -3791,7 +3793,7 @@ function placeScroll() {
   underHeader($("view").querySelector(`.prog .${place.cls}`));
 }
 const overview = overviewPage({
-  h, ui, button, state, svc, ov, boardOp, boardDown, boardError, loadOverview, scheduleRender, render, brokerNow, cutOff, staleReport, pageLate, lateSince, freshLine, projectName, knownProjects, plural, clock, stClock, WD,
+  h, ui, button, state, svc, ov, boardOp, boardDown, boardError, loadOverview, scheduleRender, render, brokerNow, cutOff, staleReport, pageLate, fromWords, lateWords, freshLine, projectName, knownProjects, plural, clock, WD,
   running, agentsPart: agentViews.part, agentHref: agentViews.agentHref, projectRow, quietLaptops, livePending, laptopsOf, needsItems, tierOf, needsHref, permText, permId, waitId, waitKindName: (w) => WAIT_NAME[w.kind], sessionOf, declaredStep, heldBy, inSession, andList, ago, age, ticks, sessName, stepId,
   stuckRun, stuckCi, featureHref, humanPerms, saveWhole, goPlace, scrollTo: (id) => (scrollAfter = id), couldntWaits: COULDNT_WAITS, viewName: () => viewName(),
 });
