@@ -1,12 +1,5 @@
 [
  {
-  "what": "tap: div.counts-line a",
-  "example": "\"0 backlog items\" 100×20",
-  "screens": [
-   "#project/helix"
-  ]
- },
- {
   "what": "tap: div.doc-meta a",
   "example": "\"library/overview.md ↗\" 135×20",
   "screens": [
@@ -24,6 +17,7 @@
   "what": "tap: div.links a",
   "example": "\"Close fb18a12 ↗\" 97×20",
   "screens": [
+   "#feature/harbor",
    "#feature/helix"
   ]
  },
@@ -32,13 +26,6 @@
   "example": "\"Home\" 220×34",
   "screens": [
    "#library/toolshed"
-  ]
- },
- {
-  "what": "tap: div.sub.muted a",
-  "example": "\"HLX-57\" 47×16",
-  "screens": [
-   "#project/helix"
   ]
  },
  {
@@ -82,36 +69,6 @@
   ]
  },
  {
-  "what": "tap: li.done a.ft",
-  "example": "\"Read a year of statements\" 577×22",
-  "screens": [
-   "#project/helix",
-   "3-features-done"
-  ]
- },
- {
-  "what": "tap: li.done a.id",
-  "example": "\"HLX-100\" 99×22",
-  "screens": [
-   "#project/helix",
-   "3-features-done"
-  ]
- },
- {
-  "what": "tap: li.is-open a.ft",
-  "example": "\"Say what a file held before it\" 577×22",
-  "screens": [
-   "#project/helix"
-  ]
- },
- {
-  "what": "tap: li.is-open a.id",
-  "example": "\"HLX-57\" 99×22",
-  "screens": [
-   "#project/helix"
-  ]
- },
- {
   "what": "tap: li.on.t-row button.tt",
   "example": "\"Read a year of statements\" 460×20",
   "screens": [
@@ -126,31 +83,10 @@
   ]
  },
  {
-  "what": "tap: td.wide.keep a.id",
-  "example": "\"HLX-57\" 52×19",
-  "screens": [
-   "#project/helix"
-  ]
- },
- {
   "what": "tap: ul.deps a",
   "example": "\"HLX-61 Compare two periods sid\" 295×19",
   "screens": [
    "#feature/helix"
-  ]
- },
- {
-  "what": "tap: ul.flist.big.card a.ft",
-  "example": "\"Compare two periods side by si\" 577×22",
-  "screens": [
-   "#project/helix"
-  ]
- },
- {
-  "what": "tap: ul.flist.big.card a.id",
-  "example": "\"HLX-61\" 99×22",
-  "screens": [
-   "#project/helix"
   ]
  }
 ]
