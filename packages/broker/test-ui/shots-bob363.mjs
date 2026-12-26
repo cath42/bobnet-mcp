@@ -125,6 +125,8 @@ const SHOTS = [
   ...[["overview", "#overview"], ["agents", "#agents"], ["efficiency", "#efficiency"]].flatMap(([name, hash]) => ["nothing", "reading", "failed", "cut"].map((x) => [`4-${name}-${x}`, hash, x])), ["4-agent-reading", "#agent/Ines@ubu1", "reading"], ["4-agent-cut", "#agent/Ines@ubu1", "cut"],
   // The week's line with an old reading or none (BOB-422), on the Overview's band and Usage's card.
   ...["old", "old-one", "old-hot", "old-hot-two", "old-zero", "first", "used", "none", "unread"].flatMap((x) => [["overview", "band"], ["usage", "wk"]].map(([on, part]) => [`4-week-${x}-${on}`, `#${on}`, `week-${x}`, null, `main > .${part}`])),
+  // No plan recorded (BOB-423).
+  ["4-no-plan-overview", "#overview", "no-plan", null, ".ov-proj .pj"], ["3-no-plan-progress", `#project/${KEY}/progress`, "no-plan", null, ".prel"],
   // Step 3: every other screen in the new look, its states, what opens over it.
   ...["usage", "laptops"].map((x) => [`3-${x}`, `#${x}`]),
   ...["progress", "roadmap", "features", "triage"].map((x) => [`3-${x}`, `#project/${KEY}/${x}`]), ["3-roadmap-gates", `#project/${KEY}/roadmap/edit`], ["3-triage-gates", `#project/${KEY}/triage/edit`],

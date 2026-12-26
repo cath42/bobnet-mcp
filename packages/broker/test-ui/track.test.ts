@@ -142,13 +142,13 @@ describe("the session track (BOB-373 c2; AC 10)", () => {
   });
 
   it("with no plan recorded it says so and shows none: the line stops at the last declared session", async () => {
-    expect(await says(`${PAST}, build C*`, null)).toBe("Now build C. No plan recorded.");
+    expect(await says(`${PAST}, build C*`, null)).toBe("Now build C. The lead hasn't recorded the next sessions.");
     expect(stops()).toHaveLength(6);
     expect(stops().at(-1)).toBe("now: Build C, going on now");
     // Even if a read sent one without its plan, it isn't shown as planned.
-    expect(await says("design 1, build A-", null)).toBe("Nothing running. No plan recorded.");
+    expect(await says("design 1, build A-", null)).toBe("Nothing running. The lead hasn't recorded the next sessions.");
     expect(stops()).toEqual(["done: Design 1, done"]);
-    expect(await says("", null)).toBe("No session yet. No plan recorded.");
+    expect(await says("", null)).toBe("No session yet. The lead hasn't recorded the next sessions.");
     expect(pj().querySelector(".ss")).toBeNull();
   });
 
@@ -160,13 +160,13 @@ describe("the session track (BOB-373 c2; AC 10)", () => {
     expect([text(".of-n", pj()), blocks()[16], pj().querySelector(".pj-0")]).toEqual(["17th", "open", null]);
     expect(await says(`${PAST}, build C-`, "final")).toBe("Next build C, the last one. The plan is final.");
     expect(await says("design 1, build A-, review A-, build B-", "final")).toBe("Next build A, then 2 more planned. The plan is final.");
-    expect(await says(PAST, null)).toBe("Nothing running. No plan recorded.");
+    expect(await says(PAST, null)).toBe("Nothing running. The lead hasn't recorded the next sessions.");
     expect(await says(PAST, "more")).toBe("Nothing running, nothing more planned. More may be added.");
     expect(await says(PAST, "final")).toBe("Nothing running. The plan is final, and all of it is done.");
   });
 
   it("several going on at once are each marked and named", async () => {
-    expect(await says("design 1, build A*, build B*, review A*", null)).toBe("Now build A, build B and review A. No plan recorded.");
+    expect(await says("design 1, build A*, build B*, review A*", null)).toBe("Now build A, build B and review A. The lead hasn't recorded the next sessions.");
     expect(stops().filter((x) => x.startsWith("now"))).toHaveLength(3);
     expect(await says("build A*, build B*", "more")).toBe("Now build A and build B, last planned. More may be added.");
     expect(await says("build A*, build B*", "final")).toBe("Now build A and build B, the last ones. The plan is final.");

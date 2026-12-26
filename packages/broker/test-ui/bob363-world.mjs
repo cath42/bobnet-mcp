@@ -83,10 +83,12 @@ function itemOf(ref) {
 // ---------- a project's row and its page ----------
 
 const track = (f, line, plan) => ({
-  feature: f.ref, title: f.title, plan: { final: plan === "final", by: "Piet", at: iso(300) },
+  feature: f.ref, title: f.title, plan: plan && { final: plan === "final", by: "Piet", at: iso(300) },
   sessions: line.split(", ").map((x) => { const [, kind, label, m] = /^(\w+) ([^*]*?)([*-]?)$/.exec(x); return { kind, label, state: m === "*" ? "current" : m === "-" ? "planned" : "done", started_at: iso(200), ended_at: m ? null : iso(100) }; }),
 });
 const TRACKS = [track(by(57), "design 1, build A, review A, build B, review B, build C*, review C-", "more"), track(by(58), "build A*", "final")];
+/** Neither with a plan recorded, one of them the longest sentence there is (BOB-423): what `no-plan` has. */
+const UNPLANNED = [track(by(57), "design 1, build A, review A, build B, review B, build C*", null), track(by(58), "design 1, build A*, build B*, review A*", null)];
 /** 40 characters and no space. */
 const BRANCH = "helix/import-that-keeps-its-place-2026-1";
 const ciOf = (name, all, branch = "main") => ({ name, usual_ms: 9 * 60_000, runs: all.map((status, i) => ({ name, branch, status, sha: "4c1e9a2f00", url: "https://github.com/example/helix/actions/runs/1", started_at: iso(30 + i * 200), ended_at: status === "running" ? null : iso(25 + i * 200), agent: "Howard@ubu1" })) });
@@ -214,7 +216,7 @@ const WEEKS = {
  * A broker in `state`: "" as on a busy day; "two", "four" and "five" with that many problems; "nothing" on a new account;
  * "hot", the week as it runs out before its reset; "none", a day with no problem at all;
  * "patch", as on a busy day with a permission for a long command too; "long", for one of sixty lines; "led" and "led-older",
- * that one asked of the agent's lead; "week-…", the week's line as WEEKS has it, with no laptop quiet;
+ * that one asked of the agent's lead; "no-plan", with no feature's next sessions recorded; "week-…", the week's line as WEEKS has it, with no laptop quiet;
  * "calm", as on a busy day with no laptop quiet, so no banner stands under the band;
  * "reading", which never answers but for the projects; "failed", which refuses every other read, as any does after
  * `fail()`. `ask(frame)` is the frame that answers one of the page's, or null.
@@ -223,14 +225,15 @@ export function world(state = "") {
   let failing = state === "failed";
   const bare = state === "nothing", problems = PROBLEMS[state] ?? PROBLEMS[""];
   const list = (op) => (bare || op.project !== "helix" ? { items: [], releases: [], total: 0, cursor: null } : op.of === "releases" ? { releases: RELEASES, total: RELEASES.length, cursor: null } : { items: op.of === "backlog" ? ITEMS : op.of === "tasks" ? TASKS : FEATURES, total: 0, cursor: null });
+  const tracksIn = (p) => (state === "no-plan" && p.key === "helix" ? { tracks: UNPLANNED } : {});
   function answer(op) {
     const p = PROJECTS.find((x) => x.key === op.project), these = p ? [p] : PROJECTS;
     switch (op.op) {
       case "projects": return { projects: PROJECTS };
-      case "overview": return { projects: these.map((x) => rowOf(x, bare)) };
+      case "overview": return { projects: these.map((x) => ({ ...rowOf(x, bare), ...tracksIn(x) })) };
       case "waits": return bare ? { waits: [], answered: [] } : { waits: WAITS, answered: ANSWERED };
       case "status": return { at: iso(0), since: op.since, projects: these.map((x) => lastDay(x, bare, problems)) };
-      case "project": return pageOf(p, bare);
+      case "project": return { ...pageOf(p, bare), ...tracksIn(p) };
       case "list": return list(op);
       case "usage": return usage(op, bare);
       case "usage_day": return usageDay(op);

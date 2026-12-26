@@ -19,7 +19,7 @@ export const share = ({ done, total }) => (!total ? 0 : done >= total ? 100 : Ma
 const nth = (n) => `${n}${n % 100 > 10 && n % 100 < 14 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
 /** How many open features have a panel on the Overview. */
 const PANELS = 3;
-const NO_PLAN = "No plan recorded.";
+const NO_PLAN = "The lead hasn't recorded the next sessions.";
 const allDone = (r) => r.features.total > 0 && r.features.done >= r.features.total;
 const listed = (names) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]);
 /** A session by its kind and label ("build A", "review 1"), never repeating the kind; "Fixes" is a build label and stays "Fixes" (spec, BOB-3 gap 5). Every screen names a session by it. */
