@@ -26,6 +26,12 @@ they land, and cut releases.
 **Helix goes first on ubu1 and the Mac** (Casper, 2026-12-25, via poe m_61c27c35: "helix takes priority always on CIs").
 Before a land, a CI or a heavy run, ask Bob (helix) whether a helix land or run is going or waiting. If one is, wait for
 it, even if you queued first. Put this in the brief of every worker that lands.
+While helix builds, the Mac's browser and heavy runs are helix's (Casper, 2026-12-26, via poe m_ec314c59): don't ask Bob for
+a window on the Mac. Work without a browser there, and batch the browser checks for when Bob says that helix is between
+runs. Lands and deploys go on after helix's. Put this in the brief of every worker that would open a browser.
+
+**After R10, BobNet stops for the time being** (Casper, 2026-12-26, via poe m_ec314c59): no R12, R11 or other
+next-release work once R10 closes, until he says so. R10 still ends at the release gate with him.
 
 **A feature's planned sessions are yours to record** (Casper, Q-36, 2026-12-24: "Each project's lead records the plan on
 the feature, updates it when it changes, and says whether it is final"). When a feature starts, and whenever the plan
