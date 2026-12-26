@@ -379,6 +379,8 @@ a.ci-wf:hover b { text-decoration: underline; }
   main:has(> #needs-answered) > :not(.band) { grid-column: 2 / -2; } main:has(> #needs-answered) > .band > * { grid-column: 2 / -2; }
   main:has(> #needs-answered) > :is(.needs-page, .note) { grid-column: 2; } main:has(> #needs-answered) > #needs-answered { grid-column: 3; grid-row: span 2; margin-left: var(--s6); }
 }
+/* Nothing at all, on its card: a tile, what is true, and what will show here. */
+.needs-page > .st-empty, .needs-page > .st-empty.ok { gap: var(--s3); font: var(--t-small); color: var(--muted); } .needs-page > .st-empty b { display: block; font: var(--t-strong); color: var(--text); } .needs-page > .st-empty .mk { width: 36px; height: 36px; border-radius: var(--r-m); background: var(--b); color: var(--k); } .needs-page > .st-empty .mk .i { width: 20px; height: 20px; stroke-width: 1.8; }
 /* An item: its tile, then beside it what it is and its age, its text, what it holds, how long it stands, and its buttons. */
 .lines li.need { --in: var(--s4); position: relative; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--s4); align-items: start; padding: var(--s4) var(--in) var(--s4) calc(var(--in) + 48px); scroll-margin-top: calc(var(--h-bar) + 8px); } .lines li.need.compact { --in: 0px; }
 li.need :is(.m-row, .ctx-row) { display: contents; } li.need > *, li.need .m-row > *, li.need .ctx-row > * { min-width: 0; grid-column: 1 / -1; }
@@ -645,8 +647,8 @@ pre.handoff { margin: 0; max-height: 360px; overflow: auto; white-space: pre-wra
 .more-btn { justify-self: start; }
 /* Capture: found in, preset from a feature */
 #capture form { grid-template-columns: minmax(0, 1fr); }
-.found-in { min-width: 0; display: flex; gap: 8px; align-items: center; margin: 0; font-size: var(--z-small); color: var(--muted); }
-.found-in span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.found-in { min-width: 0; display: flex; gap: 8px; align-items: center; margin: 0; padding: 4px 4px 4px 14px; border-radius: var(--r-m); background: var(--sunk); font: var(--t-small); }
+.found-in span { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .found-in .x { min-width: 44px; min-height: 44px; box-shadow: none; background: transparent; color: var(--muted); font-size: var(--z-head); cursor: pointer; }
 @media (max-width: 760px) {
   /* On a phone the panel takes the card's whole width: the chart is what matters, the chain's indent isn't. */

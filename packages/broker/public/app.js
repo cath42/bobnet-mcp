@@ -1974,7 +1974,7 @@ function needsBody(items) {
   if (unreadWaits && !items.length) return [boardError() ? ui.failed(COULDNT_WAITS, null, { at: "page", retry: loadOverview }) : ui.reading()];
   // Behind, what there is shows; that there is no more isn't said.
   const late = pageLate();
-  if (!items.length) return [late ? null : ui.empty("Nothing needs you.", "Anything new shows here within a minute.", { at: "group", good: true, ic: "check" }), freshLine()];
+  if (!items.length) return [late ? null : ui.empty(h("b", null, "Nothing needs you."), "Anything new shows here within a minute.", { at: "group", good: true, ic: "check" }), freshLine()];
   const of = (tier) => items.filter((x) => tierOf(x) === tier), urgent = of("urgent");
   const group = (id, tone, name, list, none) => late && !list.length ? null : h("div", { class: "ngrp", id: `needs-${id}`, dataset: { tone } }, ui.heading(name, { level: 3, n: list.length || "" }),
     list.length ? h("ul", { class: "lines", id: id === "holding" ? "needs" : null }, list.map((x) => needItem(x, { page: true }))) : ui.empty(none, null, { at: "group" }));
