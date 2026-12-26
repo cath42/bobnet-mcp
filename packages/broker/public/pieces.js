@@ -32,7 +32,7 @@ const BANNER = {
 const AT = {
   page: ["div", "empty-card"], named: ["div", "empty-card"], library: ["div", "empty-card lib-empty nw-card"], viewer: ["div", "empty-card lib-empty nw-card vf-empty"], cards: ["div", "empty"],
   card: ["p", "muted", "st-empty ok"], box: ["p", "ov-say muted", "ov-say st-empty ok"], group: ["p", "st-empty", "st-empty ok"], feed: ["li", "empty"],
-  health: ["p", "h-ready muted"], figure: ["p", "dt-n"], task: ["div", "t-more muted"], "task-failed": ["div", "t-more warn-t"], text: ["p", "warn-t"], frame: ["p", null], form: ["p", "muted", null, "margin:0"], waits: ["p", "muted", null, "margin:8px 0"],
+  health: ["p", "h-ready muted"], figure: ["p", "dt-n"], task: ["div", "t-more muted"], "task-failed": ["div", "t-more warn-t"], text: ["p", "warn-t"], frame: ["p", null], form: ["p", "muted", null, "margin:0"],
 };
 
 /** On the dashboard's own `h`, `s` and `button`. */
@@ -99,7 +99,7 @@ export function piecesOn({ h, s, button }) {
    */
   const empty = (title, say = null, { at = "page", good = false, act = null, ic = "minus" } = {}) => said(at, good, [good ? "done" : "idle", good ? "check" : ic], title, say, act);
   /** Where reading is only its words: a line in a graph's or a form's place. */
-  const BARE = ["figure", "task", "task-failed", "text", "frame", "form", "waits", "health", "viewer", "library"];
+  const BARE = ["figure", "task", "task-failed", "text", "frame", "form", "health", "viewer", "library"];
   /** Where the words are seen beside the shape: what can take seconds. */
   const SEEN = ["card"];
   /** It is being read; never how many, or none. `rows`: how many rows of its shape stand there; `blocks`: the heights of whole cards, where those are what comes. */
@@ -141,7 +141,7 @@ export function piecesOn({ h, s, button }) {
     return what === "release" ? chip(tone, name, is, "badge", { state: look }) : h("span", { class: "badge st", dataset: { state: look, t: tone } }, mark(state, "s"), is);
   }
   /** What kind of thing waits: a permission, a question, a bug. Not a state: its icon in a square, its word beside it. A bug is red; else its colour is how much it matters, by the row (style.css). */
-  const kind = (is, words = is) => h("span", { class: "badge kd", dataset: { state: is } }, tile(is === "bug" ? "bad" : "idle", KIND[is] ?? "action"), words);
+  const kind = (is, words = is) => h("span", { class: "badge kd", dataset: { state: is } }, tile(is === "bug" ? "bad" : "idle", KIND[is] ?? "action"), h("span", { class: "kd-w" }, words));
   /** What a row is about, before it, where its word stands elsewhere: red for what holds work, amber for what is urgent. */
   const about = (is, tier) => tile({ hold: "bad", urgent: "you" }[tier] ?? "idle", KIND[is] ?? "action");
   /** What kind of session: it has no colour, its icon and its word. */

@@ -29,7 +29,7 @@ export const contextOf = (w) => (w.calls || w.ctx?.length ? w.context ?? w.ctx?.
 /** On the dashboard's own helpers and state. */
 export function agentPages(app) {
   const {
-    h, s, ui, button, state, ov, boardOp, scheduleRender, render, act, brokerNow, staleReport, cutOff, heardAt, heardWhen, cutBanner, running, workers, workerTokens, pendingAll, knownProjects, projectName, projectHref,
+    h, s, ui, button, state, ov, boardOp, scheduleRender, render, act, endButton, brokerNow, staleReport, cutOff, heardAt, heardWhen, cutBanner, running, workers, workerTokens, pendingAll, knownProjects, projectName, projectHref,
     whoOnly, waitsOnName, sessionOf, declaredStep, sessionLink, refsOf, spawnedLine, queuedLine, askOf, permId, permText, quietLaptops, usageTz, liveLine, callAt, modelLabel,
     fmtTokens, plural, clock, stClock, ago, age, lasting, efficiencyShare,
   } = app;
@@ -320,8 +320,8 @@ export function agentPages(app) {
     w.remote_url ? h("a", { class: "btn rc", href: w.remote_url, target: "_blank", rel: "noopener" }, "Open in Remote Control", ui.icon("out")) : h("p", { class: "dt-n" }, "It has no Remote Control link."),
     // Only by his own hand, and never beside Deny (spec, BOB-4 as built).
     past ? null : h("div", { class: "actions" },
-      button("Stop", "danger", (b) => act(w.laptop, { kind: "stop", worker: w.id }, b, `Stop ${w.name} (${w.id})? It is interrupted, then ended.`)),
-      button("Reset", "", (b) => act(w.laptop, { kind: "reset", worker: w.id }, b, `Reset ${w.name} (${w.id})? It is stopped and a fresh worker starts the same task with no prior context.`))));
+      endButton(w, "stop"),
+      endButton(w, "reset")));
   }
 
   // ---------- its context, drawn at the width it has ----------

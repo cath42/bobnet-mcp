@@ -142,8 +142,7 @@ function toast(text, ok = true, undo = null, keep = false) {
  * Sends a dashboard action to a laptop's supervisor; the button stays disabled until it's settled. True once sent.
  * With `done`, its result's toast; `settled` hears whether it was taken: true, or false when it was refused.
  */
-function act(laptop, action, button, confirmText, done = null, settled = null) {
-  if (confirmText && !confirm(confirmText)) return false;
+function act(laptop, action, button, done = null, settled = null) {
   if (!ws || ws.readyState !== WebSocket.OPEN) {
     toast("Not connected; try again in a moment.", false);
     return false;
@@ -153,6 +152,26 @@ function act(laptop, action, button, confirmText, done = null, settled = null) {
   if (button) button.disabled = true;
   ws.send(JSON.stringify({ t: "action", rid: id, laptop, action }));
   return true;
+}
+
+/** The browser's own question before what can't be taken back; the next commit puts ours in its place. `says`: its name, then its lines, a command as { cmd }. */
+function question(says, _word, _from, yes) {
+  const parts = says.filter(Boolean).map((x) => x.cmd ?? x);
+  if (confirm(parts.join(parts.length === 2 && says.length === 2 ? " " : "\n\n"))) yes();
+}
+/** The control that has this `data-fk` now: a redraw makes another in its place. */
+const keyed = (fk) => [...$("view").querySelectorAll("[data-fk]")].find((el) => el.getAttribute("data-fk") === fk) ?? null;
+
+const ENDING = { stop: ["Stop", "It is interrupted, then ended."], reset: ["Reset", "It is stopped and a fresh worker starts the same task with no prior context."] };
+/** An agent's Stop or Reset, asked about first. */
+function endButton(w, kind) {
+  const [word, what] = ENDING[kind], fk = `${kind}/${w.laptop}/${w.id}`;
+  const b = button(word, kind === "stop" ? "danger" : "", () => question([`${word} ${w.name} (${w.id})?`, what], word, fk, () => {
+    if (!workers().some((x) => x.id === w.id && x.laptop === w.laptop && !x.ended_at)) return toast(`${w.name} isn't running any more; nothing was sent.`, "warn");
+    act(w.laptop, { kind, worker: w.id }, keyed(fk));
+  }, "danger"));
+  b.dataset.fk = fk;
+  return b;
 }
 
 function button(label, cls, onClick) {
@@ -421,8 +440,8 @@ function agentDetail(w, ctx) {
           p.kind === "question" ? null : button("Allow", "primary", (b) => act(p.laptop, { kind: "answer", request: p.id, decision: "allow" }, b)),
           button("Deny", "danger", (b) => act(p.laptop, { kind: "answer", request: p.id, decision: "deny" }, b))) : null,
       h("span", { class: "grp" },
-        button("Stop", "danger", (b) => act(w.laptop, { kind: "stop", worker: w.id }, b, `Stop ${w.name} (${w.id})? It is interrupted, then ended.`)),
-        button("Reset", "", (b) => act(w.laptop, { kind: "reset", worker: w.id }, b, `Reset ${w.name} (${w.id})? It is stopped and a fresh worker starts the same task with no prior context.`)))));
+        endButton(w, "stop"),
+        endButton(w, "reset"))));
 }
 /** "Marvin asks", "Howard wants Bash". */
 const askTitle = (p) => (p.kind === "question" ? `${p.name} asks` : `${p.name} wants ${p.tool}`);
@@ -457,11 +476,15 @@ function askBlock(p, open) {
       : h("code", { class: "preview" }, a.text),
     a.cut ? h("span", { class: "cutnote" }, "Cut at the laptop: too long to send whole.") : null);
 }
-/** After each draw and on resize: a folded ask whose text is clamped has more to show. */
+/** After each draw and on resize: a folded ask whose text is clamped, or a command over its 12 lines, has more to show. */
 function measureAsks() {
   for (const el of document.querySelectorAll(".ask.folded")) {
     const t = el.querySelector(".qt, .preview"), more = el.parentElement.querySelector(".ask-more");
     if (more?.hidden && t && t.scrollHeight > t.clientHeight + 1) more.hidden = false;
+  }
+  for (const more of document.querySelectorAll(".cmd-more[hidden]")) {
+    const t = more.closest("li").querySelector("code.cmd");
+    if (t.scrollHeight > t.clientHeight + 1) more.hidden = false;
   }
 }
 /** A link to a worker's or a run's session, its card on its feature's page; null outside a session, or in a project the service doesn't have. */
@@ -1444,7 +1467,7 @@ function staleBanners() {
   if (!quiet.length) return null;
   const forYou = (l) => livePending(l).filter((p) => p.tier === "human").length;
   const waits = (n, one) => (n ? `${plural(n, "request")} for you from ${one ? "it" : "them"} wait${n === 1 ? "s" : ""} until ${one ? "it reports" : "they report"} again` : null);
-  const link = () => h("a", { href: "#laptops" }, "Laptops →");
+  const link = () => h("a", { class: "h-link", href: "#laptops" }, "Laptops →");
   const when = (l) => stamp(l.at);
   const banners = quiet.length < 3
     ? quiet.map((l) => ui.banner("quiet", `${l.laptop} stopped reporting`, [["last report ", ago(l.at)], waits(forYou(l), true)],
@@ -1498,7 +1521,17 @@ const needsItems = () => [...humanPerms().map((p) => ({ p, project: permProject(
 const needsHref = (key, ref) => `#needs/${ref}${(ov.waits ?? []).some((w) => w.ref === ref && w.project !== key) ? `?project=${key}` : ""}`;
 const permId = (p) => `perm/${p.laptop}/${p.id}`;
 /** "Howard wants Bash: " and its command in monospace, or "Howard asks: " and its question. The whole ask when the laptop sends it, else its preview. */
-const permText = (p) => (p.kind === "question" ? [`${p.name} asks: `, ticks(p.ask?.text ?? p.preview)] : [`${p.name} wants ${p.tool}: `, h("code", { class: "cmd" }, p.ask?.text ?? p.preview)]);
+const permText = (p, whole = false) => (p.kind === "question" ? [`${p.name} asks: `, ticks(p.ask?.text ?? p.preview)] : [`${p.name} wants ${p.tool}: `, h("code", { class: "cmd" }, whole ? inLines(p.ask?.text ?? p.preview) : p.ask?.text ?? p.preview)]);
+/** Where a patch begins in a command. */
+const PATCH = /^(diff --git |@@ |\*\*\* Begin Patch)/m;
+/** A command as it runs; of a patch in it, what it adds and takes away is coloured. */
+function inLines(text) {
+  const from = text.search(PATCH);
+  if (from < 0) return text;
+  return [text.slice(0, from), text.slice(from).split("\n").map((x, i) => [i ? "\n" : null, /^[+-]/.test(x) ? h("span", { class: x[0] === "+" ? "add" : "cut" }, x) : x])];
+}
+/** A command shorter than this never needs more than the 12 lines it is shown in. */
+const LONG_COMMAND = 200;
 const ANSWER_VERB = { question: "Answer", action: "Mark done", permission: "Allow or deny" };
 /** Who asked: an agent by name; the owner's sign-in is an email (a domain with a dot), and that is Casper himself. */
 const askedBy = (a) => (/@[^@]*\./.test(a) ? "you" : shortName(a));
@@ -1541,7 +1574,7 @@ async function loadQuestion(key, ref, edits = 0) {
 /** The button that opens an item's answer form; one form is open at a time (notes 40). */
 function answerToggle(id, verb) {
   const open = state.answering?.id === id;
-  return h("button", { type: "button", class: "answer-btn", "aria-expanded": String(open), disabled: (open && state.answering.sending) || null, onclick: (e) => {
+  return h("button", { type: "button", class: "answer-btn", "data-fk": `open/${id}`, "aria-expanded": String(open), disabled: (open && state.answering.sending) || null, onclick: (e) => {
     e.stopPropagation();
     state.answering = open ? null : { id, pick: null, words: "" };
     // He answers what he has read: the form opens the line whole too (BOB-31).
@@ -1549,7 +1582,7 @@ function answerToggle(id, verb) {
     render();
     if (open) return;
     // A permission is read first: its top comes under the header, and no keyboard covers the command.
-    if (id.startsWith("perm/")) return underHeader($(`w-${id}`));
+    if (id.startsWith("perm/")) { underHeader($(`w-${id}`)); return $(`t-${id}`)?.focus({ preventScroll: true }); }
     $("view").querySelector("form.answer")?.querySelector("input, textarea")?.focus();
   } }, open ? "Close" : verb);
 }
@@ -1564,7 +1597,7 @@ function answerForm(w) {
   const q = questions.get(qid) ?? null;
   // An action's record too: one filed before BOB-187 may have options to show.
   loadQuestion(w.project, w.ref, w.edits?.length ?? 0);
-  const close = () => { state.answering = null; render(); };
+  const close = () => { state.answering = null; render(); focusKey(`open/${qid}`); };
   const form = h("form", { class: "answer", onsubmit: (e) => { e.preventDefault(); send(); } });
   const options = q?.options ? [...q.options].sort((x, y) => y.recommended - x.recommended) : [];
   const ready = () => !!(a.pick || a.words.trim());
@@ -1597,7 +1630,7 @@ function answerForm(w) {
     await loadOverview();
   }
   // His draft stays; the note says the question moved under it (BOB-119). Its option keys are stable, so the answer still goes.
-  const note = a.edited ? h("p", { class: "edited-note" }, "Question edited since you opened this") : null;
+  const note = a.edited ? editedNote() : null;
   if (w.kind === "action") {
     // An action is done or not, never picked from (BOB-187): one that was filed with options shows them as text.
     const filed = q?.options?.length ? q.options : null;
@@ -1648,7 +1681,7 @@ const ANSWER_WAIT_MS = 30_000;
  */
 function permissionForm(p) {
   const a = state.answering, asks = p.kind === "question", notes = takesNotes(p.laptop), orphan = !!p.orphan;
-  const close = () => { state.answering = null; render(); };
+  const close = () => { state.answering = null; render(); focusKey(`open/${permId(p)}`); }, allowKey = `allow/${permId(p)}`;
   const what = `${p.name}'s ${asks ? "question" : p.tool}`;
   const again = orphan ? `; it starts again on ${p.laptop}` : "";
   const buttons = () => [...($(`w-${permId(p)}`)?.querySelectorAll("form.answer button, .acts .answer-btn") ?? [])];
@@ -1663,10 +1696,10 @@ function permissionForm(p) {
         : [`${did}, but ${p.laptop}'s supervisor is older and dropped your note.`, "warn"];
     // A phone's dialog is the last thing he reads: it says when it isn't the whole command (Toad, review C minor 4).
     const cut = (p.ask?.text.length ?? 0) > p.preview.length;
-    const asking = [`Allow ${p.name} to run ${p.tool}?`, p.preview,
+    const asking = [`Allow ${p.name} to run ${p.tool}?`, { cmd: p.preview },
       cut ? `The command is cut here; ${p.ask.cut ? "more of it is shown above" : "it is shown whole above"}.` : null,
       orphan ? `${p.name} stopped when ${p.laptop} restarted. Allow starts it again.` : null,
-      message ? "Your note goes with it." : null].filter(Boolean).join("\n\n");
+      message ? "Your note goes with it." : null];
     let timer = null;
     const settled = (ok) => {
       clearTimeout(timer);
@@ -1680,13 +1713,23 @@ function permissionForm(p) {
       state.answering = null;
       render();
     };
-    if (!act(p.laptop, { kind: "answer", request: p.id, decision, ...(message ? { message } : {}) }, b, decision === "allow" ? asking : null, done, settled)) return;
-    a.sending = true;
-    for (const x of buttons()) x.disabled = true;
-    timer = setTimeout(() => {
-      settled(false);
-      toast(`${p.laptop}'s supervisor hasn't answered yet.`, "warn");
-    }, ANSWER_WAIT_MS);
+    const send = (by) => {
+      if (a.sending || !act(p.laptop, { kind: "answer", request: p.id, decision, ...(message ? { message } : {}) }, by, done, settled)) return;
+      a.sending = true;
+      for (const x of buttons()) x.disabled = true;
+      timer = setTimeout(() => {
+        settled(false);
+        toast(`${p.laptop}'s supervisor hasn't answered yet.`, "warn");
+      }, ANSWER_WAIT_MS);
+    };
+    if (decision === "deny") return send(b);
+    // The page went on under the question: the request may be gone, or its laptop quiet, by the time he says yes.
+    question(asking, "Allow", allowKey, () => {
+      const l = state.laptops.get(p.laptop);
+      if (l && staleReport(l) && livePending(l).some((x) => x.id === p.id)) return toast(`${p.laptop} stopped reporting: ${p.name}'s request waits until it reports again. Nothing was sent.`, "warn");
+      if (!pendingAll().some((x) => x.id === p.id && x.laptop === p.laptop)) return toast(`${p.name}'s request is no longer waiting; nothing was sent.`, "warn");
+      send(keyed(allowKey));
+    });
   };
   const who = orphan
     ? `${p.name} stopped when ${p.laptop} restarted. ${asks ? "Deny" : "Allow or Deny"} starts it again, with ${asks ? "your note" : notes ? "your decision and your note" : "your decision; a note goes only with Deny"}. It can't be taken back.`
@@ -1694,6 +1737,7 @@ function permissionForm(p) {
     : notes ? `${p.name} gets your decision, and your note as its next message. It can't be taken back.`
     : `${p.name} gets your decision; a note goes only with Deny. It can't be taken back.`;
   const off = (b) => { b.disabled = !!a.sending; return b; };
+  const allow = () => { const b = button("Allow", "primary", (x) => decide("allow", x)); b.dataset.fk = allowKey; return b; };
   return h("form", { class: "answer", onsubmit: (e) => e.preventDefault() },
     h("label", { class: "words" }, h("span", null, notes ? `Note to ${p.name} (optional)` : `Note to ${p.name}, sent with Deny (optional)`),
       h("textarea", { rows: 2, placeholder: notes && !asks ? "e.g. fine, but use the pool's stop script next time" : "e.g. not that process; use the pool's stop script", oninput: (e) => (a.words = e.target.value) }, a.words)),
@@ -1701,7 +1745,7 @@ function permissionForm(p) {
       h("span", { class: "who-gets" }, who),
       off(h("button", { type: "button", onclick: close }, "Cancel")),
       off(button("Deny", "danger", (b) => decide("deny", b))),
-      asks ? null : off(button("Allow", "primary", (b) => decide("allow", b)))));
+      asks ? null : off(allow())));
 }
 
 /** "needed before …": an item, a release or a few words (notes 35). */
@@ -1762,8 +1806,9 @@ function noteEditedUnderForm() {
   if (!w || !editedUnderForm(w)) return;
   state.folds.set(`edits:waits:${a.id}`, true);
   const form = $("view").querySelector("form.answer");
-  if (form && !form.querySelector(".edited-note")) form.prepend(h("p", { class: "edited-note" }, "Question edited since you opened this"));
+  if (form && !form.querySelector(".edited-note")) form.prepend(editedNote());
 }
+const editedNote = () => h("p", { class: "edited-note" }, ui.icon("alert"), "Question edited since you opened this");
 
 /** What an edit changed, by field, as its line names them. */
 const EDIT_FIELD = { text: "text", context: "context", needed_before: "needed before", holds: "holds", holds_sessions: "sessions held", options: "options" };
@@ -1829,25 +1874,29 @@ function needItem(x, { compact = false, page = false, project = true } = {}) {
   const key = p ? worker?.project : w.project, feature = p ? ss?.feature : w.feature;
   const [st, label] = p ? ["permission", "permission"] : waitKind(w);
   const edited = !!w && editedUnderForm(w);
-  const text = p ? permText(p) : ticks(w.text);
+  const text = p ? permText(p, open) : ticks(w.text), said = p?.ask?.text ?? p?.preview ?? w.text, command = open && p && p.kind !== "question" && (said.length > LONG_COMMAND || said.split("\n").length > 12), all = state.whole.has(`cmd:${id}`);
   const toggle = () => toggleWhole(id);
   // Needs you may be showing another project's: the item is on it all the same.
   const listed = () => { if (state.waitsProject !== x.project) state.waitsProject = "all"; };
   const where = [project ? (key ? projectName(key) : p.laptop) : null, feature && feature !== w?.ref ? h("a", { class: "id", href: featureHref(key, feature) }, feature) : null].filter(Boolean);
+  // Each stands by itself; what is between them is in the text only, for what copies it (style.css).
+  const sep = (x) => h("span", { class: "sep" }, x), piece = (...x) => h("span", null, ...x);
   const closed = w ? w.waiting_sessions.map((y) => `${y.feature === w.feature ? stepName(y) : `${y.feature} ${stepName(y)}`}`) : [];
   const holds = p?.orphan ? null : p ? ["holds up ", worker ? heldIn([worker], ss ? declaredStep(worker) : null) : p.name] : w.kind === "bug" ? "blocks use" : ["holds up ", heldParts(w)];
   const meta = [
-    where.length ? where.map((y, i) => [i ? " › " : null, y]) : null,
-    p?.orphan ? h("span", { class: "stopped" }, "stopped by a restart ", ago(p.orphan.ended_at)) : x.blocking ? h("span", { class: "holds" }, holds) : null,
-    x.urgent ? h("span", { class: "urgent" }, "urgent") : null,
-    w?.asked_by ? `from ${askedBy(w.asked_by)}` : null,
+    where.length ? where.map((y, i) => [i ? sep(" › ") : null, piece(y)]) : null,
+    p?.orphan ? h("span", { class: "stopped" }, "stopped by a restart ", ago(p.orphan.ended_at)) : x.blocking ? h("span", { class: "holds" }, ui.icon("hold"), piece(holds)) : null,
+    x.urgent ? h("span", { class: "urgent" }, ui.icon("flag"), h("span", { class: "kd-w" }, "urgent")) : null,
+    w?.asked_by ? piece(`from ${askedBy(w.asked_by)}`) : null,
     w ? neededBefore(w) : null,
-    p ? `on ${p.laptop}` : null,
+    p ? piece(`on ${p.laptop}`) : null,
     // Opened, it says it whole, once.
-    compact && !open && w?.stale ? ["unchanged ", lasting(w.stale.changed_at)] : null,
-    closed.length ? `${upTo2(closed)} closed on it (need: casper)` : null,
+    compact && !open && w?.stale ? piece("unchanged ", lasting(w.stale.changed_at)) : null,
+    closed.length ? piece(`${upTo2(closed)} closed on it (need: casper)`) : null,
   ].filter(Boolean);
   const whole = open ? [
+    // Shown once it is known to be cut (measureAsks).
+    command ? h("button", { type: "button", class: "more-t cmd-more", hidden: !all || null, "data-fk": `cmd/${id}`, "aria-expanded": String(all), onclick: () => toggleWhole(`cmd:${id}`) }, all ? "Show less of it" : "Show all of it") : null,
     p?.ask?.questions.length ? askBlock(p, true) : p?.ask?.cut ? h("span", { class: "cutnote" }, "Cut at the laptop: too long to send whole.") : null,
     w?.recommended ? h("div", { class: "rec" }, h("b", null, "Recommended "), ticks(w.recommended.text)) : null,
     compact && w ? staleSpan(w) : null,
@@ -1859,19 +1908,19 @@ function needItem(x, { compact = false, page = false, project = true } = {}) {
   ].filter(Boolean) : [];
   const unchanged = !compact && w ? staleSpan(w) : null;
   const act = compact ? null : p ? answerToggle(id, ANSWER_VERB.permission) : ANSWER_VERB[w.kind] ? answerToggle(id, ANSWER_VERB[w.kind]) : waitLink(w);
-  return h("li", { id: `w-${id}`, class: `need${open ? " open" : ""}${compact ? " compact" : ""}`, dataset: { id, ref: p ? p.id : w.ref, kind: p ? "permission" : w.kind, blocking: String(!!x.blocking), tier: tierOf(x) } },
+  return h("li", { id: `w-${id}`, class: `need${open ? " open" : ""}${compact ? " compact" : ""}`, dataset: { id, ref: p ? p.id : w.ref, kind: p ? "permission" : w.kind, blocking: String(!!x.blocking), tier: tierOf(x), ...(all ? { cmd: "all" } : {}) } },
     h("span", { class: "n-b" }, ui.kind(st, label), w ? h("span", { class: "id" }, w.ref) : null),
     h("span", { class: "l-h" },
       h("span", { class: "l-t", id: `t-${id}`, role: "button", tabindex: "0", "aria-expanded": String(open), title: open ? null : "Show all",
         // Not while he is selecting the text to copy it.
         onclick: () => { if (!String(getSelection() ?? "")) toggle(); },
-        onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); $(`t-${id}`)?.focus(); } } }, text),
+        onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); $(`t-${id}`)?.focus(); } } }, h("span", { class: `l-c${w && said.length > 400 ? " long" : ""}` }, text)),
       w && (!compact || open) ? editsOf(w, "waits", edited) : null),
     h("span", { class: "age", title: `${p ? "asked" : "since"} ${stamp(since)}` }, age(since, null)),
     w ? fixLine(w) : null,
     whole.length ? h("div", { class: "whole" }, whole) : null,
-    h("div", { class: "m-row" }, h("span", { class: "l-m" }, meta.map((y, i) => [i ? " · " : null, y])),
-      // Under the two beside it, from the item's left edge (style.css).
+    h("div", { class: "m-row" }, h("span", { class: "l-m" }, meta.map((y, i) => [i ? sep(" · ") : null, y])),
+      // On its own line under them (style.css).
       unchanged, act ? h("span", { class: "acts" }, act) : null),
     links.length ? h("div", { class: "n-links" }, links) : null,
     page && w ? contextRow(w, id) : null,
@@ -1884,7 +1933,7 @@ const COULDNT_WAITS = "What waits on you couldn't be read.";
 /** Needs you's groups and what they are up to date with (spec 2.2; BOB-374): the urgent one only when it has any. */
 function needsBody(items) {
   const unreadWaits = !ov.waits;
-  if (unreadWaits && !items.length) return [boardError() ? ui.failed(COULDNT_WAITS, null, { at: "waits" }) : ui.reading(undefined, "waits")];
+  if (unreadWaits && !items.length) return [boardError() ? ui.failed(COULDNT_WAITS, null, { at: "page", retry: loadOverview }) : ui.reading()];
   // Behind, what there is shows; that there is no more isn't said.
   const late = pageLate();
   if (!items.length) return [late ? null : ui.empty("Nothing needs you.", "Anything new shows here within a minute.", { at: "group", good: true, ic: "check" }), freshLine()];
@@ -1894,7 +1943,7 @@ function needsBody(items) {
   return [
     group("holding", "bad", "Holds work up", of("hold"), "Nothing is held up by you."),
     urgent.length ? group("urgent", "warn", "Urgent", urgent) : null,
-    unreadWaits ? (boardError() ? ui.failed(COULDNT_WAITS, null, { at: "group" }) : ui.reading(undefined, "group")) : group("rest", "", "When you have time", of("rest"), "Nothing else waits on you."),
+    unreadWaits ? (boardError() ? ui.failed(COULDNT_WAITS, null, { at: "group", retry: loadOverview }) : ui.reading(undefined, "group")) : group("rest", "", "When you have time", of("rest"), "Nothing else waits on you."),
     freshLine(),
   ];
 }
@@ -1910,7 +1959,7 @@ function freshLine() {
   if (!ov.waits) return null;
   if (pageLate()) {
     const at = lateSince();
-    return h("p", { class: "fresh late", dataset: { late: "true" } }, "Last updated ", at ? ago(new Date(at - skew).toISOString()) : "before this page opened");
+    return h("p", { class: "fresh late", dataset: { late: "true" } }, viewName() === "needs" ? ui.icon("cloud") : null, "Last updated ", at ? ago(new Date(at - skew).toISOString()) : "before this page opened");
   }
   const live = [...state.laptops.values()].filter((l) => !staleReport(l));
   return h("p", { class: "fresh", dataset: { late: "false" } }, live.length ? ["Up to date: ", live.map((l, i) => [i ? ", " : null, `${l.laptop} reported `, ago(l.at)]), "."] : "Up to date. No laptop is reporting.",
@@ -1923,10 +1972,16 @@ function contextRow(w, id) {
   if (!context) return null;
   const open = state.whole.has(`ctx:${id}`);
   return h("div", { class: "ctx-row" },
-    h("button", { type: "button", class: "more-t", "aria-expanded": String(open), "aria-controls": `c-${id}`, onclick: () => toggleWhole(`ctx:${id}`) }, open ? "Hide context" : "Show context"),
+    h("button", { type: "button", class: "more-t", "aria-expanded": String(open), "aria-controls": `c-${id}`, "data-fk": `ctx/${id}`, onclick: () => toggleWhole(`ctx:${id}`) }, open ? "Hide context" : "Show context"),
     open ? h("div", { class: "ctx", id: `c-${id}` }, ticksAndBlocks(context)) : null);
 }
 
+function undoButton(x, seq) {
+  const b = button("Undo", "answer-btn", () => { b.disabled = true; undoAnswer(x, seq); });
+  b.prepend(ui.icon("undo"));
+  b.dataset.fk = `undo/${x.project}/${x.ref}`;
+  return b;
+}
 /** One answer or done mark he sent from here today (notes 43): the question muted, the option he picked, his words exactly. */
 function answeredItem(x) {
   const q = questions.get(`${x.project}/${x.ref}`);
@@ -1940,7 +1995,7 @@ function answeredItem(x) {
     h("div", { class: "said" }, option ? h("div", null, h("span", { class: "muted" }, "You picked "), ticks(option)) : null,
       x.words ? h("blockquote", null, `“${x.words}”`) : null),
     h("div", { class: "meta" }, h("span", null, `${leadOf(x.project)} got a message`), h("span", null, "from the dashboard"),
-      undo ? button("Undo", "answer-btn", (b) => { b.disabled = true; undoAnswer(x, undo.seq); }) : null));
+      undo ? undoButton(x, undo.seq) : null));
 }
 
 /** The requests he decided from the dashboard since midnight, from every laptop's report; an older supervisor's adds none (ADR 0013 §2). */
@@ -1970,11 +2025,16 @@ function viewNeeds() {
     .filter((x) => pick === "all" || x.project === pick).sort((a, b) => b.at.localeCompare(a.at));
   // Not read: how many is not known, and is never said to be none (Daisy, review B m1).
   const n = (k) => (ov.waits ? ` ${of(k).length}` : "");
-  const seg = (v, label) => h("button", { type: "button", "aria-pressed": String(pick === v), onclick: () => { state.waitsProject = v; render(); } }, label, n(v));
-  return ui.screen({ title: "Needs you" }, { banners: [boardError() ? boardDown(boardError()) : null, staleBanners()], body: [
+  const seg = (v, label) => h("button", { type: "button", "aria-pressed": String(pick === v), "data-fk": `waits/${v}`, onclick: () => { state.waitsProject = v; render(); } }, label, n(v));
+  // The band counts all of them, whatever project is picked; nothing while that isn't known, or may be behind.
+  const holding = all.filter((x) => tierOf(x) === "hold").length;
+  const sub = !ov.waits ? (boardError() ? "Not known right now." : "Reading…") : pageLate() ? null
+    : all.length ? `${plural(all.length, "item")}, ${holding ? `${holding} ${holding === 1 ? "holds" : "hold"} work up` : "none holds work up"}` : "Nothing waits on you.";
+  return ui.screen({ title: "Needs you", sub: sub && h("p", null, sub) }, { banners: [boardError() ? boardDown(boardError()) : null, staleBanners()], body: [
     h("div", { class: "bar-row" },
-      keys.length > 1 ? h("span", { class: "seg filters" }, seg("all", "All projects"), keys.map((k) => seg(k, projectName(k)))) : null,
-      ov.waits ? h("span", { class: "muted" }, plural(shown.length, "item")) : null),
+      keys.length > 1 ? h("span", { class: "seg filters", role: "group", "aria-label": "Project" }, seg("all", "All projects"), keys.map((k) => seg(k, projectName(k)))) : null,
+      // Beside the choices, which count them, only for who can't see those.
+      ov.waits ? h("span", { class: `muted${keys.length > 1 ? " vh" : ""}` }, plural(shown.length, "item")) : null),
     namedAsk(),
     h("section", { class: "card needs-page" }, needsBody(shown)),
     today.length ? ui.section("Answered from here today", { id: "needs-answered", n: today.length },
@@ -2207,19 +2267,20 @@ function openCapture(back = null) {
   // Opened on a feature, it is found there (spec: Capture from the Feature view); every other screen leaves it empty.
   let found = back ? (back.op.found_in ? { ref: back.op.found_in, title: null } : null) : foundHere();
   const nameOf = (k) => svc.projects.find((p) => p.key === k)?.name ?? k;
-  const keep = (fn) => { const v = $("cap-text")?.value ?? ""; fn(); $("cap-text").value = v; $("cap-text").focus(); };
+  const seen = () => { for (const seg of dlg.querySelectorAll(".seg")) showChosen(seg); };
+  const keep = (fn) => { const v = $("cap-text")?.value ?? ""; fn(); $("cap-text").value = v; $("cap-text").focus(); seen(); };
   const draw = () => dlg.replaceChildren(h("form", { method: "dialog", onsubmit: (e) => { e.preventDefault(); submit(); } },
     ui.heading("Capture", { id: "capture-h" }),
-    h("textarea", { id: "cap-text", "aria-label": "What to capture", placeholder: "What is it? A title and a sentence is enough.", required: true }),
+    back ? h("p", { class: "note refused", role: "alert" }, ui.icon("alert"), h("span", null, `Not captured: ${back.message}`)) : null,
+    h("textarea", { id: "cap-text", rows: 4, "aria-label": "What to capture", placeholder: "What is it? A title and a sentence is enough.", required: true }),
     found ? h("p", { class: "found-in" }, h("span", null, `Found in ${found.ref}${found.title ? ` · ${found.title}` : ""}`),
       h("button", { type: "button", class: "x", "aria-label": `Not found in ${found.ref}`, onclick: () => keep(() => { found = null; draw(); }) }, "×")) : null,
-    svc.projects.length > 1 ? h("div", { class: "opt" }, h("span", null, "Project"), h("span", { class: "seg" }, svc.projects.map((p) => h("button", { type: "button", "aria-pressed": String(p.key === key), onclick: () => keep(() => { if (p.key !== key) found = null; key = p.key; draw(); }) }, p.name)))) : null,
-    h("div", { class: "opt" }, h("span", null, "Is it a bug?"), h("span", { class: "seg" },
+    svc.projects.length > 1 ? h("div", { class: "opt" }, h("span", null, "Project"), h("span", { class: "seg", role: "group", "aria-label": "Project" }, svc.projects.map((p) => h("button", { type: "button", "aria-pressed": String(p.key === key), onclick: () => keep(() => { if (p.key !== key) found = null; key = p.key; draw(); }) }, p.name)))) : null,
+    h("div", { class: "opt" }, h("span", null, "Is it a bug?"), h("span", { class: "seg", role: "group", "aria-label": "Is it a bug?" },
       h("button", { type: "button", "aria-pressed": String(!bug), onclick: () => keep(() => { bug = false; draw(); }) }, "No"),
       h("button", { type: "button", "aria-pressed": String(bug), onclick: () => keep(() => { bug = true; draw(); }) }, "Bug"))),
-    bug ? h("div", { class: "opt" }, h("span", null, "Where"), h("span", { class: "seg" }, ["staging", "production"].map((w) => h("button", { type: "button", "aria-pressed": String(where === w), onclick: () => keep(() => { where = w; draw(); }) }, w))),
+    bug ? h("div", { class: "opt" }, h("span", null, "Where"), h("span", { class: "seg", role: "group", "aria-label": "Where" }, ["staging", "production"].map((w) => h("button", { type: "button", "aria-pressed": String(where === w), onclick: () => keep(() => { where = w; draw(); }) }, w))),
       h("label", { class: "check" }, h("input", { type: "checkbox", id: "cap-blocks", checked: blocks || null, onchange: (e) => keep(() => { blocks = e.target.checked; draw(); }) }), "Blocks use")) : null,
-    back ? h("p", { class: "note refused" }, `Not captured: ${back.message}`) : null,
     h("p", { class: "note" }, bug && blocks ? "A bug that blocks use also goes on Needs you until it is slotted or closed." : `It goes to ${nameOf(key)}'s triage list, with your words as you typed them. Release and feature are set at triage.`),
     h("div", { class: "foot" }, button("Cancel", "", () => dlg.close()), h("button", { type: "submit", class: "primary" }, "Capture"))));
   const submit = () => {
@@ -2236,6 +2297,7 @@ function openCapture(back = null) {
   if (back) $("cap-text").value = back.op.casper_words;
   if (typeof dlg.showModal === "function") dlg.showModal();
   else dlg.setAttribute("open", "");
+  seen();
   $("cap-text").focus();
 }
 
@@ -3585,7 +3647,7 @@ function rulesSections() {
 // ---------- Who runs: their lines, the Agents screen and an agent's page (agents.js) ----------
 
 const agentViews = agentPages({
-  h, s, ui, button, state, ov, boardOp, scheduleRender, render, act, brokerNow, staleReport, cutOff, heardAt, heardWhen, cutBanner, running, workers, workerTokens, pendingAll, knownProjects, projectName, projectHref,
+  h, s, ui, button, state, ov, boardOp, scheduleRender, render, act, endButton, brokerNow, staleReport, cutOff, heardAt, heardWhen, cutBanner, running, workers, workerTokens, pendingAll, knownProjects, projectName, projectHref,
   whoOnly, waitsOnName, sessionOf, declaredStep, sessionLink, refsOf, spawnedLine, queuedLine, askOf, permId, permText, quietLaptops, usageTz, liveLine, callAt, modelLabel, fmtTokens, plural, clock, stClock, ago, age, lasting, efficiencyShare: () => efficiency.shareRead(),
 });
 
@@ -3666,11 +3728,12 @@ function render() {
   usageScroll();
   needsScroll();
   placeScroll();
-  if (box) {
+  if (fk && keyed(fk)) focusKey(fk);
+  else if (box) {
     const again = $("view").querySelector("form.answer textarea");
     again?.focus();
     if (again && at !== undefined && at !== null) again.setSelectionRange(at, at);
-  } else if (fk) focusKey(fk);
+  }
 }
 /**
  * Puts a view's elements in the page. One that is there already and holds a viewer's frame (the library's diagrams)
@@ -3716,7 +3779,7 @@ function keepSegs(draw) {
 $("view").addEventListener("click", (e) => { const seg = e.target.closest?.(".seg"); if (seg?.isConnected) showChosen(seg); });
 /** Focuses the control a redraw made in the place of the one that had `fk`, where the page is scrolled. */
 function focusKey(fk) {
-  [...$("view").querySelectorAll("[data-fk]")].find((el) => el.getAttribute("data-fk") === fk)?.focus({ preventScroll: true });
+  keyed(fk)?.focus({ preventScroll: true });
 }
 
 /** Where a link from before today's addresses goes (addresses.js), or null. */
@@ -3736,7 +3799,9 @@ function scheduleRender() {
   renderTimer = setTimeout(() => {
     renderTimer = null;
     // Not while he writes an answer: a live frame would take the box from under his typing.
-    if (holdRender || document.activeElement?.tagName === "SELECT" || document.activeElement?.closest?.("form.answer, form.rule-form")) return scheduleRender();
+    // On Allow he isn't: it has the focus back after its question, and a draw gives it that again.
+    const on = document.activeElement;
+    if (holdRender || on?.tagName === "SELECT" || (on?.closest?.("form.answer, form.rule-form") && !on.dataset.fk?.startsWith("allow/"))) return scheduleRender();
     render();
   }, 250);
 }
