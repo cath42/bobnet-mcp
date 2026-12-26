@@ -142,7 +142,8 @@ describe("backticks in an ask's words (2.5)", () => {
 describe("ages on the page", () => {
   it("a session going on is open for; one that ended has its length, rounded", async () => {
     await open("#project/bobnet");
-    expect(texts(".lt-at")).toEqual(["open for 1 h 57 min", "22 Dec 14:50 to 15:23, 34 min"]);
+    expect(texts(".lt-at")).toEqual(["open for 1 h 57 min", "Tue 22 Dec"]);
+    expect(view().querySelector(".lt > .lt-at")!.getAttribute("title")!.replace(/\u00a0/g, " ")).toBe("22 Dec 14:50 to 15:23, 34 min");
     expect(view().querySelector(".lt-at [data-ago]")!.getAttribute("title")).toBe("25 Dec 09:03");
   });
 

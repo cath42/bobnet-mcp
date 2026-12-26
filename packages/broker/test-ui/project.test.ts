@@ -88,7 +88,7 @@ describe("a project's page (BOB-182)", () => {
     expect(text(".p-top .back")).toBe("Overview");
     expect(text(".p-h")).toBe("Helix");
     expect(text(".p-title .muted")).toBe("Lead LeadLAND, on mbp-1. Product owner PoLAND");
-    expect(texts(".prog h3")).toEqual(["Current release", "Needs you 2", "Agents running 1", "Features in R2 5", "Sessions last 14 days", "Checks", "Lands last 24 hours", "Settled by itself last 14 days", "Usage last 14 days"]);
+    expect(texts(".prog h3")).toEqual(["R2 Edit and audit", "Needs you 2", "Agents running 1", "Features in R2 5", "Sessions last 14 days", "Checks", "Lands last 24 hours", "Settled by itself last 14 days", "Usage last 14 days"]);
     expect([text(".rel-line"), text(".prel .rl-n")]).toEqual(["R2 Edit and audit", "1 of 6 features done17%"]);
     expect(text(".prun .ag-n")).toBe("Howard Fixes");
     // Holds work up first, whichever is older; compact, on the Needs you page they are answered.
@@ -107,22 +107,22 @@ describe("a project's page (BOB-182)", () => {
     expect(text(".lt-at", fixes)).toMatch(/^open for 5 h$/);
     // 1M that ended and 1.4M running; Marvin's laptop says nothing of him.
     expect(text(".lt-tok", fixes)).toBe("2.4M so far");
-    expect(texts(".runs li", fixes)).toEqual(["Howardhoward · opus · highdone1.0M", "Howardhoward · opus · highrunning1.4M so far", "Marvinmarvin · opus · highrunningno report"]);
+    // Folded: one link, to the session on its feature's page, where the runs, the need and the summary are.
+    expect([text(".lt-h", fixes), text(".lt-who", fixes), fixes.querySelector(".outcome")]).toEqual(["Fixes LAND-50 Edit a recorded tract", "Howard and Marvin", null]);
     const b1 = session("LAND-50 build 1");
-    expect(text(".need", b1)).toBe("need: answer");
-    expect(text(".outcome", b1)).toBe("need: answer1 blockerPropose an edit.");
-    expect(text(".runs .bad-t", b1)).toBe("failed: land refused: CI red on main");
+    expect([text(".outcome", b1), text(".lt-tok", b1), text(".lt-who", b1)]).toEqual(["1 blocker", "300k", "Bender"]);
+    for (const li of [fixes, b1]) expect([li.children.length, li.firstElementChild!.getAttribute("href"), li.querySelectorAll("a").length]).toEqual([1, "#feature/helix/LAND-50", 1]);
+    expect(card("plate").querySelector(".lately .runs, .lately .need, .lately .sum")).toBeNull();
     // A worker the board has no run of yet runs too.
     report("mbp-1", snapshot([...(world.laptops[0]!.snapshot as { workers: unknown[] }).workers, worker({ id: "w_new", name: "Calvin", role: "qa", project: "helix", session: "LAND-50 build Fixes", tokens: tok(1e5) })]));
     await settle();
     expect(text(".lt-tok", session("LAND-50 build Fixes"))).toBe("2.5M so far");
     await go("#project/bobnet");
     const a = session("BOB-48 review A");
-    expect(texts(".runs li", a)).toEqual(["Daisydaisy · opus · highdone1.8M", "Toadtoad · default modellost: ubu1 restarted mid-runtokens unknown"]);
-    expect(a.querySelector(".r-tok .warn-t")).not.toBeNull();
-    expect(text(".outcome .muted", a)).toBe("no findings");
-    expect(text(".lt-tok", session("BOB-48 build B"))).toBe("tokens unknown");
-    expect(text(".outcome", session("BOB-48 build B"))).toBe("need: casper2 majors · 2 sent backTwo majors.");
+    // A lost run's tokens are not in the sum, and nothing found is said by nothing.
+    expect([text(".lt-tok", a), text(".lt-who", a), a.querySelector(".outcome")]).toEqual(["1.8M", "Daisy and Toad", null]);
+    const b = session("BOB-48 build B");
+    expect([text(".lt-tok", b), b.querySelector(".lt-tok")!.classList.contains("warn-t"), text(".outcome", b)]).toEqual(["tokens unknown", false, "2 majors · 2 sent back"]);
     expect(text(".others summary")).toBe("1 run outside any session · 300k");
     page["bobnet"]!["sessions"] = [];
     page["bobnet"]!["other_runs"] = [];
@@ -153,10 +153,15 @@ describe("a project's page (BOB-182)", () => {
     report("mbp-1", helixRuns()[0]!.snapshot);
     await go("#project/helix");
     // The done ones are one line until he opens it.
-    expect(text(".pdone")).toBe("1 done: show it");
+    expect(text(".pdone")).toBe("1 done");
+    const folded = () => view().querySelector(".pdone")!.getAttribute("aria-expanded");
+    expect(folded()).toBe("false");
     expect(texts(".flist li a.id")).toEqual(["LAND-50", "LAND-38", "LAND-53", "LAND-54"]);
     await click(view().querySelector(".pdone"));
-    expect(view().querySelector(".pdone")).toBeNull();
+    expect(folded()).toBe("true");
+    changed("helix");
+    await settle();
+    expect(folded()).toBe("true");
     expect(texts(".flist .fs")).toEqual(["done 21 Nov", "6 of 11 criteria and 5 of 14 tasks left · Howard on it", "ready · 6 criteria to meet", "draft · 4 criteria written", "draft · 5 of 11 criteria left"]);
     expect([...view().querySelectorAll(".flist li.is-open")].map((li) => li.getAttribute("data-ref"))).toEqual(["LAND-50"]);
     expect(view().querySelector(".prog-unready")).toBeNull();
@@ -183,7 +188,8 @@ describe("a project's page (BOB-182)", () => {
     // One picture of the fourteen days, a link to its card on Usage: a day is picked there, not here (Daisy's choice 6).
     const spark = card("puse").querySelector("a.spark")!;
     expect([spark.getAttribute("href"), spark.children.length, spark.getAttribute("aria-label")]).toEqual(["#usage/helix", 14, "14 days of tokens, the most 3.4M in a day. Open Helix on Usage"]);
-    expect(card("puse").querySelector("svg, .bar, .uday")).toBeNull();
+    expect(card("puse").querySelector("svg:not(.i), .bar, .uday")).toBeNull();
+    expect([...card("puse").querySelectorAll(".i")].map((i) => [i.parentElement!.textContent, i.getAttribute("aria-hidden")])).toEqual([["Each day, session and agent", "true"]]);
     expect(location.hash).toBe("#project/helix/progress");
   });
 
@@ -246,28 +252,41 @@ describe("a project's page (BOB-182)", () => {
     world.reads["usage"] = () => refuse("The board's database isn't answering.");
     await open("#project/helix");
     expect(text(".puse p")).toBe("Usage couldn't be read. The board's database isn't answering.");
-    expect(text("li[data-run='w_h'] .r-tok")).toBe("1.4M raw so far");
+    // What ended is weighed by the board; what runs can't be yet, and is said raw beside it.
+    const tokens = () => text(".lt-tok", session("LAND-50 build Fixes"));
+    expect(tokens()).toBe("2.0M and 1.4M raw so far");
     expect(card("plate").textContent).not.toContain("not weighed");
     world.reads["usage"] = was;
     await click(card("puse").querySelector("button.u-retry"));
     await settle();
     expect(card("puse").querySelector(".spark")).not.toBeNull();
-    expect(text("li[data-run='w_h'] .r-tok")).toBe("2.8M so far");
+    expect(tokens()).toBe("4.8M so far");
   });
 
-  it("folds a session's consults to one line at its end, and marks only a running run's quiet laptop (BOB-200 c1)", async () => {
+  it("who ran, each once and at most three names; who only answered a consult isn't among them, their tokens are in the sum", async () => {
     const consult = (id: string) => run(id, "Bill", { outcome: "stopped", outcome_reason: "consult answered", tokens: tok(15_000), weighted: 30_000, laptop: "ubu1" });
-    (page["helix"]!["sessions"] as Array<{ runs: unknown[] }>)[0]!.runs.push(consult("w_c1"), consult("w_c2"), run("w_u", "Bill", { laptop: "ubu1" }));
-    world.laptops = [...helixRuns(), { laptop: "ubu1", at: iso(14), snapshot: snapshot([worker({ id: "w_gone", name: "Marvin", project: "helix", session: "LAND-50 build Fixes" })]) }];
+    const fixes = (page["helix"]!["sessions"] as Array<{ runs: unknown[] }>)[0]!, who = () => text(".lt-who", session("LAND-50 build Fixes"));
+    fixes.runs.push(consult("w_c1"), consult("w_c2"));
+    world.laptops = helixRuns();
     await open("#project/helix");
-    const li = session("LAND-50 build Fixes");
-    const fold = li.querySelector("details.consults") as HTMLDetailsElement;
-    expect([fold.open, text("summary", fold)]).toEqual([false, "2 consults · 30k"]);
-    expect(li.lastElementChild).toBe(fold);
-    expect([...li.querySelectorAll(":scope > .runs > li")].map((x) => x.getAttribute("data-run"))).toEqual(["w_old", "w_h", "w_gone", "w_u"]);
-    expect(texts("details.consults li .r-out", li)).toEqual(["stopped: consult answered", "stopped: consult answered"]);
-    expect(text("li[data-run='w_gone'] .who-at", li)).toBe("Marvin@ubu1 · no report 14 min");
-    expect(text("li[data-run='w_u'] .who-at", li)).toBe("Bill@ubu1");
+    expect([who(), text(".lt-tok", session("LAND-50 build Fixes"))]).toEqual(["Howard and Marvin", "2.4M so far"]);
+    fixes.runs.push(run("w_u", "Rosa"), run("w_r2", "Rosa"));
+    changed("helix");
+    await settle();
+    expect(who()).toBe("Howard, Marvin and Rosa");
+    fixes.runs.push(...Array.from({ length: 68 }, (_, i) => run(`w_x${i}`, `Ann${i % 4}`)));
+    changed("helix");
+    await settle();
+    expect(who()).toBe("Howard, Marvin and 5 more");
+  });
+
+  it("shows the first four asks, what holds work first, then all of them", async () => {
+    waits = Array.from({ length: 9 }, (_, i) => wait(`Q-${i + 1}`, { project: "helix", blocking: i === 8, text: `Ask ${i + 1}`, since: iso(900 - i) }));
+    await open("#project/helix");
+    expect([text(".pwaits h3"), texts(".pwaits .l-t")]).toEqual(["Needs you 9", ["Ask 9", "Ask 1", "Ask 2", "Ask 3"]]);
+    await click([...card("pwaits").querySelectorAll("button")].find((b) => b.textContent === "Show all 9"));
+    expect(texts(".pwaits .l-t")).toHaveLength(9);
+    expect(text(".pwaits a.more-t")).toBe("Answer them on Needs you");
   });
 
   it("reads again on board_changed, its own project's only, and shows every session past eight on Show all", async () => {

@@ -207,7 +207,7 @@ describe("Progress (c4; AC 17)", () => {
     ];
     settled = [{ kind: "runs", entry: { id: "w", agent: "Rosa", role: "rosa", session: ss, outcome: "lost", reason: null, ended_at: iso(500), laptop: "ubu1" }, settled_at: iso(400) }];
     await open("#project/helix/progress");
-    expect([text(".pfeats h3"), text(".pfeats .pdone"), texts(".pfeats li .id")]).toEqual(["Features in R2 2", "1 done: show it", ["LAND-50"]]);
+    expect([text(".pfeats h3"), text(".pfeats .pdone"), texts(".pfeats li .id")]).toEqual(["Features in R2 2", "1 done", ["LAND-50"]]);
     expect(texts(".plands .e-t")).toEqual(["Luigi's land", "Toad's land", "A land"]);
     expect(texts(".plands .e-m")).toEqual(["landed · LAND-50build B", "failed · outside any session", "cancelled · outside any session"]);
     expect(card("plands").querySelector("li[data-status='failed'] .bad-t")).not.toBeNull();

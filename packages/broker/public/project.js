@@ -7,8 +7,8 @@ import { releaseIn } from "./track.js";
 
 /** How far back the page looks: its sessions, what settled, its usage. */
 export const PAGE_DAYS = 14;
-/** How many sessions, checks, lands and settled problems show before Show all. */
-const FIRST = { sessions: 8, checks: 6, lands: 6, settled: 6 };
+/** How many asks, sessions, checks, lands and settled problems show before Show all. */
+const FIRST = { asks: 4, sessions: 8, checks: 6, lands: 6, settled: 6 };
 
 /** On the dashboard's own helpers and state; `tabs` draws Roadmap, Features and Triage, each from the project's record. */
 export function projectPages(app) {
@@ -17,7 +17,7 @@ export function projectPages(app) {
     unread, noProjects, boardError, staleBanners, cutOff, cutBanner, knownProjects, shortName, poOf, plural, releaseName, whereStands, onFeature,
     whoNames, ranName, featureHref, featLink, runningOf, needsItems, needItem, ciRow, cutLine, whole, settledOf, sessionKey, stepName, span, lasting,
     clock, stClock, details, localDay, dayStart, brokerNow, wordDay, fmtTokens, tokensWord, usageSoFar, usageFigures, weighSwitch,
-    runOutcome, runFigure, runTokens, withLive,
+    runOutcome, runFigure, runTokens, workerTokens, withLive, toSession,
   } = app;
 
   // ---------- the address ----------
@@ -90,15 +90,15 @@ export function projectPages(app) {
 
   /** A card of the page: its name, how many (left out while that isn't known), where it leads, what it holds. */
   const card = (cls, title, n, link, ...kids) => ui.section(title, { cls, n, link, card: true }, ...kids);
-  /** Where a card leads for the rest, under it. */
+  /** What stands last in an element: where a card leads for the rest, under it; an icon after its words. */
   const onward = (el, foot) => { if (foot) el.append(foot); return el; };
   /** In a card: that nothing is there, that it is read, that it couldn't be, and that what shows is from before. */
   const none = (title, ic) => ui.empty(title, null, { at: "card", ic }), wait = (words) => ui.reading(words, "card", 3), broken = (title) => ui.failed(title, null, { at: "card" });
   const behind = (words, at) => ui.dated(`${words} couldn't be read again. This is from ${clock(new Date(at).toISOString())}.`);
   /** The first of a list, and Show all while there are more. */
   function firstOf(id, list, n, what) {
-    const all = state.open.has(id);
-    return [all ? list : list.slice(0, n), !all && list.length > n ? button(`Show all ${list.length} ${what}`, "more-t all", () => { state.open.add(id); render(); }) : null];
+    if (state.open.has(id) || list.length <= n) return [list, null];
+    return [list.slice(0, n), onward(button(`Show all ${list.length}${what ? ` ${what}` : ""}`, "more-t all", () => { state.open.add(id); render(); }), ui.icon("down"))];
   }
 
   function progress(key, p) {
@@ -111,7 +111,7 @@ export function projectPages(app) {
       // Cut off, the page says so once, above.
       r.error && !(page && cutOff()) ? ui.failed(page ? "The board couldn't be read again" : "The board couldn't be read",
         page ? `${r.error} Its release, sessions and lands are from ${clock(new Date(r.read).toISOString())}.` : `${r.error} Its release, sessions and lands aren't shown.`, { retry }) : null,
-      // In one column in this order; from 1000 px the release and the lists beside the rest (style.css, .prog).
+      // In one column in this order; from 960 px the release and the lists beside the rest (style.css, .prog).
       h("div", { class: "prog" },
         h("div", { class: "prog-release" }, releaseCard(key, page, reading), nothingReady(p, page)),
         h("div", { class: "prog-now" }, needsCard(key), agentsCard(key, page)),
@@ -120,12 +120,12 @@ export function projectPages(app) {
     ];
   }
 
-  /** The current release and how far it is, as on the Overview's row: its figures, a block per feature, and what is open with its sessions (track.js). */
+  /** The current release, named by its heading, and how far it is, as on the Overview's row: its figures, a block per feature, and what is open with its sessions (track.js). */
   function releaseCard(key, page, reading) {
     const rel = page?.release, row = ov.rows?.find((o) => o.project.key === key), features = page ? roadmapOf(key)?.features : null;
     const releaseOf = (ref) => { const f = features?.find((x) => x.ref === ref); return f ? f.release : row ? releaseIn(row, ref) : undefined; };
-    return card("prel", "Current release", null, [tabHref(key, "roadmap"), "Roadmap"],
-      !page ? reading("Its release") : [rel ? h("div", { class: "rel-line" }, h("b", null, releaseName(rel))) : null,
+    return card("prel", rel ? h("span", { class: "rel-line" }, h("b", null, releaseName(rel))) : "Current release", null, [tabHref(key, "roadmap"), "Roadmap"],
+      !page ? reading("Its release") : [
         // An earlier one all done, as on the Overview's row.
         (page.done_unclosed ?? []).map((x) => drawing.doneBox(key, x.ref, null)),
         drawing.progress(key, { release: rel, tracks: page.tracks, open: row?.open ?? null, releaseOf, asks: holdingAsks(key) })]);
@@ -138,10 +138,11 @@ export function projectPages(app) {
 
   function needsCard(key) {
     const waits = needsItems().filter((x) => x.project === key).sort((a, b) => Number(b.blocking) - Number(a.blocking)), fresh = ov.waits && !ov.error;
+    const [shown, more] = firstOf(`asks/${key}`, waits, FIRST.asks, "");
     return onward(card("pwaits", "Needs you", (fresh && waits.length) || null, null,
-      waits.length ? h("ul", { class: "lines" }, waits.map((x) => needItem(x, { compact: true, project: false }))) : fresh ? ui.empty("Nothing here needs you.", null, { at: "card", good: true, ic: "check" }) : null,
+      waits.length ? [h("ul", { class: "lines" }, shown.map((x) => needItem(x, { compact: true, project: false }))), more] : fresh ? ui.empty("Nothing here needs you.", null, { at: "card", good: true, ic: "check" }) : null,
       fresh ? null : !boardError() ? wait() : ov.waits ? behind("What needs you", ov.at) : broken("What needs you couldn't be read.")),
-      waits.length ? h("a", { class: "more-t", href: "#needs", onclick: () => (state.waitsProject = key) }, "Answer them on Needs you →") : null);
+      waits.length ? h("a", { class: "more-t", href: "#needs", onclick: () => (state.waitsProject = key) }, "Answer them on Needs you", ui.icon("arrow")) : null);
   }
   /** Who runs is the laptops' to say: before they have, nobody is said to run. */
   function agentsCard(key, page) {
@@ -151,22 +152,31 @@ export function projectPages(app) {
 
   // ---------- its release's features ----------
 
-  /** A feature of the release: its id, title, where it stands and who is on it; the open one has the green edge. */
+  /** The state its disc shows: an ask of his that holds it comes before its open session. */
+  function featureState(key, f) {
+    if (f.status === "Done") return "done";
+    if (holdingAsks(key).some((w) => w.feature === f.ref || w.holds.items.includes(f.ref))) return "waiting";
+    return f.open_since ? "going" : { "In Progress": "nobody", "In Review": "review", Ready: "ready" }[f.status] ?? "draft";
+  }
+  /** A feature of the release, one link: its id, title, where it stands and who is on it. */
   function releaseFeature(key, f) {
-    const on = onFeature(key, f.ref);
-    return h("li", { class: f.status === "Done" ? "done" : f.open_since ? "is-open" : null, dataset: { ref: f.ref } },
-      h("a", { class: "id", href: featureHref(key, f.ref) }, f.ref), h("a", { class: "ft", href: featureHref(key, f.ref) }, f.title),
-      h("span", { class: "fs" }, whereStands(f), on.length ? h("span", { class: "on-t" }, " · ", whoNames(on), " on it") : null));
+    const on = onFeature(key, f.ref), st = featureState(key, f), href = featureHref(key, f.ref);
+    return h("li", { class: f.status === "Done" ? "done" : f.open_since ? "is-open" : null, dataset: { ref: f.ref } }, ui.mark(st, "s"),
+      h("span", { class: "ft-l" }, h("a", { class: "id", href }, f.ref), h("a", { class: "ft", href }, f.title)),
+      // Ready, draft and done are said by where it stands.
+      ["waiting", "going", "nobody", "review"].includes(st) ? ui.word(st) : null,
+      h("span", { class: "fs" }, whereStands(f), on.length ? h("span", { class: "on-f" }, " · ", whoNames(on), " on it") : null), ui.icon("right", "go"));
   }
   function featuresCard(key, page, reading) {
     const rel = page?.release, road = rel ? roadmapOf(key) : null, all = [tabHref(key, "features"), "All features"];
     if (!rel) return card("pfeats", "Features", null, all, page ? none("No open release.", "flag") : reading("Its features"));
     const fs = road && !road.error ? road.features.filter((f) => f.release === rel.ref) : null, title = `Features in ${rel.ref}`;
     if (!fs) return card("pfeats", title, null, all, road?.error ? broken("Its features couldn't be read.") : wait("Reading its features…"));
-    const id = `pdone/${key}/${rel.ref}`, done = fs.filter((f) => f.status === "Done").length, folded = done > 0 && !state.open.has(id);
+    const id = `pdone/${key}/${rel.ref}`, done = fs.filter((f) => f.status === "Done").length, every = !done || state.open.has(id), ul = `features-${key}`;
+    const fold = done ? h("button", { type: "button", class: "more-t all pdone", "aria-expanded": String(every), "aria-controls": ul, "data-fk": id, onclick: () => { if (!state.open.delete(id)) state.open.add(id); render(); } },
+      ui.mark("done", "s"), h("span", null, h("b", null, done), " done"), ui.icon("down")) : null;
     return card("pfeats", title, fs.length || null, all, fs.length
-      ? [folded ? button(`${done} done: show ${done === 1 ? "it" : "them"}`, "more-t all pdone", () => { state.open.add(id); render(); }) : null,
-        h("ul", { class: "flist" }, fs.filter((f) => !folded || f.status !== "Done").map((f) => releaseFeature(key, f)))]
+      ? [fold, h("ul", { class: "flist", id: ul }, fs.filter((f) => every || f.status !== "Done").map((f) => releaseFeature(key, f)))]
       : none("No features in this release yet."));
   }
 
@@ -179,23 +189,32 @@ export function projectPages(app) {
       h("span", { class: "r-out" }, runOutcome(r)),
       h("span", { class: "r-tok" }, runTokens(r, w, weights)));
   }
-  /** One session: its kind, label, feature and span, its tokens, its close with what it found, then its runs. */
+  /** Who ran, each once: "Marvin, Rosa and 4 more". Who only answered a consult isn't said, unless nobody else ran. */
+  function whoRan(runs) {
+    const work = runs.filter((r) => !(r.outcome === "stopped" && r.outcome_reason === "consult answered"));
+    const names = [...new Set((work.length ? work : runs).map((r) => r.agent))], more = names.length - 2;
+    return names.length > 3 ? `${names[0]}, ${names[1]} and ${more} more` : names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0] ?? null;
+  }
+  /** A session's tokens. What isn't known is never 0; a running run the switch can't weigh yet is said raw. */
+  function sessionTokens(x, runs, weights) {
+    const byId = new Map(workers().map((w) => [w.id, w])), figures = runs.map((r) => runFigure(r, byId.get(r.id), weights));
+    const raw = runs.reduce((n, r, i) => n + (figures[i] === null && !r.ended_at && byId.has(r.id) ? workerTokens(byId.get(r.id)) : 0), 0), known = figures.some((v) => v !== null);
+    if (!known && !raw && runs.length) return "tokens unknown";
+    const sum = known || !raw ? fmtTokens(figures.reduce((n, v) => n + (v ?? 0), 0)) : null;
+    return `${[sum, raw ? `${fmtTokens(raw)} raw` : null].filter(Boolean).join(" and ")}${x.ended_at ? "" : " so far"}`;
+  }
+  /** One session, folded: a link to it on its feature's page, where its runs, its summary and its consults are. */
   function latelyLi(key, x, weights) {
-    const ss = x.session, byId = new Map(workers().map((w) => [w.id, w]));
-    const runs = withLive(key, ss, x.runs), figures = runs.map((r) => runFigure(r, byId.get(r.id), weights));
-    const sum = figures.reduce((n, v) => n + (v ?? 0), 0), lost = figures.length > 0 && figures.every((v) => v === null);
-    const open = !x.ended_at, c = x.close;
-    // A consult is a question answered, 15k tokens and a call: one line for them all.
-    const consults = runs.filter((r) => r.outcome === "stopped" && r.outcome_reason === "consult answered"), work = runs.filter((r) => !consults.includes(r));
-    const found = c ? [c.blockers ? plural(c.blockers, "blocker") : null, c.majors ? plural(c.majors, "major") : null, c.sent_back ? `${c.sent_back} sent back` : null].filter(Boolean).join(" · ") || "no findings" : "";
+    const ss = x.session, runs = withLive(key, ss, x.runs), open = !x.ended_at, c = x.close, who = whoRan(runs);
+    const found = c ? [c.blockers ? plural(c.blockers, "blocker") : null, c.majors ? plural(c.majors, "major") : null, c.sent_back ? `${c.sent_back} sent back` : null].filter(Boolean).join(" · ") : "";
+    // Each piece stands by itself (style.css); the space is for what reads the row out.
+    const said = [ui.word(open ? "going" : "closed"), open ? h("span", { class: "lt-at" }, "open for ", lasting(x.started_at)) : null, who ? h("span", { class: "lt-who" }, who) : null,
+      found ? h("span", { class: "outcome" }, found) : null, h("span", { class: "lt-tok" }, sessionTokens(x, runs, weights))].filter(Boolean);
     return h("li", { class: open ? "is-open" : null, dataset: { session: sessionKey(ss) } },
-      h("div", { class: "lt-h" }, ui.work(ss.kind), h("b", null, ss.label), featLink(key, ss.feature), h("span", { class: "ft-t", title: x.feature_title }, x.feature_title),
-        h("span", { class: "muted lt-at" }, open ? ["open for ", lasting(x.started_at)] : span(x.started_at, x.ended_at)),
-        h("span", { class: "lt-tok" }, lost ? h("span", { class: "warn-t" }, "tokens unknown") : `${fmtTokens(sum)}${open ? " so far" : ""}`)),
-      c ? h("div", { class: "outcome" }, h("span", { class: "need", dataset: { need: c.need } }, `need: ${c.need}`), h("span", { class: "muted" }, found), c.summary ? h("span", { class: "sum" }, c.summary) : null) : null,
-      work.length ? h("ul", { class: "runs" }, work.map((r) => runLi(key, r, byId.get(r.id), weights))) : null,
-      consults.length ? details(`consults/${key}/${sessionKey(ss)}`, { class: "others consults" }, ui.summary(plural(consults.length, "consult"), h("span", { class: "muted" }, ` · ${fmtTokens(consults.reduce((n, r) => n + (runFigure(r, byId.get(r.id), weights) ?? 0), 0))}`)),
-        h("ul", { class: "runs" }, consults.map((r) => runLi(key, r, byId.get(r.id), weights)))) : null);
+      h("a", { class: "lt", href: featureHref(key, ss.feature), onclick: () => toSession(ss) }, ui.mark(open ? "going" : "closed", "s"),
+        h("span", { class: "lt-h", title: `${ss.feature} ${x.feature_title}` }, h("b", null, stepName(ss)), " ", h("span", { class: "id" }, ss.feature), " ", h("span", { class: "ft-t" }, x.feature_title)),
+        open ? null : h("span", { class: "lt-at", title: span(x.started_at, x.ended_at) }, wordDay(localDay(Date.parse(x.ended_at)))),
+        h("span", { class: "lt-m" }, said.map((y) => [y, " "]))));
   }
   /** The page's sessions, newest activity first, then the runs outside any. */
   function lately(key, page, weights) {
@@ -234,7 +253,7 @@ export function projectPages(app) {
     if (!page.lands.length) return name([none("No land in the last 24 hours.", "land")]);
     const [shown, more] = firstOf(`lands/${key}`, page.lands, FIRST.lands, "lands");
     return name([h("ul", { class: "ended" }, shown.map((l) =>
-      h("li", { dataset: { status: l.status } }, h("span", { class: "e-t" }, l.agent ? [ranName(l, key), "'s land"] : "A land"), h("time", null, stClock(l.ended_at)),
+      h("li", { dataset: { status: l.status } }, ui.mark(l.status === "passed" ? "landed" : l.status), h("span", { class: "e-t" }, l.agent ? [ranName(l, key), "'s land"] : "A land"), h("time", null, stClock(l.ended_at)),
         h("span", { class: "e-m muted" }, ui.word(l.status === "passed" ? "landed" : l.status), " · ", during(key, l.session))))), more,
     !more && page.more?.lands ? cutLine(page.more.lands, false, null) : null]);
   }
@@ -248,7 +267,7 @@ export function projectPages(app) {
     if (!list.length) return name(again ?? none(`No problem settled in the last ${PAGE_DAYS} days.`));
     const [shown, more] = firstOf(`settled/${key}`, list, FIRST.settled, "settled");
     return name(again, h("ul", { class: "ended" }, shown.map((x) => { const e = settledOf(x);
-      return h("li", null, h("span", { class: "e-t" }, e.text), h("time", null, stClock(x.settled_at)), h("span", { class: "e-m muted" }, "settled", e.ref ? [" · ", featLink(key, e.ref)] : null)); })), more,
+      return h("li", null, ui.mark("settled"), h("span", { class: "e-t" }, e.text), h("time", null, stClock(x.settled_at)), h("span", { class: "e-m muted" }, "settled", e.ref ? [" · ", featLink(key, e.ref)] : null)); })), more,
     !more && row.more?.["stuck.settled"] ? cutLine(row.more["stuck.settled"], false, null) : null);
   }
 
@@ -257,7 +276,7 @@ export function projectPages(app) {
     const series = u.reply && usageSoFar(u.reply, key), days = u.reply?.days, to = `#usage/${key}`;
     const retry = button("Retry", "u-retry", () => { usageRead(key, PAGE_DAYS, true); render(); });
     const down = u.error ? [series ? ui.dated(`Usage couldn't be read again. This is from ${clock(new Date(u.read).toISOString())}.`, "text") : ui.failed("Usage couldn't be read.", u.error, { at: "text" }), retry] : null;
-    const name = (...kids) => card("puse", "Usage", `last ${PAGE_DAYS} days`, null, down, ...kids, weighSwitch(), h("a", { class: "more-t", href: to }, "Each day, session and agent →"));
+    const name = (...kids) => card("puse", "Usage", `last ${PAGE_DAYS} days`, null, down, ...kids, weighSwitch(), h("a", { class: "more-t", href: to }, "Each day, session and agent", ui.icon("arrow")));
     if (!series) return name(down ? null : u.reply ? none("Its usage isn't known.", "usage") : wait("Reading usage…"));
     const { vals, total } = usageFigures(series, days), max = Math.max(...vals, 1);
     return name(h("p", { class: "u-sum" }, h("b", null, fmtTokens(total)), ` ${tokensWord()}`),

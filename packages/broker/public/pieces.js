@@ -160,7 +160,7 @@ export function piecesOn({ h, s, button }) {
   /** A CI run's disc, its word beside it; and one before it, with what it says of itself. */
   const ci = {
     tone: (status) => says(status).tone,
-    mark(status) { const el = mark(status, "s"); el.className += ` ci-mark${status === "running" ? " spin" : ""}`; return el; },
+    mark(status) { const el = mark(status, "s"); el.className += " ci-mark"; return el; },
     dot: (status, title) => h("i", { class: `ci-dot ${ci.tone(status)}${status === "queued" ? " hollow" : ""}`, dataset: { t: STATE[status][0] }, role: "img", title, "aria-label": title }),
   };
   /** A criterion's mark: checked, open, dropped or moved. */

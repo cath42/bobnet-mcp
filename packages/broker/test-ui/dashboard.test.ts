@@ -3502,7 +3502,8 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
     it("says who landed it when the board knows, links the run when it has one, and has no failure line", async () => {
       expect(row("test").querySelector(".ci-st .muted")!.textContent).toBe(" · 4be01c7 · Toad's land");
       for (const a of row("test").querySelectorAll("a.ci-wf, a.ci-link")) expect([a.getAttribute("href"), a.getAttribute("target")]).toEqual(["https://github.com/x/y/actions/runs/4be01c77aa", "_blank"]);
-      expect([...row("test").querySelectorAll("a")].map((a) => a.textContent)).toEqual(["test on v2", "Run ↗"]);
+      expect([...row("test").querySelectorAll("a")].map((a) => a.textContent)).toEqual(["test on v2", "Run"]);
+      expect(row("test").querySelector(".ci-link .i")!.getAttribute("aria-hidden")).toBe("true");
       expect([(row("test").querySelector(".ci-mark") as HTMLElement).dataset["t"], row("test").querySelector(".ci-word")!.textContent!.split(" ")[0]]).toEqual(["bad", "failed"]);
       expect([...row("test").children].map((c) => c.className)).toEqual(["ci-wf", "ci-st", "ci-hist", "ci-link"]);
       await go("#project/helix/progress");
@@ -3512,11 +3513,11 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
       expect(view().textContent).not.toMatch(/\$\d/);
     });
 
-    it("turns only a running run's mark, and not at all under reduced motion", () => {
-      expect([...view().querySelector(".pci")!.querySelectorAll(".ci-mark.spin")].map((m) => m.nextElementSibling!.textContent)).toEqual(["ci on main", "lint on main"]);
-      const css = readFileSync(join(import.meta.dirname, "../public/style.css"), "utf8");
-      const rules = css.split("\n").filter((l) => l.includes(".ci-mark.spin"));
-      expect(rules).toEqual(["@media (prefers-reduced-motion: no-preference) { .ci-mark.spin { animation: spin 1.6s linear infinite; } }"]);
+    it("a running run's mark is the same still disc as anywhere: nothing of it turns", () => {
+      expect([...view().querySelector(".pci")!.querySelectorAll('.ci-mark[data-t="work"]')].map((m) => m.nextElementSibling!.textContent)).toEqual(["ci on main", "lint on main"]);
+      expect(view().querySelector(".spin")).toBeNull();
+      const css = ["style.css", "components.css"].map((f) => readFileSync(join(import.meta.dirname, "../public", f), "utf8")).join("\n");
+      expect(css.split("\n").filter((l) => /\.(ci-|mk)[^{]*\{[^}]*animation/.test(l))).toEqual([]);
     });
 
     it("has the four kinds in --text, 4.5:1 or more in light and dark, their icon before them, no kind a colour of its own (BOB-200 c4; BOB-363)", () => {

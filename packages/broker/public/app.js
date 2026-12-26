@@ -1572,7 +1572,7 @@ function ciWords(wf) {
 function ciRow(wf) {
   const r = wf.runs[0];
   const link = (cls, ...kids) => h("a", { class: cls, href: r.url, target: "_blank", rel: "noopener" }, ...kids);
-  const name = [ui.ci.mark(r.status), h("span", { class: "ci-name" }, h("b", null, wf.name), r.branch ? h("span", { class: "muted" }, ` on ${r.branch}`) : null)];
+  const name = [ui.ci.mark(r.status), h("span", { class: "ci-name", title: `${wf.name}${r.branch ? ` on ${r.branch}` : ""}` }, h("b", null, wf.name), r.branch ? h("span", { class: "muted" }, ` on ${r.branch}`) : null)];
   return h("li", { class: "ci-row", dataset: { tone: ui.ci.tone(r.status), status: r.status } },
     r.url ? link("ci-wf", ...name) : h("span", { class: "ci-wf" }, ...name),
     h("span", { class: "ci-st" }, h("span", { class: "ci-word" }, ciWords(wf)),
@@ -1581,7 +1581,7 @@ function ciRow(wf) {
       const said = [x.status, x.sha?.slice(0, 7), ciAt(x) ? agoWords(passed(ciAt(x))) : null].filter(Boolean).join(" · ");
       return ui.ci.dot(x.status, said);
     })),
-    r.url ? link("ci-link", "Run ↗") : null);
+    r.url ? link("ci-link", "Run", ui.icon("out")) : null);
 }
 /** "2 queued: Luigi, Toad" (spec, BOB-3 gap 2). */
 const queuedLine = (key = null) => { const q = workers().filter((w) => w.state === "queued" && (key === null || w.project === key)); return q.length ? h("p", { class: "more queued" }, `${q.length} queued: `, whoNames(q)) : null; };
@@ -3625,14 +3625,15 @@ function runTokens(r, w, weights, unknown = "tokens unknown") {
   const n = runFigure(r, w, weights), live = !r.ended_at;
   if (n !== null) return `${fmtTokens(n)}${live ? " so far" : ""}`;
   if (live && w) return `${fmtTokens(workerTokens(w))} raw so far`;
-  return h("span", { class: "warn-t" }, live ? "no report" : unknown);
+  return h("span", { class: "muted" }, live ? "no report" : unknown);
 }
 const library = libraryPages({ h, ui, keptRead, scheduleRender, toast, brokerNow: () => brokerNow(), cutOff: () => cutOff(), ago });
 const pages = projectPages({
   h, ui, button, state, svc, ov, library, drawing, holdingAsks, tabs: { roadmap: viewRoadmap, features: viewFeatures, triage: viewTriage }, workers, running, keptRead, usageRead, usageTz,
   render, loadOverview, loadRoadmap, roadmapOf, unread, noProjects, boardError, staleBanners, cutOff, cutBanner, knownProjects, shortName, poOf, plural, releaseName,
   whereStands, onFeature, whoNames, ranName, featureHref, featLink, runningOf, needsItems, needItem, ciRow, cutLine, whole, settledOf, sessionKey, stepName, span, lasting,
-  clock, stClock, details, localDay, dayStart, brokerNow, wordDay, fmtTokens, tokensWord, usageSoFar, usageFigures, weighSwitch, runOutcome, runFigure, runTokens, withLive,
+  clock, stClock, details, localDay, dayStart, brokerNow, wordDay, fmtTokens, tokensWord, usageSoFar, usageFigures, weighSwitch, runOutcome, runFigure, runTokens, workerTokens, withLive,
+  toSession: (ss) => (scrollAfter = stepId(ss)),
 });
 
 // ---------- Laptops: the supervisors, the agents, the rules and who messaged whom (BOB-121 spec 2.11) ----------
@@ -3783,13 +3784,14 @@ const efficiency = efficiencyPage({ h, ui, state, workers, svc, keptRead, keptRe
 
 // ---------- The Overview (overview.js), and where a problem on it leads ----------
 
-/** A card of a project's Progress to bring into view: the page above it is still being read, so for a few seconds, until he scrolls. */
+/** What to bring into view on a page still being read, for a few seconds, until he scrolls or taps: a card of a project's Progress, or a session on its feature's page (`step`). */
 let place = null;
 const goPlace = (cls) => () => { place = { cls, until: Date.now() + 4000 }; };
-for (const type of ["wheel", "touchmove", "keydown"]) window.addEventListener(type, () => { place = null; }, { passive: true });
+for (const type of ["wheel", "touchmove", "keydown", "pointerdown"]) window.addEventListener(type, () => { place = null; }, { passive: true });
 function placeScroll() {
-  if (!place || screen() !== "progress") return;
+  if (!place || screen() !== (place.step ? "feature" : "progress")) return;
   if (Date.now() > place.until) return void (place = null);
+  if (place.step) return underHeader($(place.step));
   underHeader($("view").querySelector(`.prog .${place.cls}`));
 }
 const overview = overviewPage({
@@ -3966,7 +3968,10 @@ window.addEventListener("hashchange", (e) => {
   if (viewName() === "usage" && hashPath()[1]) state.usageScroll = hashPath()[1];
   usageScroll();
   if (viewName() === "needs") { needsAddress(); needsScroll(); }
+  if (place?.step) place = null;
   if (scrollAfter) $(scrollAfter)?.closest("li")?.scrollIntoView({ block: "start" });
+  // The longest feature takes ten seconds to read: its sessions come after the page does.
+  if (scrollAfter?.startsWith("step-")) place = { step: scrollAfter, until: Date.now() + 15_000 };
   scrollAfter = null;
   placeScroll();
 });

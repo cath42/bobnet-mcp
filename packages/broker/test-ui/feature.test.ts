@@ -156,6 +156,33 @@ describe("a session's card (BOB-186 c2, c3)", () => {
     expect(rows(0)[0]![3]).toBe("1.4M so far");
   });
 
+  it("a session's row on Progress leads to that session here, though the feature is read after the page is there; not once he taps", async () => {
+    const none = { ready: [], sessions_estimate: null, no_criteria: [], triage: { count: 0, oldest: null }, release: null };
+    world.reads["project"] = () => ({ project: PROJECTS[0], release: null, done_unclosed: [], waits: [], tracks: [], lands: [], ci: [], usage: {}, more: {}, other_runs: [], backlog: none,
+      sessions: sessions.map((x) => ({ session: { feature: "BOB-51", kind: x.kind, label: x.label }, feature_title: "x", started_at: x.started_at, ended_at: x.ended_at, close: null, runs: x.runs })) });
+    const get = world.reads["get"]!, at = Element.prototype.getBoundingClientRect, by = window.scrollBy, looked: string[] = [];
+    try {
+      Element.prototype.getBoundingClientRect = function (this: Element) { looked.push(this.id); return at.call(this); };
+      for (const tapped of [false, true]) {
+        world.reads["get"] = () => new Promise(() => {}) as never;
+        await open("#project/bobnet");
+        const row = view().querySelector('.lately > li[data-session="BOB-51 review A"] > a')!;
+        row.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+        await settle();
+        // One way there, as in a browser: a second change of address would be another page's.
+        if (location.hash !== row.getAttribute("href")) await go(row.getAttribute("href")!);
+        expect(view().querySelector("#step-review-A")).toBeNull();
+        if (tapped) window.dispatchEvent(new Event("pointerdown"));
+        looked.length = 0;
+        world.reads["get"] = get;
+        changed("bobnet");
+        await settle(400);
+        expect(view().querySelector("#step-review-A")).not.toBeNull();
+        expect(looked.includes("step-review-A")).toBe(!tapped);
+      }
+    } finally { Element.prototype.getBoundingClientRect = at; window.scrollBy = by; }
+  });
+
   // Until BOB-406 Progress listed the runs too, and these four were tested there.
   it("a running run its laptop says nothing of has no report; a worker the board has no run of yet runs too; a quiet laptop is marked on a running run only", async () => {
     const on = { ended_at: null, outcome: null, tokens: tok(0), weighted: 0, calls: 0, ctx: [] };
