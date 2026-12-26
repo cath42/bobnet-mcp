@@ -8,6 +8,9 @@
 //                                              system's temporary folder, to be looked at and not committed
 //   node test-ui/shots-bob363.mjs --check      no shots
 //   node test-ui/shots-bob363.mjs --only needs the shots whose name has "needs", and no checks
+//   node test-ui/shots-bob363.mjs --check --only roadmap   the checks on every address, screen in a state and shot whose name
+//                                              has "roadmap" ("#needs cut" is a screen in a state), not on what their links
+//                                              lead to; an address that is only led to is named whole. One that names nothing fails
 //   node test-ui/shots-bob363.mjs --check --at v2~3   the same checks on the page as it was at a commit
 //   node test-ui/shots-bob363.mjs --check --older     writes what it finds of taps and contrast to bob363-older.json
 //   node test-ui/shots-bob363.mjs --same f875092      draws every address, state and shot as the page was at a commit and as it
@@ -28,6 +31,7 @@ import { LENGTHS, NOW, world } from "./bob363-world.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)), pub = join(here, "../public"), out = join(here, "shots/BOB-363"), rest = join(tmpdir(), "bob363-shots"), olderFile = join(here, "bob363-older.json");
 const arg = (name) => { const i = process.argv.indexOf(name); return i < 0 ? null : process.argv[i + 1] ?? ""; };
+if (process.argv.includes("--older") && process.argv.includes("--only")) { console.log("--older writes the whole list: not with --only"); process.exit(1); }
 const check = process.argv.includes("--check"), list = process.argv.includes("--older"), only = arg("--only"), commit = arg("--at"), same = arg("--same");
 
 // ---------- the page as the Worker serves it ----------
@@ -170,7 +174,7 @@ async function open(hash, state, width, scheme = "light", from = base) {
 async function drawn(page, state, say) {
   if (state !== "reading" && state !== "failed") await page.waitForFunction(() => document.getElementById("view").childElementCount && !/Reading (the|its|what|who|usage)\b/.test(document.getElementById("view").innerText), null, { timeout: 8000 }).catch(() => fail("still reading", say()));
   // A viewer in its frame has its own bar once it has drawn.
-  if (/#library\/\w+\/(architecture|data)/.test(page.url()) && !state) await page.locator(".vf-act select").first().waitFor({ timeout: 8000 }).catch(() => {});
+  if (/#library\/\w+\/(architecture|data)/.test(page.url()) && !state) await page.locator(".vf-act select").first().waitFor({ timeout: 8000 }).catch(() => fail("the viewer isn't drawn, so not all of it is checked", say()));
   await page.waitForTimeout(state === "failed" ? 900 : 400);
 }
 
@@ -274,9 +278,11 @@ async function save(target, name, opts = {}) {
   const url = await press.evaluate(async (s) => { const i = new Image(); i.src = s; await i.decode(); const c = Object.assign(document.createElement("canvas"), { width: i.width, height: i.height }); c.getContext("2d").drawImage(i, 0, 0); return c.toDataURL("image/webp", 0.4); }, src);
   await writeFile(join(KEPT.test(name) ? out : rest, `${name}.webp`), Buffer.from(url.split(",")[1], "base64"));
 }
+const wanted = (name) => !only || name.includes(only);
 if (!check && !same) {
+  if (!SHOTS.some(([name]) => wanted(name))) fail("no shot has this in its name", only);
   for (const dir of [out, rest]) await mkdir(dir, { recursive: true });
-  const jobs = SHOTS.filter(([name]) => !only || name.includes(only)).flatMap((shot) => [390, 768, 1024, 1440].flatMap((width) => ["light", "dark"].map((scheme) => [shot, width, scheme])));
+  const jobs = SHOTS.filter(([name]) => wanted(name)).flatMap((shot) => [390, 768, 1024, 1440].flatMap((width) => ["light", "dark"].map((scheme) => [shot, width, scheme])));
   await each(jobs, async ([name, hash, state = "", first = null, part = null], width, scheme) => {
     const page = await open(hash, state, width, scheme), file = `${name}-${width}${scheme === "dark" ? "-dark" : ""}`;
     if (first) await first(page);
@@ -295,10 +301,15 @@ if (!check && !same) {
 const like = (h) => h.replace(/\/\d{4}-\d\d-\d\d.*/, "/day").replace(/(#feature\/\w+\/)HLX-(1\d\d|[23]\d)$/, "$1done").replace(/\?project=\w+$/, "?");
 const linked = (page) => page.$$eval("#view a[href^='#'], header a[href^='#']", (l) => l.map((a) => a.getAttribute("href")).filter((x) => x.length > 1));
 
-if (!only && !same) {
+if ((check || !only) && !same) {
   let addresses = 0;
-  await each([[390, "light"], [390, "dark"], [360, "light"], [768, "light"], [1440, "light"], [1440, "dark"]], async (width, scheme) => {
-    const page = await open("#overview", "", width, scheme), seen = new Set(), todo = [...ADDRESSES];
+  const named = ADDRESSES.filter(wanted), first = only?.startsWith("#") && !only.includes(" ") && !named.length ? [only] : named;
+  const states = STATES.flatMap((state) => STATED.map((hash) => [state, hash])).filter(([state, hash]) => wanted(`${hash} ${state}`));
+  // What opens on a tap; by its name, a state only a shot has too.
+  const opened = [...SHOTS, ...LOOKED].filter(([name, , state, tapped]) => (tapped || (only && state)) && wanted(name));
+  if (!first.length && !states.length && !opened.length) fail("nothing has this in its name, so nothing is checked", only);
+  if (first.length) await each([[390, "light"], [390, "dark"], [360, "light"], [768, "light"], [1440, "light"], [1440, "dark"]], async (width, scheme) => {
+    const page = await open("#overview", "", width, scheme), seen = new Set(), todo = [...first];
     while (todo.length) {
       const hash = todo.shift(), id = like(hash);
       if (seen.has(id)) continue;
@@ -306,28 +317,27 @@ if (!only && !same) {
       await page.evaluate((x) => { location.hash = x; }, hash);
       await drawn(page, "", () => `${hash} ${width}`);
       await look(page, `${hash} ${width}`, width, scheme);
-      todo.push(...await linked(page));
+      if (!only) todo.push(...await linked(page));
     }
     addresses = Math.max(addresses, seen.size);
     await page.close();
   });
   const at = [[390, "light"], [360, "light"], [768, "light"]];
-  await each(STATES.flatMap((state) => STATED.flatMap((hash) => [...at, [1440, "dark"]].map((x) => [state, hash, ...x]))), async (state, hash, width, scheme) => {
+  await each(states.flatMap((x) => [...at, [1440, "dark"]].map((y) => [...x, ...y])), async (state, hash, width, scheme) => {
     const page = await open(hash, state, width, scheme);
     await look(page, `${hash} ${state} ${width}`, width, scheme);
     await page.close();
   });
-  // What opens on a tap.
-  await each([...SHOTS, ...LOOKED].filter((x) => x[3]).flatMap((shot) => [...at, [390, "dark"]].map((x) => [shot, ...x])), async ([name, hash, state = "", first], width, scheme) => {
+  await each(opened.flatMap((shot) => [...at, [390, "dark"]].map((x) => [shot, ...x])), async ([name, hash, state = "", tapped], width, scheme) => {
     const page = await open(hash, state, width, scheme);
-    await first(page);
+    if (tapped) await tapped(page);
     await look(page, `${name} ${width}`, width, scheme);
     await page.close();
   });
   const all = [...found.values()].map((x) => ({ ...x, screens: [...x.screens].sort() })).sort((a, b) => a.what.localeCompare(b.what));
   if (list) await writeFile(olderFile, `${JSON.stringify(all, null, 1)}\n`);
-  const count = (kind) => all.filter((x) => x.what.startsWith(kind)).length, gone = [...older].filter((x) => !found.has(x));
-  console.log(`${addresses} addresses, ${STATED.length} screens in ${STATES.length} states; lengths ${JSON.stringify(LENGTHS)}`);
+  const count = (kind) => all.filter((x) => x.what.startsWith(kind)).length, gone = only ? [] : [...older].filter((x) => !found.has(x));
+  console.log(`${addresses} addresses, ${only ? `${states.length} screens in a state, ${opened.length} that open` : `${STATED.length} screens in ${STATES.length} states`}; lengths ${JSON.stringify(LENGTHS)}`);
   console.log(`taps under 44 px: ${count("tap")}, lists too narrow for their words: ${count("list")}, contrasts under AA: ${count("contrast")}${commit || list ? "" : `; ${all.filter((x) => older.has(x.what)).length} of them older than step 1`}`);
   if (commit) for (const x of all) console.log(x.what);
   if (gone.length) console.log(`in bob363-older.json and no longer found: ${gone.join("; ")}`);
@@ -368,7 +378,7 @@ if (same) {
     for (const [i, side] of ["was", "is"].entries()) await writeFile(join(rest, `${name.replace(/[^\w-]+/g, "_")}-${side}.png`), shots[i]);
   }
   await mkdir(rest, { recursive: true });
-  const looks = [360, 390, 768, 1024, 1440].flatMap((width) => ["light", "dark"].map((scheme) => [width, scheme])), wanted = (name) => !only || name.includes(only);
+  const looks = [360, 390, 768, 1024, 1440].flatMap((width) => ["light", "dark"].map((scheme) => [width, scheme]));
   const pair = (...x) => Promise.all([at(was), base].map((from) => open(...x, from))), done = (pages) => Promise.all(pages.map((page) => page.close()));
   // `--only "#needs cut"` is a screen in a state: no address alone.
   if (!only?.includes(" ")) await each(looks, async (width, scheme) => {
