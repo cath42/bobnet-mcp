@@ -50,14 +50,14 @@ export function piecesOn({ h, s, button }) {
    * A whole screen, as the parts #view holds: the band with its head, its banners, then its body. Never wrapped: a library's
    * frame stays in the page only while it is #view's own child.
    * `head`: `at` is `page` (an agent's or Efficiency's body is one part), `card` (a feature's) or neither. `up`: [href, name] of
-   * where it hangs from; `sub`: what is said under its name; `aside`: beside it; `tabs`: the band's foot, a part of its own; a feature's `over` and
+   * where it hangs from; `face`: what stands on the band in the name's place, the name then only for a screen reader; `sub`: what is said under its name; `aside`: beside it; `tabs`: the band's foot, a part of its own; a feature's `over` and
    * `facts`, over and under its title; `open`: a session is on it;
    * `flat`: its body is no card, so nothing of it stands over the band.
    * `over`, `banners`: under the band; `attrs`: of the part that holds a `page`'s body; `after`: under everything.
    */
   function screen(head, { over = null, banners = null, body = [], attrs = {}, after = [] } = {}) {
-    const { at, up = null, title, sub = null, aside = null, tabs = null, flat = false } = head, card = at === "card", said = [over, banners].flat(Infinity).filter(Boolean);
-    const band = h("div", { class: `band p-top${at === "page" ? " pg" : ""}${tabs ? " has-foot" : flat && !said.length ? " flat" : ""}` }, up && back(up), h("div", { class: "band-h p-top" },
+    const { at, up = null, title, face = null, sub = null, aside = null, tabs = null, flat = false } = head, card = at === "card", said = [over, banners].flat(Infinity).filter(Boolean);
+    const band = h("div", { class: `band p-top${at === "page" ? " pg" : ""}${tabs ? " has-foot" : flat && !said.length ? " flat" : ""}` }, up && back(up), face ? [h("h2", { class: "p-h vh" }, title), face] : h("div", { class: "band-h p-top" },
       h("div", { class: `band-t ${card ? `feature-head${head.open ? " is-open" : ""}` : at === "page" ? "pg-h" : "p-title"}`, id: card ? "feature-head" : null }, card ? h("div", { class: "band-s fh-top" }, head.over) : null, nameOf(title),
         card ? h("div", { class: "band-s fh-m" }, head.facts) : sub ? h("div", { class: "band-s" }, sub) : null), aside));
     if (at === "page") return [band, h("div", { ...attrs, class: `pg${attrs.class ? ` ${attrs.class}` : ""}` }, said, body), ...after];
@@ -102,10 +102,11 @@ export function piecesOn({ h, s, button }) {
   const BARE = ["figure", "task", "task-failed", "text", "frame", "form", "waits", "health", "viewer", "library"];
   /** Where the words are seen beside the shape: what can take seconds. */
   const SEEN = ["card"];
-  /** It is being read; never how many, or none. `rows`: how many rows of its shape stand there. */
-  function reading(words = "Reading the board…", at = "page", rows = 4) {
+  /** It is being read; never how many, or none. `rows`: how many rows of its shape stand there; `blocks`: the heights of whole cards, where those are what comes. */
+  function reading(words = "Reading the board…", at = "page", rows = 4, blocks = []) {
     if (BARE.includes(at)) return said(at, false, null, words);
     const [tag, cls] = AT[at], bone = () => h("span", { class: "bone", "aria-hidden": "true" }, h("i"), h("span", null, h("i"), h("i")));
+    if (blocks.length) return h(tag, { class: `${cls} bones blocks`, role: "status" }, h("span", { class: "vh" }, words), blocks.map((y) => h("span", { class: "bone", style: `height:${y}px`, "aria-hidden": "true" }, h("i"))));
     return h(tag, { class: `${cls ?? ""} bones`, role: "status" }, h("span", { class: SEEN.includes(at) ? "muted" : "vh" }, words), Array.from({ length: rows }, bone));
   }
   /**

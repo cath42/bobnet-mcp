@@ -103,13 +103,13 @@ export function overviewPage(app) {
     hot: (w) => ["warn", "Running hot", `runs out about ${at(w.out)}, ${lengthOf(w.reset - w.out, true)} before the reset`],
     pace: (w) => ["ok", "On pace", `lands near ${Math.round(w.lands * 100)}% at the reset, ${at(w.reset)}`],
   };
-  /** The week in one line: the verdict, then used against gone. `href`: where it leads, on the Overview; on Usage it only stands. */
+  /** The week: the verdict, then used against gone. `href`: where it leads, on the Overview's band; on Usage it is a card that only stands. */
   function week(href = null) {
     const w = weekOf([...state.laptops.values()].map((l) => l.snapshot.weekly), brokerNow());
     const line = (attrs, ...kids) => h(href ? "a" : "div", { ...attrs, href }, ...kids);
     const say = (verdict, more) => h("span", { class: "wk-say" }, h("span", { class: "wk-t" }, "This week"), " ", h("b", null, verdict), more ? [" ", h("span", { class: "wk-more" }, more)] : null);
     // The laptops say it: before they have, whether there is one isn't known.
-    if (!w) return line({ class: "wk none" }, state.refreshed === null ? say("Reading…") : cutOff() ? say("Not known", "BobNet can’t be reached") : say("No reading yet", "it comes with the next run on a laptop"));
+    if (!w) return line({ class: "wk none" }, state.refreshed === null ? [say("Reading…"), href && h("span", { class: "wk-d" }, h("span", { class: "wk-bar", "aria-hidden": "true" }))] : cutOff() ? say("Not known", "BobNet can’t be reached") : say("No reading yet", "it comes with the next run on a laptop"));
     const [tone, verdict, more] = WORDS[w.state](w), pc = (x) => `${(Math.min(1, x) * 100).toFixed(1)}%`;
     // Past the mark is coloured only where there is a verdict.
     const past = tone && w.used > w.gone;
@@ -144,7 +144,7 @@ export function overviewPage(app) {
     const { p, w } = x, id = p ? permId(p) : waitId(w), held = holds(x);
     return h("li", { dataset: { ref: p ? p.id : w.ref, id, tier: tierOf(x) } }, h("a", { class: "nd", href: p ? `#needs/${p.id}` : needsHref(w.project, w.ref), "data-fk": `ask/${id}`, onclick: () => { state.whole.add(id); saveWhole(); } },
       ui.about(p ? "permission" : w.kind, tierOf(x)), h("span", { class: "nd-t" }, p ? permText(p) : ticks(w.text)), h("span", { class: "nd-age" }, age(x.since)),
-      h("span", { class: "nd-m" }, held ? h("span", { class: "nd-h" }, whole(held)) : null, x.urgent ? h("span", { class: "nd-u" }, "Urgent") : null, held ? null : h("span", null, "holds nothing yet"),
+      h("span", { class: "nd-m" }, held ? h("span", { class: "nd-h" }, ui.icon("hold"), h("span", null, whole(held))) : null, x.urgent ? h("span", { class: "nd-u" }, ui.icon("flag"), "Urgent") : null, held ? null : h("span", null, "holds nothing yet"),
         h("span", null, [p ? "Permission" : waitKindName(w), x.project ? projectName(x.project) : p?.laptop].join(" · ")))));
   }
   function needs() {
@@ -163,7 +163,7 @@ export function overviewPage(app) {
   // ---------- problems ----------
 
   /** What stands still now, then what failed, then what is only held: past six the rest is folded. */
-  const ORDER = ["land", "stalled", "quiet", "run", "ci", "held"];
+  const ORDER = ["land", "stalled", "quiet", "run", "ci", "held"], ICON = { land: "land", stalled: "agents", quiet: "quiet", run: "x", ci: "ci", held: "lock" };
   /** A project's page, at the card that has the problem. */
   const progress = (key, cls) => ({ href: projectHref(key), go: goPlace(cls) });
   const onSession = (key, ss) => ({ href: featureHref(key, ss.feature), go: () => scrollTo(stepId(ss)) });
@@ -206,7 +206,7 @@ export function overviewPage(app) {
     const [shown, rest] = firstOf("problems", all);
     return ui.section("Problems", { cls: "ov-prob", dataset: { any: String(all.length > 0) } },
       all.length ? h("ul", { class: "pb", id: "problems" }, shown.map((x) => h("li", { dataset: { kind: x.kind } }, h("a", { href: x.href, title: x.title ?? null, onclick: x.go ?? null },
-        h("b", null, x.what), h("span", { class: "pb-a" }, age(x.at)), h("span", { class: "pb-t" }, whole(x.text)), h("span", { class: "pb-w" }, x.where ?? projectName(x.key)))))) : null,
+        ui.tile("bad", ICON[x.kind]), h("b", null, x.what), h("span", { class: "pb-a" }, age(x.at)), h("span", { class: "pb-t" }, whole(x.text)), h("span", { class: "pb-w" }, x.where ?? projectName(x.key)))))) : null,
       rest, more ? muted(`and ${more} more, older.`) : null, say);
   }
 
@@ -240,7 +240,7 @@ export function overviewPage(app) {
         agentsPart(),
         ui.section("Projects", { cls: "ov-proj" },
           h("div", { class: "plist", id: "plist" }, ov.rows?.length ? ov.rows.map(projectRow)
-            : down ? ui.failed("The board's projects couldn't be read.", null, { at: "page" }) : ov.rows ? ui.empty("No project's board yet.") : ui.reading(undefined, "page", 2)),
+            : down ? ui.failed("The board's projects couldn't be read.", null, { at: "page" }) : ov.rows ? ui.empty("No project's board yet.") : ui.reading(undefined, "page", 0, [240, 240])),
           ov.rows?.length && pageLate() ? ui.dated(`This is from ${stClock(new Date(lateSince()).toISOString())}.`, "box") : null),
         done()),
     ] });

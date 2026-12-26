@@ -59,7 +59,7 @@ main > .band:not(.has-foot, .flat) { margin-bottom: calc(-68px - var(--gap)); } 
 .band-h { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s5); align-items: flex-end; justify-content: space-between; } .band-t { flex: 1 1 260px; min-width: 0; } .band-h:has(> :is(.btn, .h-link)) { flex-wrap: nowrap; }
 .p-h { margin: 0; font: var(--t-title); letter-spacing: -.02em; color: inherit; text-wrap: balance; overflow-wrap: anywhere; } .p-h.long { font: 700 22px/1.2 var(--font); } @media (min-width: 760px) { .p-h.long { font: 700 26px/1.2 var(--font); } }
 .band-s { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 6px; color: var(--on-band-2); } .band-s > p { flex: 1 0 100%; margin: 0; max-width: 62ch; text-wrap: pretty; } .band .muted, .band .fresh { color: var(--on-band-2); font: inherit; margin: 0; }
-.band a:not(.back, .btn, .p-tabs a) { color: var(--on-band); text-decoration: underline; text-decoration-color: var(--band-line); }
+.band a:not(.back, .btn, .wk, .eff, .p-tabs a) { color: var(--on-band); text-decoration: underline; text-decoration-color: var(--band-line); }
 .band-s a, .band .fresh a { position: relative; } :is(.band-s, .band .fresh) a::after { content: ""; position: absolute; inset: -13px 0; }
 .back { display: inline-flex; align-items: center; gap: 2px; justify-self: start; min-height: 44px; margin: -12px 0 0 -6px; padding-right: 8px; color: var(--on-band-2); font: 600 14px/1 var(--font); text-decoration: none; } .back:hover { color: var(--on-band); }
 main > .p-tabs { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; margin-top: calc(-1 * var(--gap)); padding-top: var(--s4); background: var(--band-2); } .p-tabs nav { grid-column: 2; margin-inline: -10px; } .p-tabs nav { display: flex; gap: var(--s1); }
@@ -113,6 +113,7 @@ input:is([type="radio"], [type="checkbox"]) { width: 20px; height: 20px; margin:
 .bone i { background: linear-gradient(90deg, var(--track) 25%, var(--sunk) 45%, var(--track) 65%) 0 0 / 300% 100%; animation: bone 1.6s linear infinite; } @keyframes bone { from { background-position: 100% 0; } to { background-position: 0 0; } }
 .empty-card.bones { display: block; padding: 0 var(--s4); } .cards > .empty { padding: 14px var(--s4); border-radius: var(--r-l); background: var(--surface); box-shadow: var(--e1); color: var(--muted); font: var(--t-small); }
 .box > .bones { padding: 0 var(--s4); }
+.empty-card.bones.blocks { display: grid; gap: var(--s4); padding: 0; background: none; box-shadow: none; } .blocks > .bone { border: 0; } .blocks > .bone > i { flex: 1; height: 100%; border-radius: var(--r-l); box-shadow: 0 0 0 1px var(--line); }
 .sec > .bones:not(.empty-card) { padding: 0 var(--s4); border-radius: var(--r-l); background: var(--surface); box-shadow: var(--e1); }
 
 /* ---------- Folds, a toast, a dialog ---------- */

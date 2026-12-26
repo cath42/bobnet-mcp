@@ -41,13 +41,13 @@ export function sayTrack(t) {
 }
 
 /** On the dashboard's own helpers. */
-export function trackDrawing({ h, s, state, featureHref, needsHref }) {
+export function trackDrawing({ h, s, ui, state, featureHref, needsHref }) {
   const mark = (d) => (d ? s("svg", { viewBox: "0 0 24 24" }, s("path", { d })) : null);
   const cap = (text) => text[0].toUpperCase() + text.slice(1);
 
   /** The figures over the picture: a block of the same width per feature, so what is filled is the percentage; `open` of them are open. */
   function figures({ done, total }, open) {
-    const flag = s("svg", { class: `rt-flag${done >= total ? " on" : ""}`, viewBox: "0 0 14 28", width: 14, height: 28 }, s("path", { class: "pole", d: "M2 3v23" }), s("path", { class: "cloth", d: "M2 4h10l-3 4 3 4H2z" }));
+    const flag = s("svg", { class: `rt-flag${done >= total ? " on" : ""}`, viewBox: "0 0 16 30", width: 16, height: 30 }, s("path", { class: "pole", d: "M2.5 2.5V28" }), s("path", { class: "cloth", d: "M2.5 3.5H14l-3.3 4.2L14 12H2.5z" }));
     return h("div", { class: "rl" },
       h("p", { class: "rl-n" }, h("span", null, h("b", null, done), " of ", h("b", null, total), " ", h("span", { class: "u" }, "features done")), h("b", { class: "rl-p" }, `${share({ done, total })}%`)),
       h("div", { class: `rt${total > 40 ? " many" : ""}`, "aria-hidden": "true" }, Array.from({ length: total }, (_, i) => h("i", { class: i < done ? "done" : i < done + open ? "open" : null })), flag));
@@ -72,8 +72,8 @@ export function trackDrawing({ h, s, state, featureHref, needsHref }) {
   function panel(key, t, { place, at, held, brief }) {
     const [bold, rest] = t.sessions ? sayTrack(t) : ["", "Its sessions aren't known: this BobNet doesn't send them yet."];
     return h("div", { class: `of${held ? " held" : ""}${at === null ? "" : " at"}`, style: at === null ? null : `--at:${at.toFixed(4)}`, dataset: { feature: t.feature } },
-      h("a", { class: "of-t", href: featureHref(key, t.feature), title: brief ? t.title : null }, place ? h("span", { class: "of-n" }, place) : null, h("span", { class: "of-x" }, h("b", null, t.feature), " ", t.title)),
-      t.sessions ? line(t) : null, h("p", { class: "of-s" }, bold ? h("b", null, bold) : null, rest.replace(NO_PLAN, ""), rest.endsWith(NO_PLAN) ? h("span", { class: "np" }, NO_PLAN) : null));
+      h("a", { class: "of-t", href: featureHref(key, t.feature), title: brief ? t.title : null }, place ? h("span", { class: "of-n" }, place) : null, h("span", { class: "of-x" }, h("b", null, t.feature), " ", t.title), ui.icon("right", "go")),
+      t.sessions ? line(t) : null, h("p", { class: "of-s" }, bold ? h("b", { class: bold.startsWith("Now ") ? "now" : null }, bold) : null, rest.replace(NO_PLAN, ""), rest.endsWith(NO_PLAN) ? h("span", { class: "np" }, NO_PLAN) : null));
   }
 
   /**
@@ -103,7 +103,7 @@ export function trackDrawing({ h, s, state, featureHref, needsHref }) {
     ];
   }
   /** A release with every feature done and not closed: his to approve. */
-  const doneBox = (key, ref, ask) => h("a", { class: "pj-w", href: ask ? needsHref(ask.project ?? key, ask.ref) : tabHref(key, "roadmap") }, h("b", null, `${ref ? `${ref} all` : "All"} done.`), ` Waits for your approval${ask ? `, ${ask.ref}` : ""}`);
+  const doneBox = (key, ref, ask) => h("a", { class: "pj-w", href: ask ? needsHref(ask.project ?? key, ask.ref) : tabHref(key, "roadmap") }, ui.mark("unclosed"), h("span", null, h("b", null, `${ref ? `${ref} all` : "All"} done.`), ` Waits for your approval${ask ? `, ${ask.ref}` : ""}`), ui.icon("right", "go"));
 
   /**
    * What is next for the release shown (BOB-391). `next_ready` is the first Ready feature of the whole project, by release
@@ -125,9 +125,9 @@ export function trackDrawing({ h, s, state, featureHref, needsHref }) {
     const p = o.project, r = o.release, road = tabHref(p.key, "roadmap");
     // The name's link covers the row (style.css); a tap between its other links opens the project too.
     return h("div", { class: "card pj", dataset: { project: p.key }, onclick: (e) => { if (!e.target.closest("a, button")) location.hash = projectHref(p.key); } },
-      h("div", { class: "pj-h" }, h("h3", null, h("a", { href: projectHref(p.key) }, p.name)),
-        r ? h("a", { class: "pj-r", href: road }, h("b", null, r.ref), " ", titleOf(r)) : null,
-        waits ? h("a", { class: "pj-ask", href: waits, onclick: () => (state.waitsProject = p.key) }, "Waits on you") : null),
+      h("div", { class: "pj-h" }, h("h3", null, h("a", { href: projectHref(p.key) }, p.name, ui.icon("right", "go"))),
+        r ? h("a", { class: "pj-r", href: road, title: titleOf(r) }, h("b", null, r.ref), " ", h("span", null, titleOf(r))) : null,
+        waits ? h("a", { class: "pj-ask", href: waits, onclick: () => (state.waitsProject = p.key) }, ui.badge("waiting", "Waits on you")) : null),
       (o.done_unclosed ?? []).map((x) => doneBox(p.key, x.ref, null)),
       progress(p.key, { release: r, tracks: o.tracks, open: o.open, releaseOf: (ref) => releaseIn(o, ref), asks, brief: true }),
       nextUp(o));

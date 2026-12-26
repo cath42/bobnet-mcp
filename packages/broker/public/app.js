@@ -2018,7 +2018,7 @@ function waitsHref(key, o) {
   return ref ? needsHref(key, ref) : humanPerms().some((p) => permProject(p) === key) ? "#needs" : null;
 }
 /** How far a project is, drawn: on its row here, and on its Progress (track.js). */
-const drawing = trackDrawing({ h, s, state, featureHref, needsHref });
+const drawing = trackDrawing({ h, s, ui, state, featureHref, needsHref });
 const projectRow = (o) => drawing.row(o, { asks: holdingAsks(o.project.key), waits: waitsHref(o.project.key, o) });
 
 // ---------- What is stuck and what settled, as the Overview and a project's Progress say them (BOB-33; ADR 0005) ----------
@@ -2524,6 +2524,8 @@ function keptRead(op, project, shown, again = false) {
   if (!e.loading && (again || e.old || turned)) void readKept(e);
   return e;
 }
+/** What was read of it, without reading it. */
+const keptReply = (op) => reads.get(JSON.stringify(op))?.reply ?? null;
 async function readKept(e) {
   Object.assign(e, { loading: true, old: false, at: Date.now() });
   try {
@@ -3584,10 +3586,10 @@ function rulesSections() {
 
 const agentViews = agentPages({
   h, s, ui, button, state, ov, boardOp, scheduleRender, render, act, brokerNow, staleReport, cutOff, heardAt, heardWhen, cutBanner, running, workers, workerTokens, pendingAll, knownProjects, projectName, projectHref,
-  whoOnly, waitsOnName, sessionOf, declaredStep, sessionLink, refsOf, spawnedLine, queuedLine, askOf, permId, permText, quietLaptops, usageTz, liveLine, callAt, modelLabel, fmtTokens, plural, clock, stClock, ago, age, lasting,
+  whoOnly, waitsOnName, sessionOf, declaredStep, sessionLink, refsOf, spawnedLine, queuedLine, askOf, permId, permText, quietLaptops, usageTz, liveLine, callAt, modelLabel, fmtTokens, plural, clock, stClock, ago, age, lasting, efficiencyShare: () => efficiency.shareRead(),
 });
 
-const efficiency = efficiencyPage({ h, ui, svc, keptRead, unread, cutBanner, render, setPath, hashPath, viewName: () => viewName(), projectName, modelLabel, fmtTokens, plural, clock });
+const efficiency = efficiencyPage({ h, ui, state, workers, svc, keptRead, keptReply, unread, cutBanner, render, setPath, hashPath, viewName: () => viewName(), projectName, modelLabel, fmtTokens, plural, clock });
 
 // ---------- The Overview (overview.js), and where a problem on it leads ----------
 

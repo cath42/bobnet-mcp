@@ -2,7 +2,7 @@
 // what a review sent back, split by how the agent whose work was reviewed was set up. One read (ADR 0022 §5), its splits ready
 // made: a fix session can fix two set-ups' work, so nothing here adds rows up. Tokens only, and "about" with every cost of fixes.
 
-const DAYS = 30;
+const DAYS = 30, READ = { op: "efficiency", days: DAYS };
 /** Under this many runs a row is marked too few, and its counts have no rate. */
 export const FEW = 10;
 const cap = (text) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -33,8 +33,9 @@ export function listed(all) {
 
 /** On the dashboard's own helpers and state. */
 export function efficiencyPage(app) {
-  const { h, ui, svc, keptRead, unread, cutBanner, render, setPath, hashPath, viewName, projectName, modelLabel, fmtTokens, plural, clock } = app;
-  const role = (r) => cap(r.role), model = (r) => (r.model ? modelLabel(r.model) : "default model"), effort = (r) => r.effort ?? "default effort";
+  const { h, ui, state, workers, svc, keptRead, keptReply, unread, cutBanner, render, setPath, hashPath, viewName, projectName, modelLabel, fmtTokens, plural, clock } = app;
+  /** A role as the Agents screen writes it, where an agent of that name is known; else with a capital. */
+  const role = (r) => [...workers(), ...state.peers].find((a) => a.name.toLowerCase() === r.role.toLowerCase())?.name ?? cap(r.role), model = (r) => (r.model ? modelLabel(r.model) : "default model"), effort = (r) => r.effort ?? "default effort";
   /** Per split: its button, its column's head, the read's rows, what a row is called, and what several are. */
   const SPLITS = {
     role: ["Role", "Role", "by_role", role, "roles"], model: ["Model", "Model", "by_model", (r) => cap(model(r)), "models"], effort: ["Effort", "Effort", "by_effort", (r) => cap(effort(r)), "efforts"],
@@ -44,7 +45,7 @@ export function efficiencyPage(app) {
   const opened = new Set();
   window.addEventListener("hashchange", () => opened.clear());
   const splitNow = () => (Object.hasOwn(SPLITS, hashPath()[1] ?? "") ? hashPath()[1] : "role");
-  const read = (again = false) => keptRead({ op: "efficiency", days: DAYS }, null, () => viewName() === "efficiency", again);
+  const read = (again = false) => keptRead(READ, null, () => viewName() === "efficiency", again);
 
   function top(total) {
     const share = shareOf(total), all = fmtTokens(total.built + total.fixes);
@@ -81,7 +82,7 @@ export function efficiencyPage(app) {
     const open = opened.has(id);
     return h("div", { class: "ef-l", dataset: { line: id } },
       h("button", { type: "button", "aria-expanded": String(open), "data-fk": `ef/${id}`, onclick: () => { open ? opened.delete(id) : opened.add(id); render(); } },
-        h("span", null, h("b", null, say), " ", h("span", { class: "ef-lu" }, under)), h("span", { class: "ef-lc", "aria-hidden": "true" }, "›")),
+        h("span", null, h("b", null, say), " ", h("span", { class: "ef-lu" }, under)), h("span", { class: "ef-lc" }, ui.icon("down"))),
       open ? h("ul", null, list.map((r) => h("li", null, h("span", { class: "ef-r" }, name(r), projects && r.project ? [" ", h("span", null, projectName(r.project))] : null), " ",
         h("span", { class: "ef-lf" }, `${plural(r.runs, "run")}, ${r.built + r.fixes > 0 ? fmtTokens(r.built + r.fixes) : "all on earlier work"}`)))) : null);
   }
@@ -127,10 +128,15 @@ export function efficiencyPage(app) {
     return [
       cutBanner(),
       r.error ? ui.failed("Efficiency couldn’t be read", e ? `${r.error} What shows is from ${clock(new Date(r.read).toISOString())}.` : r.error, { retry: () => { read(true); render(); } }) : null,
-      e ? (e.total.runs ? [top(e.total), unnamed(e.unattributed, e.total), split(e), notes(e)] : none(e)) : r.error ? null : ui.reading("Reading what went to fixes…"),
+      e ? (e.total.runs ? [top(e.total), unnamed(e.unattributed, e.total), split(e), notes(e)] : none(e)) : r.error ? null : ui.reading("Reading what went to fixes…", "page", 0, [118, 130, 130, 130, 130]),
     ];
   }
 
   const view = () => ui.screen({ at: "page", up: ["#agents", "Agents"], title: "Efficiency", sub: h("p", null, `How much work came back, by how the agent was set up. Last ${DAYS} days, every project.`) }, { attrs: { class: "ef-pg" }, body: [body()] });
-  return { view };
+  /** The share, for the Agents screen: only what was read, and nothing asked for; null without it. */
+  function shareRead() {
+    const total = keptReply(READ)?.total;
+    return total?.runs ? percent(shareOf(total)) : null;
+  }
+  return { view, shareRead };
 }

@@ -123,7 +123,7 @@ export function agentPages(app) {
     return h("li", { dataset: { worker: w.id, state: st.tone } }, h("a", { class: "ag", href: agentHref(w), "data-fk": `agent/${w.id}` },
       ui.dot(st),
       h("span", { class: "ag-n" }, whoOnly(w), " ", h("span", { class: "ag-on" }, `${project ? `${projectName(w.project)} · ` : ""}${stepOf(w)}`)), " ",
-      h("span", { class: "ag-s", dataset: { tone: st.tone, t: st.t }, title: st.title ?? null }, st.text, st.more), " ", flags, " ", wide ? [tokensCell(w), " "] : null, meter(w), h("span", { class: "ag-c", "aria-hidden": "true" }, "›")));
+      h("span", { class: "ag-s", dataset: { tone: st.tone, t: st.t }, title: st.title ?? null }, st.text, st.more), " ", flags, " ", wide ? [tokensCell(w), " "] : null, meter(w), ui.icon("right", "ag-c")));
   }
   const key = () => h("p", { class: "key-l" }, h("span", { class: "kx", "aria-hidden": "true" }, h("i"), h("i")), "Context: where it started, and now. The ticks are 150k and 200k.");
   /** `project` false: on its project's own page. */
@@ -210,7 +210,7 @@ export function agentPages(app) {
           h("span", null, h("b", null, a.name), " ", h("span", { class: "ag-on" }, [a.project ? projectName(a.project) : a.team, a.run?.role.toLowerCase() === a.name.toLowerCase() ? null : a.run?.role].filter(Boolean).join(" · "))), h("span", { class: "ag-l" }, a.laptop),
           h("span", { class: "ag-w" }, h("span", null, a.say), " ", h("span", null, a.self ? "not run by a supervisor" : a.run ? stepName(a.run) ?? "outside a session" : "")))))
         : cutOff() ? null : ui.empty("Every agent BobNet knows is running.", null, { at: "box", ic: "agents" }), fromWhen())),
-      h("a", { class: "lap-l", href: "#laptops" }, h("span", null, h("b", null, "Laptops and rules"), " ", h("span", null, "Where agents run, and what each may write")), h("span", { "aria-hidden": "true" }, "›")),
+      h("a", { class: "lap-l", href: "#laptops" }, ui.icon("laptop"), h("span", null, h("b", null, "Laptops and rules"), " ", h("span", null, "Where agents run, and what each may write")), ui.icon("right", "go")),
     ] });
   }
 
@@ -224,10 +224,10 @@ export function agentPages(app) {
     const who = named(), w = running().filter((x) => same(x, who)).sort((a, b) => (b.started_at ?? "").localeCompare(a.started_at ?? ""))[0];
     if (!w) return notRunning(who);
     const st = stateOf(w), cut = cutOff(), quiet = !cut && isQuiet(w);
-    return ui.screen({ at: "page", up: UP, title: w.name, sub: [h("span", { class: "o-st", dataset: { tone: st.tone, t: st.t } }, ui.dot(st), st.text),
+    return ui.screen({ at: "page", up: UP, title: w.name, aside: h("span", { class: "o-st", dataset: { tone: st.tone, t: st.t } }, ui.dot(st), st.text), sub: [
         h("p", null, knownProjects().some((p) => p.key === w.project) ? h("a", { href: projectHref(w.project) }, projectName(w.project)) : w.project, w.role.toLowerCase() === w.name.toLowerCase() ? "" : ` · ${w.role}`, " · on ", lapLink(w.laptop)), flagsOf(w)] }, {
       attrs: { dataset: { worker: w.id } },
-      banners: [cutBanner(), quiet ? ui.banner("quiet", `${w.laptop} stopped reporting`, [["This is its last report, from ", ago(state.laptops.get(w.laptop).at), "."]], { act: lapLink("Laptops →") }) : null],
+      banners: [cutBanner(), quiet ? ui.banner("quiet", `${w.laptop} stopped reporting`, [["This is its last report, from ", ago(state.laptops.get(w.laptop).at), "."]], { act: h("a", { href: "#laptops" }, "Laptops →") }) : null],
       body: [h("div", { class: "dt" }, cut ? null : asksOf(w), context(w), spent(w), doing(w, cut || quiet))],
     });
   }
@@ -237,7 +237,7 @@ export function agentPages(app) {
     const link = run && sessionLink(run, stepName(run));
     return ui.screen({ at: "page", up: UP, title: name || "No agent named", sub: who.laptop ? h("p", null, "on ", lapLink(who.laptop)) : null }, {
       banners: cutBanner(),
-      body: [state.refreshed === null ? ui.reading("Reading who runs…", "page", 2) : ui.empty(cutOff() ? `Whether ${name} runs isn’t known right now.` : `${name} isn’t running.`, ["Its context and tokens show here during a session.",
+      body: [state.refreshed === null ? ui.reading("Reading who runs…", "page", 0, [380, 240]) : ui.empty(cutOff() ? `Whether ${name} runs isn’t known right now.` : `${name} isn’t running.`, ["Its context and tokens show here during a session.",
         run ? [" It was last on ", ago(run.at), ", ", link ? ["on ", link] : stepName(run) ? `on ${stepName(run)}` : "outside a session", "."] : null], { at: "named", ic: "off" })],
     });
   }
@@ -245,7 +245,7 @@ export function agentPages(app) {
   /** What waits on an answer, first: his own leads to Needs you, its lead's is whole here with Allow and Deny. */
   function asksOf(w) {
     return asksFor(w).map((p) => (p.tier === "human"
-      ? h("a", { class: "dt-ask", href: `#needs/${p.id}`, onclick: () => state.whole.add(permId(p)) }, h("span", null, h("b", null, "Waits on you"), " for ", lasting(p.created_at)), " ", h("span", { class: "dt-q" }, permText(p)), " ", h("span", { class: "go" }, "Answer →"))
+      ? h("a", { class: "dt-ask", href: `#needs/${p.id}`, onclick: () => state.whole.add(permId(p)) }, ui.mark("waiting", "l"), h("span", { class: "dt-w" }, h("b", null, "Waits on you"), " for ", lasting(p.created_at)), " ", h("span", { class: "dt-q" }, permText(p)), " ", h("span", { class: "btn go" }, "Answer →"))
       : h("section", { class: "dt-lead a-detail" }, askOf(w, p), h("div", { class: "actions groups" }, h("span", { class: "grp" },
         // A question can be answered or denied, never allowed: the router refuses it.
         p.kind === "question" ? null : button("Allow", "primary", (b) => act(p.laptop, { kind: "answer", request: p.id, decision: "allow" }, b)),
@@ -327,13 +327,13 @@ export function agentPages(app) {
     // Past 200k every 200k more has a line; a label too near the one above it is left out.
     const ticks = [0, ...(top > 1.5 * FULL ? [] : [50_000, 100_000]), AMBER, RED, ...Array.from({ length: Math.floor(top / RED) - 1 }, (_, i) => (i + 2) * RED)], far = (k) => !k || k === RED || ticks.every((o) => o <= k || y(k) - y(o) >= 13);
     const mid = p.timed ? (first + last) / 2 : Math.round((first + last) / 2), ends = last > first ? [[first, "start"], ...(mid > first && mid < last ? [[mid, "middle"]] : []), [last, "end"]] : [[last, "end"]];
-    const k = (n) => fmtTokens(n), hv = s("g", { class: "hv", hidden: "" }, s("line", { y1: T, y2: y(0) }), s("circle", { r: 4 })), tip = h("div", { class: "tip", hidden: true, role: "status" });
+    const k = (n) => fmtTokens(n), hv = s("g", { class: "hv", hidden: "" }, s("line", { y1: T, y2: y(0) }), s("circle", { r: 5 })), tip = h("div", { class: "tip", hidden: true, role: "status" });
     const svg = s("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", tabindex: 0, "data-fk": "context", "aria-label": `Context from ${k(p.pts[0].k)} at ${p.say(first)} to ${k(p.pts.at(-1).k)}${p.timed && p.say(last) === "now" ? " now" : ` at ${p.say(last)}`}. Arrow keys read each point.` }, ...[
       s("rect", { class: "z-r", x: L, y: T, width: W - L - R, height: y(RED) - T }), s("rect", { class: "z-a", x: L, y: y(RED), width: W - L - R, height: y(AMBER) - y(RED) }),
-      ...ticks.flatMap((v) => [s("line", { class: v === AMBER ? "g-a" : v === RED ? "g-r" : "g", x1: L, x2: W - R, y1: y(v), y2: y(v) }), far(v) ? s("text", { class: "ax", x: L - 7, y: y(v) + 4, "text-anchor": "end" }, v ? k(v) : "0") : null]),
+      ...ticks.flatMap((v) => [s("line", { class: v === AMBER ? "g-a" : v === RED ? "g-r" : "g", x1: L, x2: W - R, y1: y(v), y2: y(v) }), far(v) ? s("text", { class: `ax${v === AMBER ? " ta" : v === RED ? " tr" : ""}`, x: L - 7, y: y(v) + 4, "text-anchor": "end" }, v ? k(v) : "0") : null]),
       ...ends.map(([v, anchor]) => s("text", { class: "ax", x: x(v), y: H - 5, "text-anchor": anchor }, p.say(v))),
-      s("path", { class: "ar", d: `${path}L${ex.toFixed(1)} ${y(0)}L${sx.toFixed(1)} ${y(0)}Z` }), s("path", { class: "ln", d: path }),
-      startOf(w) === null ? null : s("circle", { class: "s", cx: sx, cy: sy, r: 4 }), s("circle", { class: "e", "data-tone": toneOf(p.pts.at(-1).k), cx: ex, cy: ey, r: 5 }), hv].filter(Boolean));
+      s("linearGradient", { id: "lc-fade", x1: 0, x2: 0, y1: 0, y2: 1 }, s("stop", { offset: 0, class: "f0" }), s("stop", { offset: 1, class: "f1" })), s("path", { class: "ar", fill: "url(#lc-fade)", d: `${path}L${ex.toFixed(1)} ${y(0)}L${sx.toFixed(1)} ${y(0)}Z` }), s("path", { class: "ln", d: path }),
+      startOf(w) === null ? null : s("circle", { class: "s", cx: sx, cy: sy, r: 4.5 }), s("circle", { class: "e", "data-tone": toneOf(p.pts.at(-1).k), cx: ex, cy: ey, r: 6 }), hv].filter(Boolean));
     el.replaceChildren(svg, tip);
     const show = (n) => {
       const i = Math.max(0, Math.min(at.length - 1, n)), [px, py] = at[i];

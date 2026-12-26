@@ -33,6 +33,8 @@
   --conn-bad: #ff8a80; --pill: #ffb84d; --on-pill: #2b1a00;
   /* A state on the band, in light and dark: words in the light tone, on a faint wash of it. */
   --ob-work: #a9ccff; --ob-done: #7fe0b2; --ob-you: #ffc466; --ob-bad: #ffb0a8; --ob-idle: #b9d0d3;
+  /* The week on it, running hot: the verdict, and what is used past the mark. */
+  --wk-hot: #ffc062; --wk-past: #ffb02e;
 
   /* Surfaces */
   --bg: #eaeff0; --surface: #ffffff; --sunk: #f3f6f7; --hover: #f1f6f6; --press: #e4ecec;
