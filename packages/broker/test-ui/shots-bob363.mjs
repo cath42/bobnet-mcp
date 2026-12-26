@@ -13,6 +13,7 @@
 //   node test-ui/shots-bob363.mjs --same f875092      draws every address, state and shot as the page was at a commit and as it
 //                                              is here, at every width, light and dark, and compares them by pixel; no checks.
 //                                              Each that differs is named, with both pictures in bob363-shots. With --only, of those
+//   … --one                                    one page at a time, for a laptop in use
 // A tap or a contrast in bob363-older.json was there before step 1: it is counted, not failed. A step that mends one takes it out
 // (--older writes the list anew); step 9 leaves it empty. A next step adds its screens to SHOTS.
 import { execFileSync } from "node:child_process";
@@ -95,12 +96,25 @@ const answer = tap('[data-ref="Q-12"] .answer-btn');
 const refusedCapture = async (page) => { await page.evaluate(() => { const ask = window.__ask; window.__ask = async (d) => { const f = JSON.parse(d); return f.op?.op === "capture" ? { t: "error", rid: f.rid, code: "secret_detected", message: "it looks like it has a password or a key in it; take that out and send it again" } : ask(d); }; }); await capture(page); };
 /** Capture on a feature, for a bug: everything it can hold. */
 const captureBug = async (page) => { await tap("#capture-open")(page); await page.locator("#capture button", { hasText: "Bug" }).click(); await page.locator("#cap-blocks").check(); await page.waitForTimeout(200); };
+/** A command past its fold: before he allows it, the question says so in sight, whatever the screen's height (step 5's review, M1). */
+const allowLong = async (page) => {
+  await tap('[data-ref="r_3"] .answer-btn')(page);
+  await tap('form.answer button:text-is("Allow")')(page);
+  const { width, height } = page.viewportSize(), seen = () => page.evaluate(() => [...document.querySelectorAll("#confirm .cmd-fold > *")].filter((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.left + 5, r.top + r.height / 2)); }).map((el) => el.textContent).join(" "));
+  for (const [w, high] of [[width, height], [390, 667], [844, 390]]) {
+    await page.setViewportSize({ width: w, height: high });
+    await page.waitForTimeout(100);
+    if (await seen() !== "This is only the start of the command. Show all of it") fail("a cut command isn't said to be", `${w} x ${high}`, await seen());
+  }
+  await page.setViewportSize({ width, height });
+  await page.waitForTimeout(400);
+};
 const SHOTS = [
   // Step 5: Needs you, its states, its forms, what the page asks before it sends, Capture, the toast.
   ["5-needs", "#needs"], ...["nothing", "reading", "failed", "cut"].map((x) => [`5-needs-${x}`, "#needs", x]), ["5-needs-open", "#needs", "", async (page) => { for (const x of [".l-t", ".edits summary", ".ctx-row button"]) await tap(`[data-ref="Q-12"] ${x}`)(page); }, '[data-ref="Q-12"]'],
   ["5-needs-answering", "#needs", "", async (page) => { await answer(page); await page.waitForTimeout(300); await page.locator(".opt-row").nth(1).click(); await page.waitForTimeout(250); }, '[data-ref="Q-12"]'], ["5-needs-permission", "#needs", "", tap('[data-ref="r_1"] .answer-btn')],
   ["5-needs-patch", "#needs", "patch", tap('[data-ref="r_3"] .answer-btn'), '[data-ref="r_3"]'], ["5-needs-patch-all", "#needs", "patch", async (page) => { await tap('[data-ref="r_3"] .answer-btn')(page); await tap('[data-ref="r_3"] .cmd-more')(page); }, '[data-ref="r_3"]'],
-  ["5-asks-allow", "#needs", "", async (page) => { await tap('[data-ref="r_1"] .answer-btn')(page); await page.locator("form.answer textarea").fill("Fine, but not on the live file"); await tap('form.answer button:text-is("Allow")')(page); }, "screen"], ["5-asks-allow-long", "#needs", "patch", async (page) => { await tap('[data-ref="r_3"] .answer-btn')(page); await tap('form.answer button:text-is("Allow")')(page); }, "screen"],
+  ["5-asks-allow", "#needs", "", async (page) => { await tap('[data-ref="r_1"] .answer-btn')(page); await page.locator("form.answer textarea").fill("Fine, but not on the live file"); await tap('form.answer button:text-is("Allow")')(page); }, "screen"], ["5-asks-allow-long", "#needs", "long", allowLong, "screen"],
   ["5-asks-stop", "#agent/Ines@ubu1", "calm", tap('.dt-i button:text-is("Stop")'), "screen"],
   ["5-capture", "#overview", "", tap("#capture-open"), "screen"], ["5-capture-bug", FEATURE, "", captureBug, "screen"], ["5-capture-refused", "#overview", "", refusedCapture, "screen"], ["5-toast", "#overview", "", capture, "screen"],
   // Step 4: the Overview with the week on its band, Agents, an agent and Efficiency, their states.
@@ -154,10 +168,10 @@ async function drawn(page, state, say) {
   await page.waitForTimeout(state === "failed" ? 900 : 400);
 }
 
-/** Runs jobs a few at a time: one after another the whole takes half an hour. */
+/** Runs jobs a few at a time: one after another (`--one`, for a laptop in use) the whole takes half an hour. */
 async function each(jobs, job) {
   const left = [...jobs];
-  await Promise.all(Array.from({ length: 6 }, async () => { while (left.length) await job(...left.shift()); }));
+  await Promise.all(Array.from({ length: process.argv.includes("--one") ? 1 : 6 }, async () => { while (left.length) await job(...left.shift()); }));
 }
 
 // ---------- the checks, run in the page ----------

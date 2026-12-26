@@ -171,6 +171,9 @@ const PENDING = [
 /** Over 12 lines, with a patch in it: what `patch` adds, asked by Ines. */
 const PATCH = `git apply --index <<'EOF'\ndiff --git a/config/import.yml b/config/import.yml\n@@ -4,9 +4,11 @@ import:\n   keep_going: true\n-  timeout_minutes: 10\n+  timeout_minutes: 25\n+  report: statements/what-could-not-be-read-in-the-year-that-was-imported-${"0".repeat(40)}.csv\n   encoding: utf-8\n${many(9, (i) => ` line_${i}: \`kept\``).join("\n")}\nEOF\ngit commit -m "Give the import 25 minutes"`;
 const PATCHING = { id: "r_3", worker_id: "w_i", name: "Ines", kind: "approval", tool: "Bash", tier: "human", created_at: iso(3), preview: `${PATCH.slice(0, 399)}…`, ask: { text: PATCH, cut: false, questions: [] } };
+/** Sixty short lines, which go on past any screen: what `long` adds, asked by Ines. */
+const LISTED = many(60, (i) => `mv statements/2026/page-${i + 1}.csv archive/`).join("\n");
+const LISTING = { ...PATCHING, preview: `${LISTED.slice(0, 399)}…`, ask: { text: LISTED, cut: false, questions: [] } };
 const host = (over = {}) => ({ started_at: iso(3 * D), concurrency: 6, active: 3, queued: 1, load_per_core: 0.84, cpus: 8, platform: "linux", slots: { size: 1, busy: 1, queued: 2, holders: [{ label: "land helix for Rosa", since: iso(3) }] }, ...over });
 const report = (workers, over = {}) => ({ supervisor: host(), weekly: null, pending: [], usage: [], decided: [], workers, ...over });
 const LAPTOPS = [
@@ -228,7 +231,7 @@ export function world(state = "") {
     }
   }
   /** A laptop's report in `hot`, the week 73% gone, in `none`, where nobody is stalled, and in `calm`. */
-  const asIn = (l) => ({ ...l, snapshot: { ...l.snapshot, pending: state === "patch" && l.laptop === "ubu1" ? [...PENDING, PATCHING] : l.snapshot.pending, weekly: l.snapshot.weekly && state === "hot" ? { ...l.snapshot.weekly, resets_at: iso(-0.27 * 7 * D) } : l.snapshot.weekly, workers: l.snapshot.workers.map((w) => ({ ...w, stalled: w.stalled && state !== "none", tokens: state === "calm" && LARGEST[w.name] ? tok(LARGEST[w.name] * M) : w.tokens })) } });
+  const asIn = (l) => ({ ...l, snapshot: { ...l.snapshot, pending: ["patch", "long"].includes(state) && l.laptop === "ubu1" ? [...PENDING, state === "long" ? LISTING : PATCHING] : l.snapshot.pending, weekly: l.snapshot.weekly && state === "hot" ? { ...l.snapshot.weekly, resets_at: iso(-0.27 * 7 * D) } : l.snapshot.weekly, workers: l.snapshot.workers.map((w) => ({ ...w, stalled: w.stalled && state !== "none", tokens: state === "calm" && LARGEST[w.name] ? tok(LARGEST[w.name] * M) : w.tokens })) } });
   const dashboard = { now: iso(0), peers: bare ? [] : PEERS, laptops: bare ? [] : LAPTOPS.filter((l) => !["calm", "none"].includes(state) || l.laptop !== "mini-1").map(asIn), boards: [], updates: [], traffic: bare ? [] : TRAFFIC };
   return {
     fail: () => { failing = true; },
