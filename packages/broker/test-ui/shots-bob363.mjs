@@ -144,7 +144,7 @@ const SHOTS = [
   ["8-feature", FEATURE], ["8-feature-done", "#feature/helix/HLX-38"], ["8-feature-nothing", "#feature/helix/HLX-62"], ...["reading", "partial", "failed", "again"].map((x) => [`8-feature-${x}`, FEATURE, x]),
   ["8-feature-session", FEATURE, "", async (page) => { for (const x of [".ran > summary", ".consults > summary", ".moved > summary", '.ctx-btn:has-text("What it found")', '.ctx-btn:has-text("Handoff")', '.ctx-btn:has-text("Context")']) await tap(`#step-review-B ${x}`)(page); }, "#step-review-B"],
   ["8-feature-came", FEATURE, "", tap(".ft-w .ss li:nth-child(15) a"), "screen"], ["8-feature-criteria", FEATURE, "", tap(".crit-list li:nth-child(2) .cr-more"), ".crits"],
-  ["8-feature-tasks", FEATURE, "", tap("#all-tasks .tasks .tt"), ".ft-tasks"], ["8-feature-history", FEATURE, "", tap(".hist .seg button:nth-child(2)"), ".hist"],
+  ["8-feature-tasks", FEATURE, "", async (page) => { for (const x of [".tasks .tt", ".t-done > summary"]) await tap(`#all-tasks ${x}`)(page); }, ".ft-tasks"], ["8-feature-history", FEATURE, "", tap(".hist .seg button:nth-child(2)"), ".hist"],
   // Step 7: Roadmap, Features and Triage, his gates, what closes a release; their states.
   ...["roadmap", "features", "triage"].flatMap((x) => [[`7-${x}`, `#project/${KEY}/${x}`], ...["nothing", "reading", "failed"].map((y) => [`7-${x}-${y}`, `#project/${KEY}/${x}`, y])]),
   ["7-roadmap-open", `#project/${KEY}/roadmap`, "", async (page) => { for (const x of ["#rel-R12 .fold button", "#rel-R13 .fold button", "#rel-R13 .goal-more"]) await tap(x)(page); }], ["7-roadmap-again", `#project/${KEY}/roadmap`, "again", null, "screen"], ["7-roadmap-all-done", "#project/harbor/roadmap"],
@@ -208,9 +208,9 @@ const NAMING = () => {
   const own = (e) => `${e.tagName.toLowerCase()}${typeof e.className === "string" && e.className.trim() ? `.${e.className.trim().split(/\s+/).join(".")}` : ""}`;
   window.__name = (e) => { const up = e.parentElement?.closest("[class]"); return `${up ? `${own(up)} ` : ""}${own(e)}`; };
 };
-/** What can be tapped (under an open dialog nothing can) and isn't 44 px to a finger: it, or what it grows by, must be hit 21 px above and below its middle. In running text a link keeps the text's line. */
+/** What can be tapped (under an open dialog nothing can, nor what a shut fold holds, though it has a place) and isn't 44 px to a finger: it, or what it grows by, must be hit 21 px above and below its middle. In running text a link keeps the text's line. */
 const small = () => [...document.querySelectorAll(document.querySelector("dialog[open]") ? "dialog[open] :is(a, button, select, input)" : "header a, header button, #view :is(a, button, summary, select, input, textarea, [role=button]), dialog[open] :is(a, button, select, input)")].flatMap((el) => {
-  if (!el.getClientRects().length || el.disabled || el.closest("p, .doc, .sum") || /^(radio|checkbox)$/.test(el.type)) return [];
+  if (!el.getClientRects().length || el.disabled || el.closest("details:not([open]) > :not(summary)") || el.closest("p, .doc, .sum") || /^(radio|checkbox)$/.test(el.type)) return [];
   el.scrollIntoView({ block: "center", behavior: "instant" });
   const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
   const hit = (dy) => { const t = document.elementFromPoint(x, y + dy); return !!t && (el.contains(t) || (t.contains(el) && !!t.closest("a, button, label"))); };

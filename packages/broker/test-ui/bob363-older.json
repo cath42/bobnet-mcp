@@ -14,14 +14,6 @@
   ]
  },
  {
-  "what": "tap: div.links a",
-  "example": "\"Close fb18a12 ↗\" 97×20",
-  "screens": [
-   "#feature/harbor",
-   "#feature/helix"
-  ]
- },
- {
   "what": "tap: div.secs-nav a",
   "example": "\"Home\" 220×34",
   "screens": [
@@ -66,27 +58,6 @@
   "example": "\"0002 Reminders go by email\" 181×16",
   "screens": [
    "#library/toolshed"
-  ]
- },
- {
-  "what": "tap: li.on.t-row button.tt",
-  "example": "\"Read a year of statements\" 460×20",
-  "screens": [
-   "#feature/helix"
-  ]
- },
- {
-  "what": "tap: li.t-row button.tt",
-  "example": "\"Read a year of statements\" 506×20",
-  "screens": [
-   "#feature/helix"
-  ]
- },
- {
-  "what": "tap: ul.deps a",
-  "example": "\"HLX-61 Compare two periods sid\" 295×19",
-  "screens": [
-   "#feature/helix"
   ]
  }
 ]
