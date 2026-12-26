@@ -193,7 +193,7 @@ describe("Needs you (BOB-374 c2; AC 2)", () => {
     changed("helix");
     await settle();
     expect(asks()).toEqual([["Q-9", "hold"]]);
-    expect(text(".ov-needs .box")).toMatch(/Last updated (just now|\d+ min ago)Everything that needs you$/);
+    expect(text(".ov-needs .box")).toMatch(/This is from 11:00\.Everything that needs you$/);
     expect(text(".ov-needs")).not.toMatch(/can wait|Nothing/);
     await open("#overview");
     expect(text(".ov-needs .box")).toBe("What waits on you couldn't be read.");
@@ -399,7 +399,7 @@ describe("the page (BOB-374 c6; AC 9, 12, 14)", () => {
     FakeSocket.last.dispatchEvent(new Event("close"));
     vi.setSystemTime(NOW + 10 * 60_000);
     await settle(1100);
-    expect(text(".ov-needs .box")).toBe("Last updated 10 min agoEverything that needs you");
+    expect(text(".ov-needs .box")).toBe("This is from 11:00.Everything that needs you");
     expect(text(".ov-prob")).toBe("ProblemsThis is from 11:00.");
     expect(text(".ov-done")).toBe("Done in the last 24 hoursThis is from 11:00.");
     expect($("problems")).toBeNull();

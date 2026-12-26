@@ -46,12 +46,53 @@ describe("the band's line", () => {
     world.reads["waits"] = () => refuse("The board is down");
     await open("#needs");
     expect(band()).toBe("Not known right now.");
-    expect(text(".needs-page [role=alert]")).toBe("What waits on you couldn't be read. Retry");
+    expect(text(".needs-page [role=alert]")).toBe("What waits on you couldn't be read.The board is downRetry");
+    // Said once, and first.
+    expect([view().querySelectorAll("[role=alert]").length, view().querySelector(".needs-page")!.firstElementChild!.getAttribute("role")]).toEqual([1, "alert"]);
     world.reads["waits"] = read;
     const before = sent("waits").length;
     await click(view().querySelector(".needs-page [role=alert] button"));
     await settle();
     expect([sent("waits").length, band()]).toEqual([before + 1, "Nothing waits on you."]);
+  });
+});
+
+describe("what isn't known", () => {
+  const asked = () => { world.laptops = [{ laptop: "mbp-1", at: iso(0), snapshot: snapshot([luigi], { pending: [ask("ls")], decided: [{ id: "r_0", project: "bobnet", name: "Howard", kind: "approval", tool: "Bash", decision: "allow", decided_at: iso(0), preview: "ls", note: null }] }) }]; };
+  const heads = () => texts(".ngrp h3, #needs-answered h2");
+  it("being read, or not read, a laptop's request shows under headings with no number; the card is first", async () => {
+    asked();
+    const read = world.reads["waits"]!;
+    delete world.reads["waits"];
+    await open("#needs");
+    expect([heads(), texts(".needs-page [role=status]").length]).toEqual([["Holds work up", "Answered from here today"], 1]);
+    world.reads["waits"] = () => refuse("The board is down");
+    await open("#needs");
+    expect(heads()).toEqual(["Holds work up", "Answered from here today"]);
+    expect([...view().querySelector(".needs-page")!.children].map((x) => x.id || x.getAttribute("role"))).toEqual(["alert", "needs-holding"]);
+    world.reads["waits"] = read;
+    await click(view().querySelector(".needs-page [role=alert] button"));
+    await settle();
+    expect(heads()).toEqual(["Holds work up 1", "When you have time", "Answered from here today 1"]);
+  });
+  it("cut off, or read once and then failed, the band says from when where its counts were, with the cloud, as the foot does", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 25, 11, 0) });
+    try {
+      waits = [wait("Q-1", HOLDING)];
+      await open("#needs");
+      world.reads["waits"] = () => refuse("The board is down");
+      vi.setSystemTime(new Date(2026, 11, 25, 11, 2));
+      changed("bobnet");
+      await settle(1200);
+      const says = () => [band(), text(".needs-page .fresh.late"), view().querySelectorAll(".band-s svg, .fresh.late svg").length, view().querySelectorAll("[role=alert]").length];
+      expect(says()).toEqual(["This is from 11:00.", "This is from 11:00.", 2, 0]);
+      world.reads["waits"] = () => ({ waits, answered: [] });
+      await open("#needs");
+      FakeSocket.last.dispatchEvent(new Event("close"));
+      vi.setSystemTime(new Date(2026, 11, 25, 11, 22));
+      await settle(1300);
+      expect(says()).toEqual(["This is from 11:02.", "This is from 11:02.", 2, 0]);
+    } finally { vi.useRealTimers(); }
   });
 });
 

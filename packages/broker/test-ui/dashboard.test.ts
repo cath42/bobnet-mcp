@@ -112,6 +112,8 @@ const go = async (hash: string) => {
 /** The page that is open: what it listens to and what ticks in it, let go when a fresh one opens. */
 /** What the page asks before it sends, its parts as the browser's own question had them; null while it asks nothing. */
 const asking = () => ($("confirm").hasAttribute("open") ? [...$("confirm").querySelectorAll("h2, .says > *")].map((x) => x.textContent).join("\n\n") : null);
+/** What a page that is behind says: from when it is, with the day once that is another. */
+const fromWhen = (at: Date) => `This is from ${at.toDateString() === new Date().toDateString() ? "" : `${at.toLocaleDateString("en-GB", { weekday: "short" })} `}${at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}.`;
 const say = (word: string) => ([...$("confirm").querySelectorAll("button")].find((b) => b.textContent === word) as HTMLButtonElement).click();
 
 const page = { timers: [] as ReturnType<typeof setInterval>[], listeners: [] as Array<[string, EventListener]> };
@@ -2943,7 +2945,7 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
     vi.setSystemTime(now.getTime() + 4 * 60_000);
     await new Promise((r) => setTimeout(r, 1000));
     await settle();
-    expect(view().querySelector(".fresh")!.textContent).toBe("Last updated 4\u00a0min\u00a0ago");
+    expect(view().querySelector(".fresh")!.textContent).toBe(fromWhen(now));
     expect(view().querySelector(".fresh")!.classList.contains("late")).toBe(true);
     refresh([laptop("mbp-1", -4)]);
     await settle();
@@ -2951,7 +2953,7 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
     // Its own read failed: the items stay, with when they were read.
     down = ["waits"];
     await reread();
-    expect(view().querySelector(".fresh")!.textContent).toBe("Last updated 4\u00a0min\u00a0ago");
+    expect(view().querySelector(".fresh")!.textContent).toBe(fromWhen(now));
     expect(refs("needs-holding")).toEqual(["Q-1"]);
     down = [];
     await reread();
@@ -2979,7 +2981,7 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
     vi.setSystemTime(now.getTime() + 60 * 60_000);
     FakeSocket.last.frame({ t: "welcome", v: 1, identity: { kind: "owner", email: "owner@example.com" } });
     refresh([laptop("mbp-1", -60)]);
-    expect(view().querySelector(".fresh.late")!.textContent).toBe("Last updated 1\u00a0h\u00a0ago");
+    expect(view().querySelector(".fresh.late")!.textContent).toBe(fromWhen(now));
     waits = [];
     await answer();
     expect(refs("needs-holding")).toEqual([]);
@@ -3117,7 +3119,7 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
       waits = [];
     });
 
-    it("says in Allow's confirmation when the command is cut there, and how much of it is above (Toad 4)", async () => {
+    it("has in Allow's confirmation all that the laptop sent, and says over it when the laptop cut it (Toad 4)", async () => {
       const long = `${"x".repeat(399)}…`;
       const rows = [ask("r_1", 4, { preview: long, ask: { text: "x".repeat(2000), cut: false, questions: [] } }), ask("r_2", 3, { preview: long, ask: { text: `${"x".repeat(7999)}…`, cut: true, questions: [] } }),
         ask("r_3", 2, { preview: "pnpm test", ask: { text: "pnpm test", cut: false, questions: [] } }), ask("r_4", 1, { preview: long, ask: null })];
@@ -3131,10 +3133,10 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
         say("Cancel");
       }
       expect(says).toEqual([
-        `Allow Howard to run Bash?\n\n${long}\n\nThe command is cut here; it is shown whole above.`,
-        `Allow Howard to run Bash?\n\n${long}\n\nThe command is cut here; more of it is shown above.`,
+        `Allow Howard to run Bash?\n\n${"x".repeat(2000)}`,
+        `Allow Howard to run Bash?\n\nCut at the laptop: too long to send whole.\n\n${"x".repeat(7999)}…`,
         "Allow Howard to run Bash?\n\npnpm test",
-        `Allow Howard to run Bash?\n\n${long}`,
+        `Allow Howard to run Bash?\n\nCut at the laptop: too long to send whole.\n\n${long}`,
       ]);
     });
   });
@@ -3284,7 +3286,7 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
     expect(item("r_1").querySelector(".l-t code")!.textContent).toBe("r_1 command");
     const note = "Fine, keep the stash";
     expect(await decide("Allow", note, { note_delivered: true })).toEqual(["Allowed Howard's Bash; your note went to Howard.", "true", note]);
-    expect(asked.at(-1)).toBe("Allow Howard to run Bash?\n\nr_1 preview\n\nYour note goes with it.");
+    expect(asked.at(-1)).toBe("Allow Howard to run Bash?\n\nr_1 command\n\nYour note goes with it.");
     expect(await decide("Allow", note, { note_delivered: false })).toEqual(["Allowed Howard's Bash, but your note didn't reach Howard (it had stopped).", "warn", note]);
     expect(await decide("Allow", note, {})).toEqual(["Allowed Howard's Bash, but mbp-1's supervisor is older and dropped your note.", "warn", note]);
     expect(await decide("Allow", " ", { note_delivered: true })).toEqual(["Allowed Howard's Bash.", "true", undefined]);
@@ -3408,7 +3410,8 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
     for (const page of ["#needs", "#overview"]) {
       await go(page);
       await answer();
-      expect(view().querySelector(".banner.down")!.textContent).toBe("Board unavailableThe board is down");
+      // Needs you says it once, on one card; the others over all they show.
+      expect([...view().querySelectorAll(".banner.down")].map((x) => x.textContent)).toEqual([page === "#needs" ? "What waits on you couldn't be read.The board is downRetry" : "Board unavailableThe board is down"]);
       expect(view().textContent).toContain("What waits on you couldn't be read.");
       expect(view().textContent).not.toMatch(/Reading the board|0 items|Nothing needs you|Nothing is held up|Up to date/);
     }

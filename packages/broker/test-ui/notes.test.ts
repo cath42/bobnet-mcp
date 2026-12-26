@@ -161,7 +161,7 @@ describe("ages on the page", () => {
     // The page hears nothing for four minutes: from when is by the same clock.
     vi.setSystemTime(NOW.getTime() + 4 * MIN);
     await settle(1500);
-    expect(text(".fresh")).toBe("Last updated 4 min ago");
+    expect(text(".fresh")).toBe("This is from 10:00.");
   });
 });
 

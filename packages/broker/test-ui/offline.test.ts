@@ -106,7 +106,7 @@ describe("the Overview and the menu (c3, c4)", () => {
     await drop(min);
     expect([$("needs-n").textContent, text(".ov-proj .ov-say"), text(".ov-agents .ov-say"), text(".ov-prob .ov-say"), text(".ov-done .ov-say")]).toEqual(["", ...Array(4).fill("This is from 11:00.")]);
     expect(text(".of-s b")).toBe("Now build A");
-    expect(text(".ov-needs .fresh")).toBe(`Last updated ${min} min ago`);
+    expect(text(".ov-needs .fresh")).toBe("This is from 11:00.");
     expect(cut()).toEqual([]);
   });
 
@@ -156,7 +156,7 @@ describe("the other screens", () => {
     await open("#needs");
     expect(text(".needs-page")).toContain("Nothing needs you.");
     await drop(20);
-    expect(text(".needs-page")).toBe("Last updated 20 min ago");
+    expect(text(".needs-page")).toBe("This is from 11:00.");
   });
 
   it("nor, with something there, that there is no more; his permission stays, as it was when last heard", async () => {

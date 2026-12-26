@@ -160,7 +160,7 @@ let unask = null;
  * Our own question before what can't be taken back (BOB-405; design/BOB-363/spec.md, 2.7). The page goes on under it: it is
  * drawn anew, and what is asked about may go. So `yes`, called once and only for a yes, looks again before it sends. Cancel,
  * Escape, a tap outside and leaving the page are a no. `says`: its name, then its lines, a command as { cmd }: plain, as it
- * runs. `word`: what yes is called; `from`: the `data-fk` of what asked, which has the focus again after either.
+ * runs (commandAsked). `word`: what yes is called; `from`: the `data-fk` of what asked, which has the focus again after either.
  */
 function question(says, word, from, yes, cls = "primary") {
   unask?.();
@@ -189,13 +189,39 @@ function question(says, word, from, yes, cls = "primary") {
   const no = button("Cancel", "", () => end(false));
   dlg.setAttribute("aria-describedby", "confirm-d");
   dlg.replaceChildren(h("form", { method: "dialog", onsubmit: (e) => e.preventDefault() }, ui.heading(title, { id: "confirm-h" }),
-    h("div", { class: "says", id: "confirm-d" }, lines.map((x) => (x.cmd === undefined ? h("p", null, x) : h("pre", { class: "cmd" }, x.cmd)))),
+    h("div", { class: "says", id: "confirm-d" }, lines.map((x) => (x.cmd === undefined ? h("p", null, x) : commandAsked(x)))),
     h("div", { class: "foot" }, no, button(word, cls, () => end(true)))));
   if (typeof dlg.showModal === "function") dlg.showModal();
   else dlg.setAttribute("open", "");
-  // Enter pressed once too often is a no.
-  no.focus();
+  measureAsked();
+  // Enter pressed once too often is a no. What is said of the command is at the top, and in sight.
+  no.focus({ preventScroll: true });
+  dlg.scrollTop = 0;
   unask = () => end(false);
+}
+/**
+ * The command a question is about, all that the laptop sent of it, folded at the 12 lines its item has. That it is cut is said
+ * over it, where no button at the foot can hide it: by the fold, once that is known (measureAsked), and by the laptop (`cut`).
+ */
+function commandAsked({ cmd, cut }) {
+  return [cut ? h("p", { class: "at-laptop" }, "Cut at the laptop: too long to send whole.") : null, h("pre", { class: "cmd", dataset: { cut: String(!!cut) } }, cmd)];
+}
+/** Whether the question's command goes past its fold: said, with what opens it there. After a phone turns, again. */
+function measureAsked() {
+  const pre = $("confirm").querySelector("pre.cmd");
+  if (!pre || pre.classList.contains("all")) return;
+  const cut = pre.dataset.cut === "true", over = pre.scrollHeight > pre.clientHeight + 1, had = pre.parentElement.querySelector(".cmd-fold");
+  if (!over) return had?.remove();
+  if (had) return;
+  const line = h("p"), more = button("", "more-t", () => { pre.classList.toggle("all"); say(); });
+  const say = () => {
+    const all = pre.classList.contains("all");
+    line.textContent = !all ? "This is only the start of the command." : cut ? "Scroll to read it to its end." : "This is the whole command. Scroll to read it to its end.";
+    more.textContent = all ? "Show less of it" : "Show all of it";
+    more.setAttribute("aria-expanded", String(all));
+  };
+  say();
+  pre.parentElement.prepend(h("div", { class: "cmd-fold" }, line, more));
 }
 /** The control that has this `data-fk` now: a redraw makes another in its place. */
 const keyed = (fk) => [...$("view").querySelectorAll("[data-fk]")].find((el) => el.getAttribute("data-fk") === fk) ?? null;
@@ -524,6 +550,7 @@ function measureAsks() {
     const t = more.closest("li").querySelector("code.cmd");
     if (t.scrollHeight > t.clientHeight + 1) more.hidden = false;
   }
+  measureAsked();
 }
 /** A link to a worker's or a run's session, its card on its feature's page; null outside a session, or in a project the service doesn't have. */
 function sessionLink(w, text) {
@@ -1732,12 +1759,8 @@ function permissionForm(p) {
       : (f) => f.note_delivered ? [`${did}${noted}.`]
         : f.note_delivered === false ? [`${did}, but your note didn't reach ${p.name} (it had stopped).`, "warn"]
         : [`${did}, but ${p.laptop}'s supervisor is older and dropped your note.`, "warn"];
-    // A phone's dialog is the last thing he reads: it says when it isn't the whole command (Toad, review C minor 4).
-    const cut = (p.ask?.text.length ?? 0) > p.preview.length;
-    // Nor is it whole above while that is folded at its 12 lines.
-    const folded = !!$(`w-${permId(p)}`)?.querySelector('.cmd-more:not([hidden])[aria-expanded="false"]');
-    const asking = [`Allow ${p.name} to run ${p.tool}?`, { cmd: p.preview },
-      cut ? folded ? `The command is cut here. “Show all of it” above shows ${p.ask.cut ? "more" : "the rest"}.` : `The command is cut here; ${p.ask.cut ? "more of it is shown above" : "it is shown whole above"}.` : null,
+    // The question is the last thing he reads: it has all that the laptop sent, and says when that isn't the whole command (Toad, review C minor 4).
+    const asking = [`Allow ${p.name} to run ${p.tool}?`, { cmd: p.ask?.text ?? p.preview, cut: p.ask ? p.ask.cut : p.preview.endsWith("…") },
       orphan ? `${p.name} stopped when ${p.laptop} restarted. Allow starts it again.` : null,
       message ? "Your note goes with it." : null];
     let timer = null;
@@ -1973,17 +1996,20 @@ const COULDNT_WAITS = "What waits on you couldn't be read.";
 /** Needs you's groups and what they are up to date with (spec 2.2; BOB-374): the urgent one only when it has any. */
 function needsBody(items) {
   const unreadWaits = !ov.waits;
-  if (unreadWaits && !items.length) return [boardError() ? ui.failed(COULDNT_WAITS, null, { at: "page", retry: loadOverview }) : ui.reading()];
+  const down = unreadWaits && boardError() ? ui.failed(COULDNT_WAITS, boardError(), { retry: loadOverview }) : null;
+  if (unreadWaits && !items.length) return [down ?? ui.reading()];
   // Behind, what there is shows; that there is no more isn't said.
   const late = pageLate();
   if (!items.length) return [late ? null : ui.empty(h("b", null, "Nothing needs you."), "Anything new shows here within a minute.", { at: "group", good: true, ic: "check" }), freshLine()];
   const of = (tier) => items.filter((x) => tierOf(x) === tier), urgent = of("urgent");
-  const group = (id, tone, name, list, none) => late && !list.length ? null : h("div", { class: "ngrp", id: `needs-${id}`, dataset: { tone } }, ui.heading(name, { level: 3, n: list.length || "" }),
+  const group = (id, tone, name, list, none) => late && !list.length ? null : h("div", { class: "ngrp", id: `needs-${id}`, dataset: { tone } }, ui.heading(name, { level: 3, n: (!unreadWaits && list.length) || "" }),
     list.length ? h("ul", { class: "lines", id: id === "holding" ? "needs" : null }, list.map((x) => needItem(x, { page: true }))) : ui.empty(none, null, { at: "group" }));
   return [
+    // What laptops ask is known without the board; how many there are in all isn't.
+    down,
     group("holding", "bad", "Holds work up", of("hold"), "Nothing is held up by you."),
     urgent.length ? group("urgent", "warn", "Urgent", urgent) : null,
-    unreadWaits ? (boardError() ? ui.failed(COULDNT_WAITS, null, { at: "group", retry: loadOverview }) : ui.reading(undefined, "group")) : group("rest", "", "When you have time", of("rest"), "Nothing else waits on you."),
+    unreadWaits ? (down ? null : ui.reading(undefined, "group")) : group("rest", "", "When you have time", of("rest"), "Nothing else waits on you."),
     freshLine(),
   ];
 }
@@ -1994,12 +2020,16 @@ const waitsBehind = () => ov.at !== null && ov.at < state.welcomed;
 const pageLate = () => cutOff() || !!ov.error || waitsBehind();
 /** When what the board said is from, while that is behind; null when nothing was read. */
 const lateSince = () => (ov.error || waitsBehind() ? ov.at : state.refreshed);
-/** What Needs you is up to date with: each laptop that reports, or in warn that the page itself isn't (spec 2.2). */
+/** From when what the board said is, while that is behind: by the broker's clock. */
+const lateWords = () => { const at = lateSince(); return `This is from ${at ? stClock(new Date(at - skew).toISOString()) : "before this page opened"}.`; };
+/** What Needs you is up to date with: each laptop that reports, or from when it is while the page itself is behind (spec 2.2; BOB-363 2.4). */
 function freshLine() {
   if (!ov.waits) return null;
   if (pageLate()) {
-    const at = lateSince();
-    return h("p", { class: "fresh late", dataset: { late: "true" } }, viewName() === "needs" ? ui.icon("cloud") : null, "Last updated ", at ? ago(new Date(at - skew).toISOString()) : "before this page opened");
+    const el = viewName() === "needs" ? h("p", null, ui.icon("cloud"), lateWords()) : ui.dated(lateWords(), "box");
+    el.classList.add("fresh", "late");
+    el.dataset.late = "true";
+    return el;
   }
   const live = [...state.laptops.values()].filter((l) => !staleReport(l));
   return h("p", { class: "fresh", dataset: { late: "false" } }, live.length ? ["Up to date: ", live.map((l, i) => [i ? ", " : null, `${l.laptop} reported `, ago(l.at)]), "."] : "Up to date. No laptop is reporting.",
@@ -2068,16 +2098,16 @@ function viewNeeds() {
   const seg = (v, label) => h("button", { type: "button", "aria-pressed": String(pick === v), "data-fk": `waits/${v}`, onclick: () => { state.waitsProject = v; render(); } }, label, n(v));
   // The band counts all of them, whatever project is picked; nothing while that isn't known, or may be behind.
   const holding = all.filter((x) => tierOf(x) === "hold").length;
-  const sub = !ov.waits ? (boardError() ? "Not known right now." : "Reading…") : pageLate() ? null
+  const sub = !ov.waits ? (boardError() ? "Not known right now." : "Reading…") : pageLate() ? [ui.icon("cloud"), lateWords()]
     : all.length ? `${plural(all.length, "item")}, ${holding ? `${holding} ${holding === 1 ? "holds" : "hold"} work up` : "none holds work up"}` : "Nothing waits on you.";
-  return ui.screen({ title: "Needs you", sub: sub && h("p", null, sub) }, { banners: [boardError() ? boardDown(boardError()) : null, staleBanners()], body: [
+  return ui.screen({ title: "Needs you", sub: h("p", null, sub) }, { banners: [ov.waits && !svc.projects && svc.error ? boardDown(svc.error) : null, staleBanners()], body: [
     h("div", { class: "bar-row" },
       keys.length > 1 ? h("span", { class: "seg filters", role: "group", "aria-label": "Project" }, seg("all", "All projects"), keys.map((k) => seg(k, projectName(k)))) : null,
       // Beside the choices, which count them, only for who can't see those.
       ov.waits ? h("span", { class: `muted${keys.length > 1 ? " vh" : ""}` }, plural(shown.length, "item")) : null),
     namedAsk(),
     h("section", { class: "card needs-page" }, needsBody(shown)),
-    today.length ? ui.section("Answered from here today", { id: "needs-answered", n: today.length },
+    today.length ? ui.section("Answered from here today", { id: "needs-answered", n: ov.waits ? today.length : null },
       h("ul", { class: "list waits" }, today.map((x) => x.el()))) : null,
     h("p", { class: "note" }, "In each group what is urgent first, then the oldest. Answer here or in the project's conversation: your answer is kept on the item word for word, and the project's lead gets a message. A permission request shows for a day at most, until its worker stops for good; a quiet laptop's requests wait under its banner. A review and a bug open where they are looked at."),
   ] });

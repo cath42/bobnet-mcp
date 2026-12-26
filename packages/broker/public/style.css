@@ -157,7 +157,9 @@ dialog .opt > span:first-child { font: 600 var(--z-small)/1.35 var(--font); }
 dialog label.check { display: inline-flex; gap: 10px; align-items: center; min-height: 44px; cursor: pointer; }
 dialog .note { margin: 0; font: var(--t-small); color: var(--muted); }
 /* What the page asks before it sends (app.js, question). */
-dialog .says { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
+dialog .says { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); } dialog h2 { overflow-wrap: anywhere; }
+/* Over its command: that it is cut, and what shows all of it. */
+.cmd-fold { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s4); font-weight: 600; } .at-laptop { color: var(--you); font-weight: 600; }
 /* Triage: totals, bugs among them in red */
 table.triage td.age { white-space: nowrap; }
 .totals .hot b { color: var(--bad); }
@@ -372,7 +374,7 @@ a.ci-wf:hover b { text-decoration: underline; }
 /* ---------- Needs you (BOB-363 2.3; the prototype's needs.css): each group a card of its own; an item is the same wherever it is listed ---------- */
 .ngrp { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); } .ngrp > .lines, :is(.ngrp, .needs-page) > .st-empty { margin: 0; background: var(--surface); border-radius: var(--r-l); box-shadow: var(--e1); } :is(.ngrp, .needs-page) > .st-empty { padding: 14px var(--s4); color: var(--text); }
 .ngrp h3 { margin: 0 2px; min-height: 32px; display: flex; align-items: center; gap: 5px; }
-.card.needs-page { padding: 0; gap: var(--gap); background: none; box-shadow: none; border-radius: 0; align-content: start; } .needs-page .fresh { margin: 0; } .needs-page .fresh.late { display: flex; align-items: center; gap: 6px; color: var(--muted); } .needs-page .fresh .i { width: 16px; height: 16px; }
+.card.needs-page { padding: 0; gap: var(--gap); background: none; box-shadow: none; border-radius: 0; align-content: start; } .needs-page .fresh { margin: 0; } .needs-page .fresh.late { display: flex; align-items: center; gap: 6px; } .needs-page .fresh .i { width: 16px; height: 16px; } .band-s > p > .i { width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; }
 /* What was answered stands beside what waits, where there is room; the note goes on under the groups. */
 @media (min-width: 1100px) {
   main:has(> #needs-answered) { --col: calc((min(100% - var(--gl) - var(--gr), var(--page)) - var(--s6)) / 11); grid-template-columns: minmax(var(--gl), 1fr) calc(7 * var(--col)) calc(4 * var(--col) + var(--s6)) minmax(var(--gr), 1fr); }
@@ -394,7 +396,7 @@ li.need .l-t { display: block; margin: -9px 0 -8px; padding: 11px 0; color: var(
 li.need .l-c { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; text-wrap: pretty; } li.need.open .l-c { display: block; white-space: pre-line; } li.need.open .l-c.long { font: var(--t-body); }
 li.need .l-t code { font-family: var(--mono); font-size: .92em; font-weight: 500; }
 /* A command opened: whole and wrapped; over 12 lines it is cut, and a button shows the rest. */
-li.need.open .l-t code.cmd, dialog pre.cmd { display: block; margin: 0; padding: 0 14px; border: 0 solid var(--band); border-width: 12px 0; border-radius: var(--r-m); background: var(--band); color: var(--on-band); font: 500 var(--z-small)/20px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; } li.need.open .l-t code.cmd { margin-top: var(--s2); max-height: 264px; overflow: hidden; } li.need[data-cmd="all"] .l-t code.cmd { max-height: none; }
+li.need.open .l-t code.cmd, dialog pre.cmd { display: block; margin: 0; padding: 0 14px; border: 0 solid var(--band); border-width: 12px 0; border-radius: var(--r-m); background: var(--band); color: var(--on-band); font: 500 var(--z-small)/20px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; } li.need.open .l-t code.cmd { margin-top: var(--s2); } li.need.open .l-t code.cmd, dialog pre.cmd { max-height: 264px; overflow: hidden; } li.need[data-cmd="all"] .l-t code.cmd, dialog pre.cmd.all { max-height: none; }
 @media (prefers-color-scheme: dark) { li.need.open .l-t code.cmd, dialog pre.cmd { outline: 1px solid var(--line); outline-offset: -1px; } }
 .cmd .add { color: var(--ob-done); } .cmd .cut { color: var(--ob-bad); }
 li.need .l-m { display: flex; flex-wrap: wrap; gap: 2px 12px; font: var(--t-small); color: var(--muted); } .l-m > * { min-width: 0; overflow-wrap: anywhere; } .l-m .sep { display: none; } .l-m .i { width: 16px; height: 16px; }
@@ -416,7 +418,6 @@ li.need:has(> form.answer) { background: linear-gradient(180deg, var(--sunk), tr
 .who-live .dot { margin-right: 3px; vertical-align: 1px; }
 .cutnote { font-size: var(--z-small); color: var(--muted); font-style: italic; }
 .fresh { margin: 8px 0 0; font-size: var(--z-label); color: var(--muted); }
-.fresh.late { color: var(--warn); }
 /* Show all / Show less, Show context: a text button in the accent colour */
 .more-t:hover { text-decoration: underline; }
 /* On a phone every tap is 44 px: the connection, a workflow's whole first line, the links to Needs you (BOB-176 c13) */

@@ -81,29 +81,57 @@ describe("Allow", () => {
     expect(actions()).toHaveLength(1);
   });
 
-  it("a command cut in the question is said to be whole above only once it is: while it is folded there, what opens it", async () => {
-    const long = Array.from({ length: 40 }, (_, i) => `echo ${i}`).join("\n"), last = () => texts(".says > p", dlg())[0];
-    const tall = Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight");
-    Object.defineProperty(Element.prototype, "scrollHeight", { configurable: true, get(this: Element) { return this.matches("code.cmd") ? 900 : 0; } });
-    try {
-      for (const [cut, folded, opened] of [[false, "the rest", "it is shown whole above"], [true, "more", "more of it is shown above"]] as const) {
-        world.laptops = [{ laptop: "mbp-1", at: iso(0), snapshot: snap([ask("r_1", { preview: long.slice(0, 100), ask: { text: long, cut, questions: [] } })]) }];
-        sessionStorage.clear();
-        await open("#needs");
-        await click(item().querySelector(".answer-btn"));
-        if (item().querySelector(".cmd-more")!.getAttribute("aria-expanded") === "true") await click(item().querySelector(".cmd-more"));
+  const LONG = Array.from({ length: 60 }, (_, i) => `echo ${i} \`x\``).join("\n"), LAPTOP = "Cut at the laptop: too long to send whole.";
+  /** The blocks' height is the browser's: here a folded command is over its 12 lines, or none is. */
+  const tall = async (over: boolean, f: () => Promise<void>) => {
+    const was = Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight");
+    Object.defineProperty(Element.prototype, "scrollHeight", { configurable: true, get(this: Element) { return over && this.matches(".cmd") ? 900 : 0; } });
+    try { await f(); } finally { if (was) Object.defineProperty(Element.prototype, "scrollHeight", was); }
+  };
+  const pre = () => dlg().querySelector("pre.cmd")!, fold = () => dlg().querySelector(".cmd-fold"), more = () => fold()!.querySelector("button")!;
+
+  it("a command cut in the question has all that was sent, and says over it that this is only its start, whatever is folded on the page; what opens it is there", () => tall(true, async () => {
+    for (const cut of [false, true]) {
+      world.laptops = [{ laptop: "mbp-1", at: iso(0), snapshot: snap([ask("r_1", { preview: LONG.slice(0, 100), ask: { text: LONG, cut, questions: [] } })]) }];
+      sessionStorage.clear();
+      await open("#needs");
+      await click(item().querySelector(".answer-btn"));
+      for (const whole of ["false", "true"]) {
+        if (item().querySelector(".cmd-more")!.getAttribute("aria-expanded") !== whole) await click(item().querySelector(".cmd-more"));
         await click(allow());
-        expect(last()).toBe(`The command is cut here. “Show all of it” above shows ${folded}.`);
-        await say("Cancel");
-        await click(item().querySelector(".cmd-more"));
-        await click(allow());
-        expect(last()).toBe(`The command is cut here; ${opened}.`);
+        const start = [["This is only the start of the command.", "Show all of it", "false"], false];
+        const now = () => [[text("p", fold()!), more().textContent, more().getAttribute("aria-expanded")], pre().classList.contains("all")];
+        expect(now()).toEqual(start);
+        expect([pre().textContent, pre().childElementCount]).toEqual([LONG, 0]);
+        // Right under the title, before the command; what the laptop cut under it, folded or not.
+        const order = () => [...dlg().querySelector(".says")!.children].map((x) => x.className);
+        expect(order()).toEqual(cut ? ["cmd-fold", "at-laptop", "cmd"] : ["cmd-fold", "cmd"]);
+        expect(document.activeElement!.textContent).toBe("Cancel");
+        more().focus();
+        await click(more());
+        expect(now()).toEqual([[cut ? "Scroll to read it to its end." : "This is the whole command. Scroll to read it to its end.", "Show less of it", "true"], true]);
+        expect([document.activeElement === more(), text(".at-laptop", dlg())]).toEqual([true, cut ? LAPTOP : null]);
+        // A draw under it leaves it open.
+        report("mbp-1", world.laptops[0]!.snapshot);
+        await settle();
+        expect(pre().classList.contains("all")).toBe(true);
+        await click(more());
+        expect([now(), document.activeElement === more(), actions()]).toEqual([start, true, []]);
         await say("Cancel");
       }
-    } finally {
-      if (tall) Object.defineProperty(Element.prototype, "scrollHeight", tall);
     }
-  });
+  }), 20_000);
+
+  it("one that isn't cut says nothing; what the laptop cut says so though all that came is in sight, without `ask` too", () => tall(false, async () => {
+    for (const [over, says] of [[{}, null], [{ ask: { text: "x…", cut: true, questions: [] } }, LAPTOP], [{ ask: null, preview: "x…" }, LAPTOP], [{ ask: null, preview: "x" }, null], [{ ask: { text: "x…", cut: false, questions: [] } }, null]] as const) {
+      world.laptops = [{ laptop: "mbp-1", at: iso(0), snapshot: snap([ask("r_1", over)]) }];
+      await open("#needs");
+      await click(item().querySelector(".answer-btn"));
+      await click(allow());
+      expect([fold(), texts(".says > p", dlg())]).toEqual([null, says ? [says] : []]);
+      await say("Cancel");
+    }
+  }), 20_000);
 
   it("a tap inside, or text selected past its edge, isn't a no; leaving the page is", async () => {
     await pressed();
