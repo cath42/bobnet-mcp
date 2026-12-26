@@ -22,7 +22,8 @@ This file is loaded for every role. Your own rules are in your role's folder:
   restart. Never touch `~/.config/bobnet`, `~/.local/share/bobnet`, `launchctl` or the plist:
   releases are Mario's, restarts are poe's, the config is Casper's.
 - **The broker is production.** `wrangler deploy` (`pnpm run deploy` in `packages/broker`) runs only
-  when Casper asks for that deploy. It drops every agent's connection.
+  when Casper asks for that deploy. Agents stay connected through one: none of
+  ten on 2026-12-25 cut mbp-1's supervisor, broker code changes included (its log; GUP-49).
 - **One role per worktree.** You work in `~/Code/bobnet-mcp-<you>`, on your branch `<you>/work`. The
   line is `v2` (not `main`, which is the v0.1 release). Commit, then call the `land` tool: it runs
   `pnpm -r typecheck`, `pnpm -r test` and pushes to `v2`, in the run slot. Never push, fetch or
