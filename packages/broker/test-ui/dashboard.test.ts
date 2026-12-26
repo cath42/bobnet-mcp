@@ -110,6 +110,10 @@ const go = async (hash: string) => {
 };
 
 /** The page that is open: what it listens to and what ticks in it, let go when a fresh one opens. */
+/** What the page asks before it sends, its parts as the browser's own question had them; null while it asks nothing. */
+const asking = () => ($("confirm").hasAttribute("open") ? [...$("confirm").querySelectorAll("h2, .says > *")].map((x) => x.textContent).join("\n\n") : null);
+const say = (word: string) => ([...$("confirm").querySelectorAll("button")].find((b) => b.textContent === word) as HTMLButtonElement).click();
+
 const page = { timers: [] as ReturnType<typeof setInterval>[], listeners: [] as Array<[string, EventListener]> };
 /** The dashboard loaded again, over a new socket, as a reload does: the one before it stops. */
 const freshPage = async () => {
@@ -293,7 +297,7 @@ describe("Laptops (BOB-175)", () => {
     await go("#needs");
     expect(view().textContent).not.toContain("rm -rf dist");
     // Not dropped silently: a banner names the laptop (design/BOB-48/spec.md §1).
-    expect(view().querySelector(".stale-banners .banner")!.textContent).toBe("mbp-2 stopped reportinglast report 10\u00a0min\u00a0ago1 request for you from it waits until it reports againLaptops →");
+    expect(view().querySelector(".stale-banners .banner")!.textContent).toBe("mbp-2 stopped reportinglast report 10\u00a0min\u00a0ago1 request for you from it waits until it reports againLaptops");
     await go("#overview");
     expect(view().querySelector('#problems [data-kind="quiet"]')!.textContent).toContain("mbp-2 stopped reporting; 1 request for you waits until it does");
     // Reporting again makes it live: its requests are offered.
@@ -384,7 +388,7 @@ describe("laptops that stopped reporting, dead requests and a stuck board outbox
       await go("#needs");
       expect(banners()).toHaveLength(1);
       const b = banners()[0]!;
-      expect([...b.children].map((c) => c.textContent)).toEqual(["mbp-2 stopped reporting", "last report 12\u00a0min\u00a0ago", "1 request for you from it waits until it reports again", "Laptops →"]);
+      expect([...b.children].map((c) => c.textContent)).toEqual(["mbp-2 stopped reporting", "last report 12\u00a0min\u00a0ago", "1 request for you from it waits until it reports again", "Laptops"]);
       expect(b.querySelector("b")).not.toBeNull();
       expect(b.querySelector("a")!.getAttribute("href")).toBe("#laptops");
       expect(b.querySelector("[data-ago]")!.getAttribute("data-ago")).toBe(iso(12));
@@ -400,7 +404,7 @@ describe("laptops that stopped reporting, dead requests and a stuck board outbox
     // With none for you: no count, never "0".
     await reports([["mbp-2", 12, snap([ask("r_o", 30, "orchestrator")])]]);
     await go("#needs");
-    expect(banners()[0]!.textContent).toBe("mbp-2 stopped reportinglast report 12\u00a0min\u00a0agoLaptops →");
+    expect(banners()[0]!.textContent).toBe("mbp-2 stopped reportinglast report 12\u00a0min\u00a0agoLaptops");
   });
 
   it("draws two banners oldest report first, and one for three or more", async () => {
@@ -413,7 +417,7 @@ describe("laptops that stopped reporting, dead requests and a stuck board outbox
       "3 laptops stopped reporting",
       "ubu1 3\u00a0h · mini 40\u00a0min · mbp-2 12\u00a0min",
       "3 requests for you from them wait until they report again",
-      "Laptops →",
+      "Laptops",
     ]);
   });
 
@@ -1225,8 +1229,12 @@ describe("the overview: needs you, working now, projects (BOB-3 #7)", () => {
     expect(lines[0]!.querySelector(".l-m")!.textContent).toBe("BobNet › BOB-3 · holds up Luigi (build A), BOB-9 build B +1 more · from Mario · build A closed on it (need: casper)");
     expect(lines[1]!.querySelector(".l-m")!.textContent).toBe("BobNet › BOB-3 · holds up Fixes, review 2 · from Mario · Fixes, review 2 closed on it (need: casper)");
     expect(lines[2]!.querySelector(".l-m")!.textContent).toBe("BobNet › BOB-3 · blocks use · from Mario");
-    // Each agent it holds up with its live dot: Luigi works, records-agent waits.
-    expect([lines[0]!, lines[3]!].map((l) => l.querySelector(".who-live .dot")!.className)).toEqual(["dot on", "dot warn"]);
+    // Each agent it holds up by name, with no disc: the line has one icon, first, and hidden from a screen reader (BOB-405).
+    for (const l of [lines[0]!, lines[3]!]) {
+      const holds = l.querySelector(".holds")!, icon = holds.firstElementChild!;
+      expect([holds.querySelectorAll(".who-live").length, holds.querySelector(".dot"), holds.querySelectorAll("svg").length]).toEqual([1, null, 1]);
+      expect([icon.tagName.toLowerCase(), icon.getAttribute("aria-hidden")]).toEqual(["svg", "true"]);
+    }
     // The count shows on the tab too (waiting-on-casper 3).
     expect($("needs-n").textContent).toBe("5");
   });
@@ -1503,14 +1511,14 @@ describe("the overview: needs you, working now, projects (BOB-3 #7)", () => {
       const box = form().querySelector("textarea") as HTMLTextAreaElement;
       box.value = "go ahead, it's idle";
       box.dispatchEvent(new Event("input"));
-      const asked: string[] = [];
-      globalThis.confirm = (q?: string) => (asked.push(String(q)), false);
       ([...form().querySelectorAll("button")].find((b) => b.textContent === "Allow") as HTMLButtonElement).click();
-      expect(asked).toEqual(["Allow records-agent to run Bash?\n\ngit push origin HEAD"]);
+      expect(asking()).toBe("Allow records-agent to run Bash?\n\ngit push origin HEAD");
+      say("Cancel");
+      expect(asking()).toBeNull();
       expect(FakeSocket.last.sent.at(-1)!["t"]).not.toBe("action");
-      globalThis.confirm = () => true;
       // Allow with text still allows; the note doesn't go with it.
       ([...form().querySelectorAll("button")].find((b) => b.textContent === "Allow") as HTMLButtonElement).click();
+      say("Allow");
       const allow = FakeSocket.last.sent.at(-1)!;
       expect(allow).toMatchObject({ t: "action", laptop: "mbp-1", action: { kind: "answer", request: "r_9", decision: "allow" } });
       expect((allow["action"] as Record<string, unknown>)["message"]).toBeUndefined();
@@ -2200,10 +2208,9 @@ describe("the steps view: a feature's sessions, outcomes and tasks (BOB-4)", () 
     expect(row.querySelector(".muted")!.textContent).toMatch(/^opus · high · mbp-2 · worked 2\d\smin · context 9k · 2 calls$/);
     expect(row.querySelector(`a[href="${remote}"]`)!.textContent).toBe("Open in Claude ↗");
     expect([...row.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Context per call", "Stop", "Reset"]);
-    const asked: string[] = [];
-    globalThis.confirm = (q?: string) => (asked.push(String(q)), false);
     ([...row.querySelectorAll("button")].find((b) => b.textContent === "Stop") as HTMLButtonElement).click();
-    expect(asked).toEqual(["Stop Luigi (w_l)? It is interrupted, then ended."]);
+    expect(asking()).toBe("Stop Luigi (w_l)?\n\nIt is interrupted, then ended.");
+    say("Cancel");
     // Its Context per call opens its session card's panel on it.
     ([...row.querySelectorAll("button")].find((b) => b.textContent === "Context per call") as HTMLButtonElement).click();
     const fixes = view().querySelectorAll(".steps > li.step")[3]!;
@@ -3002,9 +3009,12 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
   });
 
   describe("answering a permission (c10)", () => {
-    const asked: string[] = [];
     const form = (ref: string) => item(ref).querySelector("form.answer")!;
-    const press = (ref: string, label: string) => click([...form(ref).querySelectorAll("button")].find((b) => b.textContent === label));
+    /** Presses it, and says yes to what the page asks then. */
+    const press = (ref: string, label: string, yes = "Allow") => {
+      click([...form(ref).querySelectorAll("button")].find((b) => b.textContent === label));
+      if (asking() !== null) say(yes);
+    };
     const type = (ref: string, words: string) => {
       const box = form(ref).querySelector("textarea") as HTMLTextAreaElement;
       box.value = words;
@@ -3016,10 +3026,6 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
       FakeSocket.last.frame({ t: "ok", rid: sent["rid"], result: { id: `act-${sent["rid"]}` } });
       return (over: Record<string, unknown> = {}) => FakeSocket.last.frame({ t: "action_result", id: `act-${sent["rid"]}`, laptop: "mbp-1", ok: true, message: "taken", ...over });
     };
-
-    beforeAll(() => {
-      globalThis.confirm = (q?: string) => (asked.push(String(q)), true);
-    });
 
     it("takes the item and its count away at once when it is taken, until the report drops it (m3)", async () => {
       waits = [];
@@ -3117,13 +3123,13 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
         ask("r_3", 2, { preview: "pnpm test", ask: { text: "pnpm test", cut: false, questions: [] } }), ask("r_4", 1, { preview: long, ask: null })];
       await open([laptop("mbp-1", 0, { pending: rows })]);
       await go("#needs");
-      const says: string[] = [];
-      globalThis.confirm = (q?: string) => (says.push(String(q)), false);
+      const says: Array<string | null> = [];
       for (const ref of ["r_1", "r_2", "r_3", "r_4"]) {
         click(item(ref).querySelector(".answer-btn"));
-        press(ref, "Allow");
+        click([...form(ref).querySelectorAll("button")].find((b) => b.textContent === "Allow"));
+        says.push(asking());
+        say("Cancel");
       }
-      globalThis.confirm = () => true;
       expect(says).toEqual([
         `Allow Howard to run Bash?\n\n${long}\n\nThe command is cut here; it is shown whole above.`,
         `Allow Howard to run Bash?\n\n${long}\n\nThe command is cut here; more of it is shown above.`,
@@ -3221,8 +3227,7 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
     });
 
     it("confirms and toasts that it starts again (c15)", () => {
-      const asked: string[] = [];
-      globalThis.confirm = (q?: string) => (asked.push(String(q)), true);
+      const asked: Array<string | null> = [];
       const decide = (label: string, note: string, result: Record<string, unknown> = {}, over: Record<string, unknown> = {}) => {
         refresh([mbp({ pending: [] })]);
         refresh([mbp(over)]);
@@ -3231,6 +3236,7 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
         box.value = note;
         box.dispatchEvent(new Event("input"));
         click([...item("r_o").querySelectorAll("form.answer button")].find((b) => b.textContent === label));
+        if (label === "Allow") { asked.push(asking()); say("Allow"); }
         const sent = FakeSocket.last.sent.at(-1)!;
         FakeSocket.last.frame({ t: "ok", rid: sent["rid"], result: { id: `act-${sent["rid"]}` } });
         FakeSocket.last.frame({ t: "action_result", id: `act-${sent["rid"]}`, laptop: "mbp-1", ok: true, message: "r_o allowed", ...result });
@@ -3246,14 +3252,12 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
       expect(decide("Allow", "Keep the stash", {}, { decided: undefined })).toEqual(["Allowed Howard's Bash; it starts again on mbp-1.", "true"]);
       expect(decide("Deny", "")).toEqual(["Denied Howard's Bash; it starts again on mbp-1.", "true"]);
       expect(decide("Deny", "Not that")).toEqual(["Denied Howard's Bash; it starts again on mbp-1, with your note.", "true"]);
-      globalThis.confirm = () => true;
     });
   });
 
   it("sends a note with Allow where the supervisor takes one, and says what became of it (c5)", async () => {
     waits = [];
-    const asked: string[] = [];
-    globalThis.confirm = (q?: string) => (asked.push(String(q)), true);
+    const asked: Array<string | null> = [];
     const decide = async (label: string, note: string, result: Record<string, unknown> | null) => {
       if (!item("r_1")) {
         // Taken, it left; here it is asked again.
@@ -3266,6 +3270,7 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
       box.value = note;
       box.dispatchEvent(new Event("input"));
       click([...item("r_1").querySelectorAll("form.answer button")].find((b) => b.textContent === label));
+      if (label === "Allow") { asked.push(asking()); say("Allow"); }
       const sent = FakeSocket.last.sent.at(-1)!;
       FakeSocket.last.frame({ t: "ok", rid: sent["rid"], result: { id: `act-${sent["rid"]}` } });
       FakeSocket.last.frame({ t: "action_result", id: `act-${sent["rid"]}`, laptop: "mbp-1", ok: true, message: "r_1 allowed", ...result });

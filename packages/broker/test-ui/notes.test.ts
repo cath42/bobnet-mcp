@@ -130,12 +130,12 @@ describe("backticks in an ask's words (2.5)", () => {
     expect([...item("r_1").querySelectorAll(".l-t code")].map((x) => [x.className, x.textContent])).toEqual([["cmd", cmd]]);
     await click(item("r_2").querySelector(".l-t"));
     expect([...item("r_2").querySelectorAll("code")].map((x) => x.textContent)).toEqual(["a", "a", "b", "c"]);
-    const said: string[] = [];
-    vi.stubGlobal("confirm", (t: string) => { said.push(t); return false; });
     await click(item("r_1").querySelector(".answer-btn"));
     await click([...item("r_1").querySelectorAll("form button")].find((b) => b.textContent === "Allow"));
-    vi.unstubAllGlobals();
-    expect(said[0]).toContain(cmd);
+    // Our question has it exactly as typed, no code made of it, and nothing goes before the yes.
+    expect([...$("confirm").querySelectorAll(".says > *")].map((x) => [x.tagName, x.textContent, x.childElementCount])).toEqual([["PRE", cmd, 0]]);
+    expect($("confirm").querySelector("code")).toBeNull();
+    expect(FakeSocket.last.sent.filter((f) => f.t === "action")).toEqual([]);
   });
 });
 

@@ -1,0 +1,190 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { $, click, FakeSocket, go, iso, open, project, report, settle, snapshot, text, texts, view, worker, world } from "./page.ts";
+
+// Our own question before Allow, Stop and Reset (BOB-405; design/BOB-363/spec.md, 2.7 "The browser's own question"): a yes
+// sends once; Cancel, Escape, a tap outside and leaving send nothing and keep his note; what is asked about may be drawn
+// anew, or be gone, while the question stands.
+
+const COMMAND = "for f in a/*.csv; do\n  import --at `date +%F` \"$f\" <b>x</b>\ndone";
+const ask = (id: string, over: Record<string, unknown> = {}) => ({ id, worker_id: "w_1", name: "Rosa", kind: "approval", tool: "Bash", tier: "human", created_at: iso(6), preview: COMMAND, ask: { text: COMMAND, cut: false, questions: [] }, ...over });
+const rosa = (over: Record<string, unknown> = {}) => worker({ name: "Rosa", session: "BOB-6 build A", state: "waiting-approval", ...over });
+const snap = (pending: unknown[] = [ask("r_1")], workers: unknown[] = [rosa()]) => snapshot(workers, { pending });
+
+const dlg = () => $("confirm") as HTMLDialogElement;
+const asking = () => (dlg().open ? texts("h2, .says > p", dlg()) : null);
+const say = (word: string) => click([...dlg().querySelectorAll("button")].find((b) => b.textContent === word));
+const actions = () => FakeSocket.last.sent.filter((f) => f.t === "action");
+const item = () => view().querySelector('li.need[data-ref="r_1"]')!;
+const allow = () => [...item().querySelectorAll<HTMLButtonElement>("form.answer button")].find((b) => b.textContent === "Allow")!;
+const note = () => item().querySelector<HTMLTextAreaElement>("form.answer textarea")!;
+/** A press and its release, where a finger or a mouse has them. */
+const tap = (el: Element, at: number, from = at) => {
+  el.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: from, clientY: from }));
+  el.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: at, clientY: at }));
+};
+const NO: Array<[string, () => unknown]> = [
+  ["Cancel", () => say("Cancel")],
+  ["Escape", () => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))],
+  ["a tap outside", () => tap(dlg(), 500)],
+  ["a phone's way back, which closes it", () => dlg().close()],
+];
+
+beforeEach(async () => {
+  localStorage.clear();
+  sessionStorage.clear();
+  world.reads = {
+    projects: () => ({ projects: [project("bobnet", "BobNet", "BOB")] }), waits: () => ({ waits: [], answered: [] }), overview: () => ({ projects: [] }),
+    status: () => ({ projects: [] }), usage: () => ({ projects: [], days: [], weights: { rows: [] } }), project: () => ({ sessions: [], other_runs: [] }),
+  };
+  world.laptops = [{ laptop: "mbp-1", at: iso(0), snapshot: snap() }];
+});
+afterEach(() => { dlg().getBoundingClientRect = Element.prototype.getBoundingClientRect; });
+const box = () => { dlg().getBoundingClientRect = () => ({ left: 100, right: 300, top: 100, bottom: 300 }) as DOMRect; };
+
+describe("Allow", () => {
+  /** On Needs you, the form open with a note in it, and Allow pressed. */
+  const pressed = async () => {
+    await open("#needs");
+    box();
+    await click(item().querySelector(".answer-btn"));
+    note().value = "Not on the live file";
+    note().dispatchEvent(new Event("input"));
+    await click(allow());
+  };
+
+  it("asks with the same words, the command as it runs, and Cancel first under the finger; yes sends once, with his note", async () => {
+    await pressed();
+    expect(asking()).toEqual(["Allow Rosa to run Bash?", "Your note goes with it."]);
+    // Plain: its backticks and its tags are what will run, on its own lines.
+    expect([...dlg().querySelectorAll("pre")].map((x) => [x.textContent, x.childElementCount])).toEqual([[COMMAND, 0]]);
+    expect([dlg().getAttribute("aria-labelledby"), $("confirm-h").textContent, $(dlg().getAttribute("aria-describedby")!).textContent]).toEqual(["confirm-h", "Allow Rosa to run Bash?", `${COMMAND}Your note goes with it.`]);
+    expect(texts("button", dlg())).toEqual(["Cancel", "Allow"]);
+    expect(document.activeElement!.textContent).toBe("Cancel");
+    expect(actions()).toEqual([]);
+    const yes = [...dlg().querySelectorAll("button")].at(-1)!;
+    await click(yes);
+    await click(yes);
+    expect(asking()).toBeNull();
+    expect(actions().map((f) => [f.laptop, f.action])).toEqual([["mbp-1", { kind: "answer", request: "r_1", decision: "allow", message: "Not on the live file" }]]);
+    expect(allow().disabled).toBe(true);
+  });
+
+  it.each(NO)("%s sends nothing, keeps his note and gives Allow the focus back", async (_, no) => {
+    await pressed();
+    await no();
+    await settle();
+    expect([asking(), actions(), note().value]).toEqual([null, [], "Not on the live file"]);
+    expect(document.activeElement).toBe(allow());
+    // It can be asked again, and answered.
+    await click(allow());
+    await say("Allow");
+    expect(actions()).toHaveLength(1);
+  });
+
+  it("a tap inside, or text selected past its edge, isn't a no; leaving the page is", async () => {
+    await pressed();
+    tap(dlg(), 200);
+    tap(dlg().querySelector("pre")!, 200);
+    tap(dlg(), 500, 200);
+    expect(asking()).not.toBeNull();
+    await go("#agents");
+    expect([asking(), actions()]).toEqual([null, []]);
+  });
+
+  it("the page is drawn anew under it: yes takes the button that stands there then, and a no gives that one the focus", async () => {
+    await pressed();
+    const was = allow();
+    report("mbp-1", snap([ask("r_1"), ask("r_2")]));
+    await settle();
+    expect([was.isConnected, allow() === was, asking()?.[0], note().value]).toEqual([false, false, "Allow Rosa to run Bash?", "Not on the live file"]);
+    await say("Cancel");
+    expect(document.activeElement).toBe(allow());
+    await click(allow());
+    report("mbp-1", snap());
+    await settle();
+    await say("Allow");
+    expect([actions().length, allow().disabled]).toEqual([1, true]);
+  });
+
+  it("the page goes on being drawn while Allow has the focus back, and it keeps it", async () => {
+    await pressed();
+    await say("Cancel");
+    report("mbp-1", snap([ask("r_1"), ask("r_2")]));
+    await settle();
+    expect(view().querySelectorAll("li.need")).toHaveLength(2);
+    expect(document.activeElement).toBe(allow());
+  });
+
+  it.each([
+    ["answered meanwhile", snap([]), "Rosa's request is no longer waiting; nothing was sent."],
+    ["its worker stopped meanwhile", snap([ask("r_1")], [rosa({ state: "stopped", ended_at: iso(0) })]), "Rosa's request is no longer waiting; nothing was sent."],
+  ])("%s: yes says so and sends nothing", async (_, now, says) => {
+    await pressed();
+    report("mbp-1", now);
+    await settle();
+    expect(asking()).not.toBeNull();
+    await say("Allow");
+    expect([asking(), actions(), $("toast").hidden, text("#toast span", document)]).toEqual([null, [], false, says]);
+  });
+
+  it("its laptop quiet meanwhile: yes says so and sends nothing", async () => {
+    await pressed();
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 38 * 60_000 });
+    report("ubu1", snapshot([]));
+    await settle();
+    await say("Allow");
+    vi.useRealTimers();
+    expect([actions(), text("#toast span", document)]).toEqual([[], "mbp-1 stopped reporting: Rosa's request waits until it reports again. Nothing was sent."]);
+  });
+
+  it("cut off meanwhile: yes says so, sends nothing and leaves the form his", async () => {
+    await pressed();
+    FakeSocket.last.readyState = 3;
+    await say("Allow");
+    expect([actions(), text("#toast span", document), allow().disabled, note().value]).toEqual([[], "Not connected; try again in a moment.", false, "Not on the live file"]);
+  });
+
+  it("Deny asks nothing", async () => {
+    await pressed();
+    await say("Cancel");
+    await click([...item().querySelectorAll("form.answer button")].find((b) => b.textContent === "Deny"));
+    expect([asking(), actions().map((f) => f.action!["decision"])]).toEqual([null, ["deny"]]);
+  });
+});
+
+describe("Stop and Reset", () => {
+  const at = async () => { await open("#agent/Rosa@mbp-1"); box(); };
+  const press = (word: string) => [...view().querySelectorAll<HTMLButtonElement>(".dt-i button")].find((b) => b.textContent === word)!;
+  const SAYS = { Stop: ["Stop Rosa (w_1)?", "It is interrupted, then ended."], Reset: ["Reset Rosa (w_1)?", "It is stopped and a fresh worker starts the same task with no prior context."] };
+
+  it.each(["Stop", "Reset"] as const)("%s asks with the same words, in red; yes sends once", async (word) => {
+    await at();
+    await click(press(word));
+    expect(asking()).toEqual(SAYS[word]);
+    const yes = [...dlg().querySelectorAll("button")].at(-1)!;
+    expect([yes.textContent, yes.className, actions()]).toEqual([word, "danger", []]);
+    report("mbp-1", snap());
+    await settle();
+    await click(yes);
+    await click(yes);
+    expect(actions().map((f) => f.action)).toEqual([{ kind: word.toLowerCase(), worker: "w_1" }]);
+    expect(press(word).disabled).toBe(true);
+  });
+
+  it.each(NO)("%s sends nothing and gives the button the focus back", async (_, no) => {
+    await at();
+    await click(press("Stop"));
+    await no();
+    expect([asking(), actions()]).toEqual([null, []]);
+    expect(document.activeElement).toBe(press("Stop"));
+  });
+
+  it("ended meanwhile: yes says so and sends nothing", async () => {
+    await at();
+    await click(press("Reset"));
+    report("mbp-1", snap([], [rosa({ state: "stopped", ended_at: iso(0) })]));
+    await settle();
+    await say("Reset");
+    expect([actions(), text("#toast span", document)]).toEqual([[], "Rosa isn't running any more; nothing was sent."]);
+  });
+});

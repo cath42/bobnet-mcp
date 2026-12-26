@@ -257,13 +257,11 @@ describe("an agent's page (BOB-375 c3; AC 6, 7)", () => {
   });
 
   it("Allow, Deny, Stop and Reset send what they say, only by his hand", async () => {
-    vi.stubGlobal("confirm", () => true);
     await shows("#agent/Luigi@mbp-1", laptop("mbp-1", [agent({ state: "waiting-approval" })], { pending: [perm("r_2", "w_1", "Luigi", "orchestrator")] }));
     expect(FakeSocket.last.sent.filter((f) => f.t === "action")).toEqual([]);
     await click(view().querySelector(".dt-lead button"));
     expect(FakeSocket.last.sent.find((f) => f.t === "action")).toMatchObject({ laptop: "mbp-1", action: { kind: "answer", request: "r_2", decision: "allow" } });
     expect(texts(".dt-i button")).toEqual(["Stop", "Reset"]);
-    vi.unstubAllGlobals();
   });
 
   it("draws its context over the clock, each point read by arrow keys or a pointer, and kept over a report", async () => {

@@ -154,10 +154,48 @@ function act(laptop, action, button, done = null, settled = null) {
   return true;
 }
 
-/** The browser's own question before what can't be taken back; the next commit puts ours in its place. `says`: its name, then its lines, a command as { cmd }. */
-function question(says, _word, _from, yes) {
-  const parts = says.filter(Boolean).map((x) => x.cmd ?? x);
-  if (confirm(parts.join(parts.length === 2 && says.length === 2 ? " " : "\n\n"))) yes();
+/** Takes away the question that is open, as a no; null while none is. */
+let unask = null;
+/**
+ * Our own question before what can't be taken back (BOB-405; design/BOB-363/spec.md, 2.7). The page goes on under it: it is
+ * drawn anew, and what is asked about may go. So `yes`, called once and only for a yes, looks again before it sends. Cancel,
+ * Escape, a tap outside and leaving the page are a no. `says`: its name, then its lines, a command as { cmd }: plain, as it
+ * runs. `word`: what yes is called; `from`: the `data-fk` of what asked, which has the focus again after either.
+ */
+function question(says, word, from, yes, cls = "primary") {
+  unask?.();
+  const dlg = $("confirm"), [title, ...lines] = says.filter(Boolean);
+  let over = false, pressed = null;
+  const end = (said) => {
+    if (over) return;
+    over = true;
+    unask = null;
+    for (const [type, f] of Object.entries(on)) dlg.removeEventListener(type, f);
+    dlg.removeAttribute("aria-describedby");
+    typeof dlg.close === "function" ? dlg.close() : dlg.removeAttribute("open");
+    focusKey(from);
+    if (said) yes();
+  };
+  const outside = (e) => { const r = dlg.getBoundingClientRect(); return e.target === dlg && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom); };
+  const on = {
+    keydown: (e) => { if (e.key === "Escape") { e.preventDefault(); end(false); } },
+    // A phone's way back closes it too. One closed before this one opened may be heard of late.
+    close: () => { if (!dlg.open) end(false); },
+    // Text of the command selected past the edge isn't a tap outside: that begins there too.
+    pointerdown: (e) => { pressed = outside(e); },
+    click: (e) => { if (pressed !== false && outside(e)) end(false); pressed = null; },
+  };
+  for (const [type, f] of Object.entries(on)) dlg.addEventListener(type, f);
+  const no = button("Cancel", "", () => end(false));
+  dlg.setAttribute("aria-describedby", "confirm-d");
+  dlg.replaceChildren(h("form", { method: "dialog", onsubmit: (e) => e.preventDefault() }, ui.heading(title, { id: "confirm-h" }),
+    h("div", { class: "says", id: "confirm-d" }, lines.map((x) => (x.cmd === undefined ? h("p", null, x) : h("pre", { class: "cmd" }, x.cmd)))),
+    h("div", { class: "foot" }, no, button(word, cls, () => end(true)))));
+  if (typeof dlg.showModal === "function") dlg.showModal();
+  else dlg.setAttribute("open", "");
+  // Enter pressed once too often is a no.
+  no.focus();
+  unask = () => end(false);
 }
 /** The control that has this `data-fk` now: a redraw makes another in its place. */
 const keyed = (fk) => [...$("view").querySelectorAll("[data-fk]")].find((el) => el.getAttribute("data-fk") === fk) ?? null;
@@ -1430,7 +1468,7 @@ const waitKind = (w) => (w.kind === "bug" && w.fix ? ["fixed", "bug · fix lande
 /** The agents in a board session, from their declared sessions. */
 const inSession = (key, ss) => running().filter((w) => w.project === key && w.session === `${ss.feature} ${ss.kind} ${ss.label}`);
 /** An agent a wait holds up, with its live dot. */
-const heldAgent = (w) => h("span", { class: "who-live" }, dotOf(agentViews.stateOf(w)), whoName(w, false));
+const heldAgent = (w) => h("span", { class: "who-live" }, whoName(w, false));
 /** Agents in a session, each with its dot, then the step: "● Howard, ● Marvin (Fixes)". */
 const heldIn = (ws, step) => [ws.map((w, i) => [i ? ", " : null, heldAgent(w)]), step ? ` (${step})` : null];
 
@@ -1467,7 +1505,7 @@ function staleBanners() {
   if (!quiet.length) return null;
   const forYou = (l) => livePending(l).filter((p) => p.tier === "human").length;
   const waits = (n, one) => (n ? `${plural(n, "request")} for you from ${one ? "it" : "them"} wait${n === 1 ? "s" : ""} until ${one ? "it reports" : "they report"} again` : null);
-  const link = () => h("a", { class: "h-link", href: "#laptops" }, "Laptops →");
+  const link = () => h("a", { class: "h-link", href: "#laptops" }, "Laptops", ui.icon("arrow"));
   const when = (l) => stamp(l.at);
   const banners = quiet.length < 3
     ? quiet.map((l) => ui.banner("quiet", `${l.laptop} stopped reporting`, [["last report ", ago(l.at)], waits(forYou(l), true)],
@@ -3814,6 +3852,7 @@ let lastView = viewName();
 document.addEventListener("click", (e) => { if (e.target.closest?.('a[href^="#"]')) history.replaceState({ y: window.scrollY }, ""); }, true);
 window.addEventListener("hashchange", (e) => {
   holdRender = false;
+  unask?.();
   followOldLink();
   hashFilters();
   needsAddress();
