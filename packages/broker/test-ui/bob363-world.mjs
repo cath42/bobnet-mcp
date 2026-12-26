@@ -26,11 +26,11 @@ const feat = (n, status, title, over = {}) => ({ ref: `HLX-${n}`, kind: "feature
 const TITLES = ["Read a year of statements", "One account, many currencies", "A report on one page, with the figures a reader needs to check it against the bank’s own statement", "Search by amount"];
 const FEATURES = [
   ...many(75, (i) => feat(100 + i, "Done", TITLES[i % 4], { release: `R${1 + (i % 12)}`, done_at: iso((80 - i) * D), own: { checked: 6, total: 6 } })),
-  ...many(19, (i) => feat(20 + i, "Done", TITLES[i % 4], { done_at: iso((20 - i) * D), own: { checked: 6, total: 6 } })),
+  ...many(19, (i) => feat(20 + i, "Done", TITLES[i % 4], { tasks: { done: 9, total: 9 }, done_at: iso((20 - i) * D), own: { checked: 6, total: 6 } })),
   feat(57, "In Progress", LONG, { open_since: iso(3 * D), tasks: { done: 60, total: 72 }, own: { checked: 9, total: 20 } }),
   feat(58, "In Progress", "Say what a file held before it is read", { open_since: iso(D) }),
   feat(61, "Ready", "Compare two periods side by side", { own: { checked: 0, total: 7 } }),
-  ...many(6, (i) => feat(62 + i, "Draft", TITLES[i % 4], { own: { checked: 0, total: i } })),
+  ...many(6, (i) => feat(62 + i, "Draft", TITLES[i % 4], { own: { checked: 0, total: i }, tasks: { done: 0, total: 0 } })),
   feat(80, "Draft", "Share a report by link", { release: "R14" }),
 ];
 const by = (n) => FEATURES.find((f) => f.ref === `HLX-${n}`);
@@ -74,17 +74,26 @@ const run = (id, agent, from, to, m, over = {}) => ({ id, agent, role: agent.toL
 const SPANS = [["build", "C", 117, null], ...many(19, (i) => [["review", "build", "design"][i % 3], `${["B", "B", "2", "A", "A", "1"][i % 6]}${i > 5 ? `-${i}` : ""}`, (i + 1) * 11 * H + 80, (i + 1) * 11 * H])];
 const closeOf = (i) => ({ need: ["none", "answer", "casper"][i % 3], waits_on: i % 3 === 2 ? ["Q-12"] : [], blockers: i === 1 ? ["HLX-57.4"] : [], majors: i % 3 === 1 ? ["HLX-57.5", "HLX-57.6"] : [], minors_fixed: 2, sent_back: [], summary: prose(260, i), handoff_path: "handoffs/helix.md", handoff_text: prose(i === 1 ? 62_687 : 900), commit: "fb18a12aa", closed_by: "Piet@ubu1" });
 const SESSIONS = SPANS.map(([kind, label, from, to], i) => ({
-  ...ss("HLX-57", kind, label), started_at: iso(from), ended_at: to === null ? null : iso(to), imported: false, tasks_moved: many(i ? 3 : 0, (n) => ({ ref: `HLX-57.${n + 1}`, from: "Ready", to: "Done" })), waits: [], tokens: tok(5 * M), weighted: 9 * M, unknown: 0, lost: 0, ci_runs: [],
-  runs: i ? many(i === 2 ? 72 : 3, (n) => run(`w_${i}_${n}`, AGENTS[n % 5], from, to, 1.4, n === 2 ? { outcome: "lost", outcome_reason: "ubu1 went away mid-run" } : {})) : [run("w_m", "Marvin", 117, null, 0), run("w_r", "Rosa", 60, null, 0)],
+  ...ss("HLX-57", kind, label), started_at: iso(from), ended_at: to === null ? null : iso(to), imported: false, tasks_moved: many(i ? 3 : 0, (n) => ({ task: `HLX-57.${n + i}`, status: i % 4 === 2 && n ? "In Review" : "Done" })), waits: [], tokens: tok(5 * M), weighted: 9 * M, unknown: 0, lost: 0, ci_runs: [],
+  runs: i ? many(i === 2 ? 72 : i === 1 ? 5 : 3, (n) => run(`w_${i}_${n}`, AGENTS[n % 5], from, to, 1.4, n === 2 ? { outcome: "lost", outcome_reason: "ubu1 went away mid-run" } : i === 1 && n > 2 ? { outcome: "stopped", outcome_reason: "consult answered" } : {})) : [run("w_m", "Marvin", 117, null, 0), run("w_r", "Rosa", 60, null, 0)],
   close: to === null ? null : closeOf(i),
 }));
+/** A feature done in three sessions, one criterion left open; two criteria that went elsewhere, one on his words. */
+const DONE_SESSIONS = [["design", "1", 90], ["build", "A", 60], ["review", "1", 30]].map(([kind, label, h], i) => ({ ...SESSIONS[4 + i], ...ss("HLX-38", kind, label), started_at: iso((h + 2) * H), ended_at: iso(h * H), tasks_moved: [], close: { ...closeOf(3), summary: prose(120, i) } }));
 const crit = (n) => ({ section: n > 16 ? "dod" : "ac", n, text: prose(n === 2 ? 989 : 120, n), evidence: n < 10 ? prose(n === 2 ? 980 : 60, n) : null, state: n < 10 ? "checked" : "open", checked_by: null, checked_at: null, casper_gate: n === 12, dropped: null, moved_from: null, rulings: [] });
 const TASKS = many(72, (i) => ({ ...feat(0, i < 60 ? "Done" : "Ready", TITLES[i % 4]), ref: `HLX-57.${i + 1}`, kind: "task", type: "task", parent: "HLX-57", tasks: null }));
-const HISTORY = many(30, (i) => ({ seq: 100 - i, at: iso(i * 300), op: "update", actor: { agent: "Piet", laptop: "ubu1", session: null }, record: { table: "items", ref: i % 2 ? "HLX-57" : "HLX-57.4" }, reason: i % 3 ? null : prose(90, i), undo_of: null, changes: [{ field: "status", old: "Ready", new: "In Progress" }] }));
+const HISTORY = many(30, (i) => ({ seq: 100 + i, at: iso((30 - i) * 300), op: "update", actor: { kind: "agent", who: "Piet@ubu1", role: "lead", worker: null, session: i % 4 === 1 ? ss("HLX-57", "review", "B") : null }, record: { table: "items", ref: i % 2 ? "HLX-57" : "HLX-57.4" }, reason: i % 3 ? null : prose(90, i), undo_of: null, changes: [{ field: "status", old: "Ready", new: "In Progress" }] }));
+const DROPPED = [
+  { ...crit(21), state: "open", evidence: null, dropped: { at: iso(D), by: "Nils@ubu1", reason: "The same as AC 4", moved_to: null } },
+  { ...crit(22), state: "open", evidence: null, dropped: { at: iso(D), by: "Nils@ubu1", reason: "Later", moved_to: "HLX-61 ac #2" }, rulings: [{ act: "move", ref: "Q-7", words: prose(260), where: null, when: null, by: "Nils@ubu1", at: iso(D) }] },
+];
 function itemOf(ref) {
-  const f = [...FEATURES, ...TASKS].find((x) => x.ref === ref) ?? by(57), all = f.ref === "HLX-57";
-  return { item: { ...f, aliases: [], notes: all ? prose(600) : null, plan: all ? prose(900) : null, deps: all ? ["HLX-61"] : [], casper_words: all ? prose(528) : null, description: all ? prose(7137) : null, criteria: all ? many(20, (i) => crit(i + 1)) : [],
-    sessions: all ? SESSIONS.map(({ feature, kind, label, started_at, ended_at }) => ({ feature, kind, label, started_at, ended_at })) : [] }, history: all ? HISTORY : [] };
+  const f = [...FEATURES, ...TASKS].find((x) => x.ref === ref) ?? by(57), all = f.ref === "HLX-57", done = f.ref === "HLX-38", ran = all ? SESSIONS : done ? DONE_SESSIONS : [];
+  const criteria = all ? [...many(20, (i) => crit(i + 1)), ...DROPPED] : done ? many(6, (i) => crit(i + 6)) : many(f.own?.total ?? 2, (i) => ({ ...crit(i + 4), state: f.kind === "task" && !i ? "checked" : "open", evidence: null }));
+  const line = (all ? [...ran].reverse() : ran).map(({ kind, label, started_at, ended_at }) => ({ kind, label, state: ended_at ? "done" : "current", started_at, ended_at }));
+  return { item: { ...f, aliases: [], notes: all ? prose(600) : null, plan: all ? prose(900) : null, deps: all ? ["HLX-61"] : [], casper_words: all ? prose(528) : null, description: all ? prose(7137) : f.kind === "task" ? prose(200) : null, criteria,
+    ...(f.kind === "feature" ? { track: { feature: f.ref, title: f.title, sessions: all ? [...line, { kind: "review", label: "C", state: "planned", started_at: null, ended_at: null }] : line, plan: all || done ? { final: done, by: "Piet@ubu1", at: iso(300) } : null } } : {}),
+    sessions: ran.map(({ feature, kind, label, started_at, ended_at }) => ({ feature, kind, label, started_at, ended_at })) }, history: all ? HISTORY : [] };
 }
 
 // ---------- a project's row and its page ----------
@@ -226,7 +235,7 @@ const WEEKS = {
  * A broker in `state`: "" as on a busy day; "two", "four" and "five" with that many problems; "nothing" on a new account;
  * "hot", the week as it runs out before its reset; "none", a day with no problem at all;
  * "patch", as on a busy day with a permission for a long command too; "long", for one of sixty lines; "led" and "led-older",
- * that one asked of the agent's lead; "no-plan", with no feature's next sessions recorded; "week-…", the week's line as WEEKS has it, with no laptop quiet;
+ * that one asked of the agent's lead; "partial", a feature whose sessions are still read; "no-plan", with no feature's next sessions recorded; "week-…", the week's line as WEEKS has it, with no laptop quiet;
  * "calm", as on a busy day with no laptop quiet, so no banner stands under the band;
  * "reading", which never answers but for the projects; "failed", which refuses every other read, as any does after
  * `fail()`. `ask(frame)` is the frame that answers one of the page's, or null.
@@ -244,7 +253,8 @@ export function world(state = "") {
       case "waits": return bare ? { waits: [], answered: [] } : { waits: WAITS, answered: ANSWERED };
       case "status": return { at: iso(0), since: op.since, projects: these.map((x) => lastDay(x, bare, problems)) };
       case "project": return { ...pageOf(p, bare), ...tracksIn(p) };
-      case "list": return list(op);
+      // A feature's own tasks: the longest has 72, one done has nine, the rest none.
+      case "list": return op.of === "tasks" && !bare ? { items: op.feature === "HLX-57" ? TASKS : op.feature === "HLX-38" ? TASKS.slice(56, 65).map((x) => ({ ...x, status: "Done", ref: x.ref.replace("57", "38") })) : [], total: 0, cursor: null } : list(op);
       case "usage": return usage(op, bare);
       case "usage_day": return usageDay(op);
       case "efficiency": return bare ? NO_EFFICIENCY : EFFICIENCY;
@@ -252,7 +262,7 @@ export function world(state = "") {
       case "library_page": return libraryPage(op);
       case "grants": return { grants: bare ? [] : [{ project: "*", agent: "Wren", laptop: "mbp-1", role: "assistant", read: true, items: "none", fields: [], sessions: false, questions: false, admin: true }] };
       case "get":
-        if (op.session) return { session: SESSIONS.find((x) => x.kind === op.session.kind && x.label === op.session.label) };
+        if (op.session) return { session: [...SESSIONS, ...DONE_SESSIONS].find((x) => x.feature === op.session.feature && x.kind === op.session.kind && x.label === op.session.label) };
         return /^[QA]-/.test(op.ref) ? { question: { ...QUESTION, ref: op.ref, text: WAITS.find((w) => w.ref === op.ref)?.text ?? "Keep `v1`?" } } : itemOf(op.ref);
       // Refused: his words stay in the field.
       case "capture": return null;
@@ -267,7 +277,7 @@ export function world(state = "") {
     fail: () => { failing = true; },
     ask(f) {
       if (f.t === "dashboard") return state === "reading" ? null : { t: "ok", rid: f.rid, result: dashboard };
-      if (f.t !== "board_op" || (state === "reading" && f.op.op !== "projects")) return null;
+      if (f.t !== "board_op" || (state === "partial" && f.op.session) || (state === "reading" && f.op.op !== "projects")) return null;
       const result = failing && f.op.op !== "projects" ? null : answer(f.op);
       return result ? { t: "ok", rid: f.rid, result } : { t: "error", rid: f.rid, code: "unavailable", message: "The board can't be reached." };
     },

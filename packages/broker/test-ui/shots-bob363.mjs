@@ -6,6 +6,7 @@
 //   node test-ui/shots-bob363.mjs              writes the shots, then checks. The repo keeps each at 390, light and dark, and at
 //                                              1440 light (test-ui/shots/BOB-363/); its other widths go to bob363-shots in the
 //                                              system's temporary folder, to be looked at and not committed
+//   node test-ui/shots-bob363.mjs --only needs --width 390 --light    of those only what is this wide, and light
 //   node test-ui/shots-bob363.mjs --check      no shots
 //   node test-ui/shots-bob363.mjs --only needs the shots whose name has "needs", and no checks
 //   node test-ui/shots-bob363.mjs --check --only roadmap   the checks on every address, screen in a state and shot whose name
@@ -139,6 +140,11 @@ const SHOTS = [
   // Step 3: every other screen in the new look, its states, what opens over it.
   ...["usage", "laptops"].map((x) => [`3-${x}`, `#${x}`]),
   ["6-progress", `#project/${KEY}/progress`], ["6-progress-all", `#project/${KEY}/progress`, "", async (page) => { for (const x of [".pwaits .all", ".pdone", ".others > summary"]) await tap(x)(page); }], 
+  // Step 8: a feature's page whole, done, with nothing on it, its states; a session's words opened, one come to by its stop, a criterion and a task opened, a tablet's fold of tasks.
+  ["8-feature", FEATURE], ["8-feature-done", "#feature/helix/HLX-38"], ["8-feature-nothing", "#feature/helix/HLX-62"], ...["reading", "partial", "failed", "again"].map((x) => [`8-feature-${x}`, FEATURE, x]),
+  ["8-feature-session", FEATURE, "", async (page) => { for (const x of [".ran > summary", ".consults > summary", ".moved > summary", '.ctx-btn:has-text("What it found")', '.ctx-btn:has-text("Handoff")', '.ctx-btn:has-text("Context")']) await tap(`#step-review-B ${x}`)(page); }, "#step-review-B"],
+  ["8-feature-came", FEATURE, "", tap(".ft-w .ss li:nth-child(15) a"), "screen"], ["8-feature-criteria", FEATURE, "", tap(".crit-list li:nth-child(2) .cr-more"), ".crits"],
+  ["8-feature-tasks", FEATURE, "", tap("#all-tasks .tasks .tt"), ".ft-tasks"], ["8-feature-history", FEATURE, "", tap(".hist .seg button:nth-child(2)"), ".hist"],
   // Step 7: Roadmap, Features and Triage, his gates, what closes a release; their states.
   ...["roadmap", "features", "triage"].flatMap((x) => [[`7-${x}`, `#project/${KEY}/${x}`], ...["nothing", "reading", "failed"].map((y) => [`7-${x}-${y}`, `#project/${KEY}/${x}`, y])]),
   ["7-roadmap-open", `#project/${KEY}/roadmap`, "", async (page) => { for (const x of ["#rel-R12 .fold button", "#rel-R13 .fold button", "#rel-R13 .goal-more"]) await tap(x)(page); }], ["7-roadmap-again", `#project/${KEY}/roadmap`, "again", null, "screen"], ["7-roadmap-all-done", "#project/harbor/roadmap"],
@@ -147,8 +153,8 @@ const SHOTS = [
   ["7-features-none", `#project/${KEY}/features`, "", async (page) => { await page.locator("#find").fill("zeppelin"); await page.waitForTimeout(200); }, "screen"], ["7-triage-captured", `#project/${KEY}/triage`, "", captured, ".triage li.is-open"],
   // Where each opens, the chosen one in view; the board drawn anew after the tap.
   ["7-features-done", `#project/${KEY}/features`, "", chooseDone, "screen"], ["3-laptops-top", "#laptops", "", null, "screen"],
-  ["3-feature-top", FEATURE, "", null, "screen"], ["3-feature-criteria", FEATURE, "", null, ".crit-list"], ["3-feature-done", "#feature/helix/HLX-38"], ["3-library", "#library/toolshed", "calm"], ...["overview", "architecture", "data", "decisions", "usecases", "ux", "glossary"].map((x) => [`3-library-${x}`, `#library/toolshed/${x}`]),
-  ...[["progress", `#project/${KEY}/progress`], ["feature", FEATURE], ["laptops", "#laptops"], ["usage", "#usage"]].flatMap(([name, hash]) => ["nothing", "reading", "failed"].map((x) => [`${name === "progress" ? 6 : 3}-${name}-${x}`, hash, x])),
+  ["3-library", "#library/toolshed", "calm"], ...["overview", "architecture", "data", "decisions", "usecases", "ux", "glossary"].map((x) => [`3-library-${x}`, `#library/toolshed/${x}`]),
+  ...[["progress", `#project/${KEY}/progress`], ["laptops", "#laptops"], ["usage", "#usage"]].flatMap(([name, hash]) => ["nothing", "reading", "failed"].map((x) => [`${name === "progress" ? 6 : 3}-${name}-${x}`, hash, x])),
   ...[["progress", `#project/${KEY}/progress`], ["laptops", "#laptops"]].map(([name, hash]) => [`${name === "progress" ? 6 : 3}-${name}-cut`, hash, "cut", null, "screen"]),
 ];
 /** What opens on a tap, and states no other look has: gone through as the shots' are, and kept as no picture. */
@@ -183,7 +189,7 @@ async function open(hash, state, width, scheme = "light", from = base) {
 }
 /** Its reads have come and are drawn: no redraw is on its way. */
 async function drawn(page, state, say) {
-  if (state !== "reading" && state !== "failed") await page.waitForFunction(() => document.getElementById("view").childElementCount && !/Reading (the|its|what|who|usage)\b/.test(document.getElementById("view").innerText), null, { timeout: 8000 }).catch(() => fail("still reading", say()));
+  if (!["reading", "failed", "partial"].includes(state)) await page.waitForFunction(() => document.getElementById("view").childElementCount && !/Reading (the|its|what|who|usage)\b/.test(document.getElementById("view").innerText), null, { timeout: 8000 }).catch(() => fail("still reading", say()));
   // A viewer in its frame has said it is ready once the architecture's views can be picked, or the data model's tables are counted.
   if (/#library\/\w+\/(architecture|data)/.test(page.url()) && !state) await page.locator(".vf-act select:enabled, .vf-count:not(:empty)").first().waitFor({ timeout: 8000 }).catch(() => fail("the viewer isn't drawn, so not all of it is checked", say()));
   await page.waitForTimeout(state === "failed" ? 900 : 400);
@@ -293,7 +299,7 @@ const wanted = (name) => !only || name.includes(only);
 if (!check && !same) {
   if (!SHOTS.some(([name]) => wanted(name))) fail("no shot has this in its name", only);
   for (const dir of [out, rest]) await mkdir(dir, { recursive: true });
-  const jobs = SHOTS.filter(([name]) => wanted(name)).flatMap((shot) => [390, 768, 1024, 1440].flatMap((width) => ["light", "dark"].map((scheme) => [shot, width, scheme])));
+  const jobs = SHOTS.filter(([name]) => wanted(name)).flatMap((shot) => [390, 768, 1024, 1440].filter((x) => !arg("--width") || arg("--width") === String(x)).flatMap((width) => ["light", "dark"].filter((x) => !process.argv.includes("--light") || x === "light").map((scheme) => [shot, width, scheme])));
   await each(jobs, async ([name, hash, state = "", first = null, part = null], width, scheme) => {
     const page = await open(hash, state, width, scheme), file = `${name}-${width}${scheme === "dark" ? "-dark" : ""}`;
     if (first) await first(page);
