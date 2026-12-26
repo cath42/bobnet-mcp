@@ -264,7 +264,7 @@ From 960: the week on the band; Problems over the whole width and across the ban
 
 ### Agents, an agent, Efficiency (P `agents.css`; shots 03 to 06)
 
-- **Agents.** Band: "Agents", **‹6› running, ‹1› waiting for the run slot**, and Efficiency as a panel: its share, "Efficiency", "of tokens went to fixes, 30 days". The share only if it is read already, else the panel without it: Agents doesn't start that read. The filter crosses the band's edge. Running as on the Overview; from 960 one line each with its tokens and column heads (today from 900). **Everyone else** in the same rows, two columns from 760.
+- **Agents.** Band: "Agents", **‹6› running, ‹1› waiting for the run slot**, and Efficiency as a panel: its share, "Efficiency", "of tokens went to fixes, 30 days". The share only if it is read already, else the panel without it: Agents doesn't start that read. The second count is the laptops' own, of what is queued for their run slots, a land or a call to run something; it is left out at none, and the whole line while a laptop is quiet or the page is cut off. The filter crosses the band's edge. Running as on the Overview; from 960 one line each with its tokens and column heads (today from 900). **Everyone else** in the same rows, two columns from 760.
 - **An agent.** Band: name, "‹BobNet› · on ‹mbp-1›", the state as a disc and its word, the flags in the band's tones. What waits on him first: an amber-edged card with its **Answer** button, to the same address as today. Then context, tokens, what it's doing. The chart's line `--brand` with a fade under it; over 150k `--you-tint`, over 200k `--bad-tint`. Allow, Deny, Stop, Reset and "Open in Remote Control" stay.
 - **Efficiency.** The share, its line, its bar and the findings with no builder in the first card. The split, the caveat, then the table's card with the lines that open last, as built. Above the average `--you-fill`, below it `--brand` at 45%, too few hatched in `--idle-fill`. Agents' names as the Agents screen writes them, not capitalised.
 
@@ -276,7 +276,7 @@ From 960: the week on the band; Problems over the whole width and across the ban
 - **Buttons.** Phone: under the text, left, the item's own first, then "Show context". From 760: at the right, on the text's first line. `primary` in Holds work up, plain below it.
 - **Answering** opens in the item, over the card's whole width; on a phone the tile goes. The options are rows of at least 52 px, the chosen one with a 2 px `--brand` edge and `--brand-tint`. "recommended" is a chip after the option's words. Then his words, who gets it, Cancel, Send answer. Send is off until there is an answer. "Question edited since you opened this": an amber note above.
 - **A permission:** the command in a dark block, whole and wrapped, over 12 lines cut with **Show all of it**; a diff's lines in green and red with their + and −. The note; what happens; Cancel, Deny (red words), Allow (`primary`).
-- **Allow asks again**, in our dialog instead of the browser's, with the same text and "Allow" and "Cancel". The same for Stop and Reset on an agent, there `danger`. See 2.7, "The browser's own question".
+- **Allow asks again**, in our dialog instead of the browser's, with the same text and "Allow" and "Cancel". **Its command is the one the item shows: all the laptop sent, in the same dark block, cut at the same 12 lines.** When it is cut, that is said *over* the block, right under the title, so no height of screen and no button at the foot can hide it: "This is only the start of the command." with **Show all of it**, 44 px, which opens it there; opened: "This is the whole command. Scroll to read it to its end." with **Show less of it**. When the laptop cut it, the line under those says always: "Cut at the laptop: too long to send whole." It never says what the page behind it shows. The same for Stop and Reset on an agent, there `danger`. See 2.7, "The browser's own question".
 - **Answered from here today:** from 1100 px a second column at the right; under that, last. A done disc, or `minus` for denied; the question muted, his words as a quote, Undo while it can be.
 
 ### A project's page (P `project.css`; shots 14 to 19)
@@ -369,10 +369,11 @@ One shape for each, whatever the screen:
 | **Reading** | The shape of what comes, in `--track`, with a slow shimmer: rows of 64 px, as many as is usual (3, 4, 6). The section's name stays, without a count | "Reading …" as today, for a screen reader and in the page's text. **Seen as words too on Progress, a feature and the library**: the longest feature took 7 to 10 seconds on the real board |
 | **Failed** | A card, `cloud` in `--bad-tint`, `role="alert"` | "**‹What› couldn't be read**", the reason as it came, Retry. Never a count, never "none" |
 | **Read once, failed again** | What was read stays; the failed card above it, once | "**The board couldn't be read again.** What is shown is from ‹04:22›." |
+| **Failed, on two screens** | The Overview: one banner, "**Board unavailable**", the reason, Retry, which reads all of it again; each part its own line, without one. Needs you: one card, first in the list, where its items would be, and no banner over it; what laptops ask stands under it, **its headings without a count** | Needs you: "**What waits on you couldn't be read**", the reason, Retry. "Board unavailable" stays for the other screens whose whole board read failed, and on Needs you when only the projects' names did |
 | **Cut off** | The banner, `cloud`, red, once, first under the band or tabs | "**BobNet can't be reached.** This is from ‹04:22›." Not the prototype's "Can't reach BobNet since", and no Retry: it does that itself |
 | **Refused** (a gate, an answer, a capture) | The toast, `alert` | The board's own reason. What he typed stays |
 
-- **On the Overview, Agents and Needs you cut off has no banner**: each part says it under its card, "This is from ‹04:22›.", small, `--muted`, with a 16 px `cloud`. The prototype's banner on the Overview isn't built.
+- **On the Overview, Agents and Needs you cut off has no banner**: each part says it under its card, "This is from ‹04:22›.", small, `--muted`, with a 16 px `cloud`; never "Last updated ‹20 min› ago". **Needs you says it in the band too, in the place of its counts**: its list is 4,000 px on a phone, and he answers from the top of it. The same words when the board was read once and then failed. The prototype's banner on the Overview isn't built.
 - Several banners stand under each other, 8 px apart, cut off first. Only the first crosses the band's edge.
 
 | Screen | Nothing | Reading | Failed |
@@ -444,6 +445,8 @@ What a restyle breaks without anyone seeing it. The reviewer goes through this l
 **While the page redraws itself** (every report, several times a minute)
 - The answer box keeps focus and caret; so does the find field, whose field is never redrawn; so does any control with `data-fk`. New controls that act get a `data-fk`.
 - No redraw while he writes an answer or a rule, has a list open, or points at a chart (`scheduleRender`, `holdRender`). **The forms keep the classes `answer` and `rule-form`**: that is how it knows.
+- **What he is at stays where it is on the screen**, whatever comes in or goes above it. On Needs you a draw notes where one item stands and scrolls by the difference after it: the one whose form is open; else the one the address names, until he scrolls; else, once the page is scrolled, the first in sight. At the top of the page with nothing open, nothing is held.
+- What the page itself gives the focus to keeps it over a redraw, an opened request's text too: it has a `data-fk`. A link without one has it back by its address.
 - What he opened stays open over a redraw, a tab and a reload (`state.whole`, `state.open`, `sessionStorage`). A new fold uses `details()` or `fold()`.
 - A sideways scroller keeps its place (new, 2.2). A library frame is never moved in the page: it would load again (2.2, the page's frame).
 - An answer being sent can't be sent twice; its button stays off.
@@ -472,7 +475,7 @@ What a restyle breaks without anyone seeing it. The reviewer goes through this l
 - They find things by class (`.answer-btn`, `.seg`, `.l-t`, `.badge`, `.id`, `.back`, `.pj`, `.of`, `.steps`, …). **Keep a class that a test names and add the new one beside it.** A test's selector isn't changed to make it pass.
 - What may change in them, and only this: ages (step 1), a session's "need: …" and what the tables become (steps 6 to 8), the browser's own question (step 5), and `#rules`, which stops leading to `#laptops` (step 9).
 
-**The browser's own question.** `act()` asks with `confirm()`, which stops everything until he answers. Ours doesn't. So: ask first, then call `act()` without its text. When he says yes, look the button up again, it may have been redrawn, and if the request has gone meanwhile say so ("‹Howard›'s request is no longer waiting") and send nothing. Cancel, Escape and a tap outside all mean no, and leave his note as it was. Ten places in the tests (nine in `dashboard.test.ts`, one in `agents.test.ts`) stand in for `confirm()`; they press our button instead and check the same words.
+**The browser's own question.** `act()` asks with `confirm()`, which stops everything until he answers. Ours doesn't. So: ask first, then call `act()` without its text. When he says yes, look the button up again, it may have been redrawn, and if the request has gone meanwhile say so ("‹Howard›'s request is no longer waiting") and send nothing. Cancel, Escape and a tap outside all mean no, and leave his note as it was. Ten places in the tests (nine in `dashboard.test.ts`, one in `agents.test.ts`) stand in for `confirm()`; they press our button instead and check the same words. One line differs, the one about a cut command: 2.3, Needs you.
 
 **Print, zoom, themes:** at 200% zoom and at 320 px nothing scrolls sideways but tables, charts and choices inside their own box. Dark follows the device.
 
@@ -524,3 +527,10 @@ From step 3's review (BOB-411, `review-step-3.md`):
 - The band says "Overview" until step 4.
 - An open release that isn't the current one has the tone of what is planned, a ring; in its chip grey, "open", no icon. The current one says only "current".
 - Working never turns: its disc is still everywhere, CI too.
+
+From the review of steps 4 and 5 (BOB-412, `review-step-5.md`):
+
+- Agents' band counts the runs that wait for the run slot, as the laptops report them.
+- The question before Allow holds the whole command, folded at 12 lines, and says over it when it is cut.
+- Needs you says one thing once when it couldn't be read, and from when it is, at its top, when cut off.
+- What he is at on Needs you doesn't move when the board's items come in.
