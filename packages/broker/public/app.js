@@ -1951,7 +1951,7 @@ function needItem(x, { compact = false, page = false, project = true } = {}) {
   return h("li", { id: `w-${id}`, class: `need${open ? " open" : ""}${compact ? " compact" : ""}`, dataset: { id, ref: p ? p.id : w.ref, kind: p ? "permission" : w.kind, blocking: String(!!x.blocking), tier: tierOf(x), ...(all ? { cmd: "all" } : {}) } },
     h("span", { class: "n-b" }, ui.kind(st, label), w ? h("span", { class: "id" }, w.ref) : null),
     h("span", { class: "l-h" },
-      h("span", { class: "l-t", id: `t-${id}`, role: "button", tabindex: "0", "aria-expanded": String(open), title: open ? null : "Show all",
+      h("span", { class: "l-t", id: `t-${id}`, "data-fk": `t/${id}`, role: "button", tabindex: "0", "aria-expanded": String(open), title: open ? null : "Show all",
         // Not while he is selecting the text to copy it.
         onclick: () => { if (!String(getSelection() ?? "")) toggle(); },
         onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); $(`t-${id}`)?.focus(); } } }, h("span", { class: `l-c${w && said.length > 400 ? " long" : ""}` }, text)),
@@ -2086,6 +2086,7 @@ function viewNeeds() {
 /** `#needs/<ref>[?project=<key>]` names an ask: whatever project was picked, it is listed, and scrolled to once. */
 function needsAddress() {
   state.needsScroll = viewName() === "needs" ? hashPath()[1] || null : null;
+  named = null;
   if (state.needsScroll) state.waitsProject = "all";
 }
 function needsScroll() {
@@ -2095,6 +2096,32 @@ function needsScroll() {
   if (!el) return;
   state.needsScroll = null;
   underHeader(el);
+  named = { id: el.id, y: window.scrollY };
+}
+/** The ask the address names, once scrolled to, and where the page stood then: his until the page stands elsewhere, which is his scrolling. */
+let named = null;
+/** Which Needs you was drawn last: its address and the project picked. Another one starts anew. */
+let needsDrawn = null;
+const needsNow = () => (viewName() === "needs" ? `${location.hash} ${state.waitsProject}` : null);
+/**
+ * What he is at on Needs you keeps its place on the screen over a draw, whatever comes in or goes above it (BOB-363 2.7). Called
+ * before one; what it gives is called after it. That is the ask whose form is open, else the one the address names until he
+ * scrolls, else, once the page is scrolled, the first in sight. One that is gone after the draw holds nothing: the next does.
+ */
+function holdNeeds() {
+  const now = needsNow(), same = now !== null && now === needsDrawn;
+  needsDrawn = now;
+  if (!same) return () => {};
+  const y = window.scrollY, top = document.querySelector("header").getBoundingClientRect().bottom;
+  if (named && Math.abs(y - named.y) > 1) named = null;
+  const seen = [...$("view").querySelectorAll("li.need")].map((el) => ({ id: el.id, at: el.getBoundingClientRect() })).filter(({ at }) => at.bottom > top && at.top < window.innerHeight);
+  const first = [state.answering && `w-${state.answering.id}`, named?.id].map((id) => seen.find((x) => x.id === id)).filter(Boolean);
+  const held = first.length || y > 0 ? [...first, ...seen] : [];
+  return () => {
+    const it = held.find((x) => $(x.id)), by = it ? $(it.id).getBoundingClientRect().top - it.at.top : 0;
+    if (Math.abs(by) > 0.5) window.scrollBy({ top: by, behavior: "instant" });
+    if (named) named.y = window.scrollY;
+  };
 }
 /** An ask the address names with its project and that no longer waits: what it was and what he said. A held feature's problem leads here (BOB-374). */
 function namedAsk() {
@@ -3758,22 +3785,33 @@ function render() {
   const box = document.activeElement?.closest?.("form.answer") ? document.activeElement : null;
   const at = box?.selectionStart;
   // So does a control that names itself (a graph's bar, its detail's buttons): a live frame must not take the keyboard's place.
-  const fk = document.activeElement?.getAttribute?.("data-fk");
-  const els = draw().filter(Boolean);
+  const fk = document.activeElement?.getAttribute?.("data-fk"), unkeyed = fk ? null : focusPlace();
+  const els = draw().filter(Boolean), hold = holdNeeds();
   keepSegs(() => drawView(els));
   drawnLate = lateNow();
   // Before the focus goes back: its line can have it.
   agentViews.drawn();
   measureAsks();
+  hold();
   usageScroll();
   needsScroll();
   placeScroll();
   if (fk && keyed(fk)) focusKey(fk);
   else if (box) {
     const again = $("view").querySelector("form.answer textarea");
-    again?.focus();
+    again?.focus({ preventScroll: true });
     if (again && at !== undefined && at !== null) again.setSelectionRange(at, at);
-  }
+  } else unkeyed?.()?.focus({ preventScroll: true });
+}
+/** Where the focus is on a link or a fold's line that has no `data-fk`: the link by its address, the line by its place in its item. What stands there after a draw, or null. */
+function focusPlace() {
+  const on = document.activeElement, view = $("view");
+  if (!view.contains(on)) return null;
+  const href = on.getAttribute("href"), item = on.closest("[id]").id;
+  const alike = href !== null ? () => [...view.querySelectorAll("a[href]")].filter((a) => a.getAttribute("href") === href)
+    : on.tagName === "SUMMARY" ? () => [...($(item)?.querySelectorAll("summary") ?? [])] : null;
+  const n = alike?.().indexOf(on);
+  return alike && (() => (on.isConnected ? null : alike()[n] ?? null));
 }
 /**
  * Puts a view's elements in the page. One that is there already and holds a viewer's frame (the library's diagrams)

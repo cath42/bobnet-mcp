@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { $, click, go, iso, open, project, refuse, sent, settle, snapshot, text, texts, view, worker, world } from "./page.ts";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { $, changed, click, FakeSocket, go, iso, open, project, refuse, report, sent, settle, snapshot, text, texts, view, worker, world } from "./page.ts";
 
 // Needs you as BOB-405 has it (design/BOB-363/spec.md, 2.3 and 2.4): the band's line, what an ask holds, a command opened,
 // and nothing read yet or couldn't be. What it says of each ask, its forms and its answers are in dashboard.test.ts.
@@ -52,6 +52,128 @@ describe("the band's line", () => {
     await click(view().querySelector(".needs-page [role=alert] button"));
     await settle();
     expect([sent("waits").length, band()]).toEqual([before + 1, "Nothing waits on you."]);
+  });
+});
+
+describe("what he is at stays where it is over a draw (2.7)", () => {
+  /** Each ask 200 px high, 500 with its form, under a header of 100 and a band of 100, with 300 under the last; the page scrolls as he and the page say, to its end. */
+  const laid = async (f: () => Promise<void>) => {
+    const rect = Element.prototype.getBoundingClientRect, by = window.scrollBy, y = Object.getOwnPropertyDescriptor(window, "scrollY");
+    let at = 0;
+    const high = (el: Element) => (el.querySelector("form.answer") ? 500 : 200), end = () => Math.max(0, [...document.querySelectorAll("li.need")].reduce((sum, el) => sum + high(el), 500) - window.innerHeight);
+    Object.defineProperty(window, "scrollY", { configurable: true, get: () => at, set: (v: number) => { at = v; } });
+    window.scrollBy = ((x: number | { top: number }, top?: number) => { at = Math.min(end(), Math.max(0, at + (typeof x === "object" ? x.top : top!))); }) as typeof window.scrollBy;
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      if (this.tagName === "HEADER") return { top: 0, bottom: 100 } as DOMRect;
+      const all = [...document.querySelectorAll("li.need")], n = all.indexOf(this);
+      if (n < 0) return rect.call(this);
+      const top = 200 + all.slice(0, n).reduce((sum, el) => sum + high(el), 0) - at;
+      return { top, bottom: top + high(this) } as DOMRect;
+    };
+    try { await f(); } finally {
+      Element.prototype.getBoundingClientRect = rect;
+      window.scrollBy = by;
+      y ? Object.defineProperty(window, "scrollY", y) : delete (window as unknown as Record<string, unknown>)["scrollY"];
+    }
+  };
+  const scroll = (to: number) => { (window as unknown as { scrollY: number }).scrollY = to; };
+  const el = (ref: string) => view().querySelector(`li.need[data-ref="${ref}"]`)!, top = (ref: string) => el(ref).getBoundingClientRect().top;
+  const OLDER = ["Q-1", "Q-2", "Q-3"].map((ref) => wait(ref, HOLDING));
+  /** The board's answer held back until `answered`. */
+  const slow = async (hash = "#needs") => {
+    delete world.reads["waits"];
+    world.laptops = [{ laptop: "mbp-1", at: iso(0), snapshot: snapshot([luigi], { pending: [ask("ls")] }) }];
+    await open(hash);
+  };
+  const answered = async (now: unknown[] = OLDER) => {
+    const f = sent("waits").at(-1)!;
+    FakeSocket.last.frame({ t: "ok", rid: f.rid, result: { waits: now, answered: [] } });
+    await settle();
+  };
+
+  it("the one whose form is open, its items coming in above it; the focus comes back and moves nothing", () => laid(async () => {
+    await slow();
+    await click(el("r_1").querySelector(".answer-btn"));
+    // Its top comes under the header, as far as the page can.
+    const was = top("r_1");
+    const focused = vi.spyOn(HTMLElement.prototype, "focus");
+    await answered();
+    expect([texts("li.need .id").length > 3, top("r_1"), window.scrollY > 0]).toEqual([true, was, true]);
+    expect(focused.mock.calls.every(([how]) => how?.preventScroll)).toBe(true);
+    focused.mockRestore();
+    expect((document.activeElement as HTMLElement).dataset["fk"]).toBe("t/perm/mbp-1/r_1");
+  }));
+
+  it("the one the address names, until he scrolls; then the first in sight", () => laid(async () => {
+    await slow("#needs/r_1");
+    // Alone, the page is too short to bring it under the header: it is at the page's top, where nothing else is held.
+    const was = top("r_1"), later = [wait("Q-7"), wait("Q-8")];
+    expect([was, window.scrollY]).toEqual([200, 0]);
+    await answered([...OLDER, ...later]);
+    expect(top("r_1")).toBe(was);
+    waits = [wait("Q-0", { ...HOLDING, since: iso(90) }), ...OLDER, ...later];
+    world.reads["waits"] = () => ({ waits, answered: [] });
+    changed("bobnet");
+    await settle(1000);
+    expect([top("r_1"), texts("li.need").length]).toEqual([was, 7]);
+    // He goes up to Q-3 and Q-2, with r_1 still in sight: Q-2 is the first, and one that comes in under it moves r_1, not it.
+    scroll(window.scrollY - 350);
+    const first = top("Q-2");
+    waits = [...waits, wait("Q-9", { ...HOLDING, since: iso(30) })];
+    changed("bobnet");
+    await settle(1000);
+    expect([top("Q-2"), top("r_1")]).toEqual([first, was + 350 + 200]);
+  }));
+
+  it("once the page is scrolled, the first in sight; one that is gone holds nothing, the next does", () => laid(async () => {
+    await slow();
+    world.reads["waits"] = () => ({ waits, answered: [] });
+    await answered();
+    scroll(250);
+    const at = [top("Q-1") + 200 > 100, top("Q-2")];
+    expect(at).toEqual([true, 150]);
+    waits = [wait("Q-0", { ...HOLDING, since: iso(90) }), ...OLDER];
+    changed("bobnet");
+    await settle(1000);
+    expect([top("Q-2"), window.scrollY]).toEqual([150, 450]);
+    waits = waits.filter((w) => (w as { ref: string }).ref !== "Q-1");
+    changed("bobnet");
+    await settle(1000);
+    expect([top("Q-2"), window.scrollY]).toEqual([150, 250]);
+    // Another project picked is another list: it isn't scrolled to where one of them went.
+    await click([...view().querySelectorAll(".seg button")].find((b) => b.textContent!.startsWith("BobNet")));
+    expect(window.scrollY).toBe(250);
+  }));
+
+  it("at the top with nothing open, nothing: what comes in is seen", () => laid(async () => {
+    await slow();
+    await answered();
+    expect([window.scrollY, top("Q-1"), top("r_1")]).toEqual([0, 200, 800]);
+  }));
+});
+
+describe("the focus over a draw (2.7)", () => {
+  const again = async () => { const was = document.activeElement; report("mbp-1", world.laptops[0]!.snapshot); await settle(); expect(was!.isConnected).toBe(false); };
+  it("an opened request's text, a link by its address and which of those it is, a fold's line in its item keep it", async () => {
+    waits = [wait("Q-1", HOLDING), wait("Q-2", { ...HOLDING, edits: [{ seq: 4, at: iso(5), by: "Mario@mbp-1", reason: null, changes: [{ field: "text", old: "Keep?", new: "Keep it?" }] }] })];
+    await open("#needs");
+    await click(view().querySelector('[data-ref="Q-2"] .l-t'));
+    for (const sel of ['[data-ref="Q-2"] .l-t', '[data-ref="Q-2"] .l-m a', '[data-ref="Q-2"] summary']) {
+      const it = () => view().querySelector<HTMLElement>(sel)!;
+      expect([sel, !!it()]).toEqual([sel, true]);
+      it().focus();
+      await again();
+      expect([sel, document.activeElement === it()]).toEqual([sel, true]);
+    }
+  });
+  it("and it is given to nothing when it was on nothing, or its link is gone", async () => {
+    waits = [wait("Q-1", HOLDING)];
+    await open("#needs");
+    view().querySelector<HTMLElement>(".l-m a")!.focus();
+    waits = [];
+    changed("bobnet");
+    await settle(1000);
+    expect(document.activeElement).toBe(document.body);
   });
 });
 
