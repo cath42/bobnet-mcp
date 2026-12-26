@@ -103,12 +103,27 @@ The first that is true, from the top:
 
 | State (shots) | When | Words | Drawing |
 |---|---|---|---|
-| no reading (17) | no laptop has a reading whose reset is still ahead | **This week** **No reading yet** **it comes with the next run on a laptop** | Words only: no bar, percentages or age, since the reset isn't known either |
+| no reading (17) | no laptop has a reading whose reset is still ahead | **This week** **No reading yet** **it comes with the next run on a laptop**, or in its place who doesn't send it (below) | Words only: no bar, percentages or age, since the reset isn't known either |
 | used up (18) | `used` is 1 or more | **This week** **Used up** **until ‹Sat 09:00›**, **‹100›% used**, **‹73›% of the week gone**, **read ‹4 min› ago** | The verdict and the part past the mark are red. The bar stops at its end; the figure is the one read, 104% too |
 | too early (16) | `elapsed` under 12 h | **This week** **Too early to say** **a forecast comes after the week’s first 12 hours**, **‹6›% used**, **‹4›% of the week gone**, **read ‹4 min› ago** | The verdict in the text colour. The bar in one colour, also past the mark: amber would be a verdict |
-| hot, on pace | the rest | as approved | as approved |
+| **old**, hot (BOB-422) | read over 30 min ago, `used` over how much of the week is gone now, and 12 h or more of it gone now | **This week** **Running hot** **at least ‹65›% used, read ‹9 h› ago: runs out before the reset**, **‹40›% of the week gone** | Amber, as hot. No time it runs out. The bar's end fades |
+| **old** (BOB-422) | read over 30 min ago, all others | **This week** **At least ‹15›% used** **read ‹9 h› ago, it may be higher now**, **‹30›% of the week gone** | No verdict: no colour, no forecast, no "Too early". The bar's end fades |
+| too early, hot, on pace | read within 30 min | as above, as approved | as above, as approved |
 
 All of them go to Usage, where the same line stands on top.
+
+**An old reading (BOB-422).** What was read hours ago was shown as if it were now: 15% while Claude said 23%. Within a week the share only grows, so an old one is an "at least".
+
+- **Old** is now less `read_at` over 30 minutes, by the broker's clock. It turns on an open page too, not only when a report comes. "Used up" stays used up, whatever its age: its row is above.
+- **Hot is judged against now**, not against when it was read: 20% used is hot on the first day and isn't on the fifth. 12 hours too.
+- **The percent is rounded as today, not down.** It is sent with two decimals, so nothing is lost; rounding down would show 29% as 28% (0.29 × 100 is 28.99…). At 0%: **Not known now**, **under 1% used when last read, ‹9 h› ago**, never "At least 0%".
+- In both the reading's age is in the sentence, so "read ‹9 h› ago" at the side and "‹15›% used" under the bar are left out.
+- `data-state` is `old`, or `hot` with `data-old`.
+- **The bar:** solid to the figure, its right end square; then a fade that starts there, under the mark: `left` the figure, `width: min(24px, 100% - the figure)`, `linear-gradient(90deg, ‹fill›, transparent)`, opacity .5. The fill: old, `--on-band` on the band and `--brand` on Usage's card, solid part too; old and hot, the colour of the part past the mark (`--wk-past`, `--you-fill`). The same at every width, light and dark.
+- **Who doesn't send it.** Only with an old reading or none, and not while the page is cut off: a laptop that reports, has agents running and whose report has no `weekly` at all (absent, not null). After the sentence: **. ‹mbp-1› doesn’t send its reading yet: older release**, or **. ‹mbp-1› and ‹mini-1› don’t send their readings yet: older release**. With no reading it takes the place of "it comes with the next run on a laptop". Not "send it": after "before the reset" that would be the reset.
+- **Usage's card** says and draws the same. From 960 px, when old, its columns are `minmax(0, 1fr) minmax(240px, 1fr)`: with nothing at the side the long sentence would leave the bar 240 px beside an empty column.
+
+Tried in the page with these words, 390 (light and dark), 1024 and 1440, the Overview and Usage: nothing scrolls sideways. At 390 the verdict is on one line; the sentence takes two, and three when it is hot and two laptops don't send. The card's new columns I didn't try.
 
 ### An agent
 
