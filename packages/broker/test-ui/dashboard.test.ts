@@ -594,13 +594,14 @@ describe("the roadmap from the board, and Casper's gates (BOB-7)", () => {
     await opened();
     const head = $("feature-head");
     expect(head.classList.contains("is-open")).toBe(true);
-    expect(head.textContent).toContain("BOB-7BobNetR1 Central backlog view");
+    expect(head.textContent).toContain("BOB-7 in R1 Central backlog view, BobNet");
     expect(head.querySelector("h2")!.textContent).toBe("Who may write what");
-    expect(head.querySelector(".stands")!.textContent).toBe("7 of 10 criteria left");
-    expect(head.textContent).toContain("nobody on it now");
+    expect([...view().querySelectorAll(".h-f li")].map((x) => x.textContent)).toEqual(["3 of 10criteria met", "0sessions"]);
+    expect(head.textContent).toContain("going on now");
+    expect(head.textContent).not.toContain("on it");
     await go("#feature/bobnet/BOB-1");
     await opened();
-    expect($("feature-head").querySelector(".stands")!.textContent).toBe("done");
+    expect(view().querySelector(".ft-w .stands")!.textContent).toBe("done");
     await go("#feature/bobnet/BOB-99");
     await opened();
     // The band names its way back and the id, and claims nothing of it; under it that one card and nothing else.
@@ -2105,9 +2106,11 @@ describe("the steps view: a feature's sessions, outcomes and tasks (BOB-4)", () 
   it("opens on #feature/<project>/<id>, its sessions in the order they ran, the next step last and dashed and as a banner (#1)", () => {
     const steps = [...view().querySelectorAll(".steps > li.step:not(.next)")];
     expect(steps.map((s) => `${s.querySelector(".kind")!.textContent} ${s.querySelector(".top b")!.textContent} ${s.querySelector(".badge")!.textContent}`))
-      .toEqual(["design A closed", "build A closed", "review 1 closed", "build Fixes running"]);
-    expect(steps[0]!.querySelector(".when")!.textContent).toMatch(/ to .*, 1\sh\s40\smin$/);
-    expect(steps[3]!.querySelector(".when")!.textContent).toMatch(/^since /);
+      .toEqual(["design A closed", "build A closed", "review 1 closed", "build Fixes going on now"]);
+    expect((steps[0]!.querySelector(".when") as HTMLElement).title).toMatch(/ to .*, 1\sh\s40\smin$/);
+    expect(steps[0]!.querySelector(".when")!.textContent).toMatch(/^\w{3} \d+ \w{3}$/);
+    expect((steps[3]!.querySelector(".when") as HTMLElement).title).toMatch(/^since /);
+    expect(steps[3]!.querySelector(".when")!.textContent).toMatch(/^open for 1\sh$/);
     const next = view().querySelector(".steps > li.step.next")!;
     expect(next).toBe(view().querySelector(".steps")!.lastElementChild);
     expect(next.querySelector(".top")!.textContent).toBe("Nexta review session");
@@ -2127,13 +2130,14 @@ describe("the steps view: a feature's sessions, outcomes and tasks (BOB-4)", () 
 
   it("gives a closed session's outcome in one line from its close, tokens last and muted, then its summary and links (#2, #7, #8)", () => {
     const [design, build, review] = [...view().querySelectorAll(".steps > li.step")];
-    expect([...review!.querySelector(".outcome")!.children].map((x) => x.textContent)).toEqual(["need: casper (Q-7)", "0 blockers · 1 major", "1 sent back", "moved 1 task", "1.5M tokens"]);
+    expect([...review!.querySelector(".outcome")!.children].map((x) => x.textContent)).toEqual(["needed an answer from you (Q-7)", "1 major", "1 sent back", "moved 1 task"]);
     expect(review!.querySelector(".outcome .need")!.getAttribute("data-need")).toBe("casper");
-    expect(review!.querySelector(".outcome > :last-child")!.className).toBe("muted");
-    expect([...build!.querySelector(".outcome")!.children].map((x) => x.textContent)).toEqual(["need: none", "0 blockers · 0 majors", "2 minors fixed", "closed 1 task", "5.0M tokens"]);
+    expect(review!.querySelector(".outcome b")!.textContent).toBe("1 major");
+    expect([review!, build!].map((x) => [x.querySelector(".top .tok")!.textContent, x.querySelector(".top .tok")!.classList.contains("muted")])).toEqual([["1.5M tokens", true], ["5.0M tokens", true]]);
+    expect([...build!.querySelector(".outcome")!.children].map((x) => x.textContent)).toEqual(["needed nothing", "2 minors fixed", "closed 1 task"]);
     expect(build!.querySelector(".sub")!.textContent).toBe("Built the chain.");
-    const links = [...build!.querySelectorAll(".links > *")].map((x) => x.textContent);
-    expect(links).toEqual(["No handoff", "Close abcdef1", "Remote Control ↗", "Context per call · 5 calls"]);
+    const links = [...build!.querySelectorAll(".links > .fos > details > summary, .links > .fos > :not(details), .links > :not(.fos)")].map((x) => x.textContent);
+    expect(links).toEqual(["Who ran 2", "Tasks moved 2", "No handoff", "Context 5 calls", "Closed at abcdef1", "Remote Control"]);
     expect(build!.querySelector('.links a[href="https://claude.ai/code/s_9"]')).not.toBeNull();
     // The handoff the close stored opens in the card; its path is on the link.
     const hand = [...design!.querySelectorAll(".links button")].find((b) => b.textContent === "Handoff") as HTMLButtonElement;
@@ -2146,16 +2150,18 @@ describe("the steps view: a feature's sessions, outcomes and tasks (BOB-4)", () 
   it("lists under each session the tasks it moved, with the status it left and criteria now; the rest in no session yet; all as the board has them (#3)", () => {
     const steps = [...view().querySelectorAll(".steps > li.step")];
     const moved = steps[1]!.querySelector("details.moved")!;
-    expect(moved.querySelector("summary")!.textContent).toBe("Tasks it moved (2)");
+    expect(moved.querySelector("summary")!.textContent).toBe("Tasks moved 2");
     expect(moved.hasAttribute("open")).toBe(false);
     expect([...moved.querySelectorAll(".tasks li")].map((li) => `${li.querySelector(".id")!.textContent} ${li.querySelector(".badge")!.textContent} ${li.querySelector(".ac")!.textContent}`)).toEqual(["BOB-41 Done 2/2", "BOB-42 In Review 0/3"]);
-    // The latest session's list is open; a running one lists the tasks it is on.
+    // One that left every task Done says it closed them.
+    expect(steps[2]!.querySelector("details.moved > summary")!.textContent).toBe("Tasks moved 1");
+    // A session going on has its list open; it has the tasks it is on.
     const fixes = steps[3]!.querySelector("details.moved")!;
     expect(fixes.hasAttribute("open")).toBe(true);
-    expect(fixes.querySelector("summary")!.textContent).toBe("Tasks it is on (2)");
-    expect(view().querySelector(".loose")!.textContent).toContain("In no session yet");
-    expect([...view().querySelectorAll(".loose .tasks li .id")].map((x) => x.textContent)).toEqual(["BOB-44"]);
-    expect($("all-tasks").querySelector("summary")!.textContent).toBe("All 4, as the board has them now");
+    expect(fixes.querySelector("summary")!.textContent).toBe("Tasks it is on 2");
+    expect([...view().querySelectorAll(".tasks li")].filter((li) => li.querySelector(".no-s")).map((li) => `${li.querySelector(".id")!.textContent} ${li.querySelector(".no-s")!.textContent}`)).toEqual(["BOB-44 in no session yet"]);
+    // One list, open: there are under a dozen.
+    expect($("all-tasks").querySelector("summary")).toBeNull();
     expect([...$("all-tasks").querySelectorAll(".tasks li")].map((li) => li.querySelector(".badge")!.textContent)).toEqual(["Done", "In Progress", "Ready", "Draft"]);
   });
 
@@ -2164,7 +2170,7 @@ describe("the steps view: a feature's sessions, outcomes and tasks (BOB-4)", () 
     expect(now.querySelectorAll(".a-line")).toHaveLength(1);
     const line = now.querySelector(".a-line")!;
     expect(line.querySelector(".l-who")!.textContent).toBe("Luigi luigi · waits on CI · 700k tokens");
-    expect(line.querySelector(".l-m")!.textContent).toBe("Fixes › BOB-42BOB-42 title · BOB-43BOB-43 title");
+    expect(line.querySelector(".l-m")!.textContent).toBe("Fixes BOB-42BOB-42 title · BOB-43BOB-43 title");
     const rows = [...$("all-tasks").querySelectorAll(".tasks li.on")];
     expect(rows.map((li) => li.querySelector(".id")!.textContent)).toEqual(["BOB-42", "BOB-43"]);
     // One state per agent, everywhere; the session by its step name (spec, BOB-4 as built).
@@ -2182,7 +2188,7 @@ describe("the steps view: a feature's sessions, outcomes and tasks (BOB-4)", () 
     await answer();
     const lines = [...view().querySelectorAll(".runw")];
     expect(lines).toHaveLength(2); // On it now, and the running session's agent line
-    expect(lines[0]!.textContent).toBe("Waiting on CI · 12\u00a0min · CI › e2e (staging) ↗ · github-actions, cath42/bobnet-mcp, v2 · usually about 20\u00a0min");
+    expect(lines[0]!.textContent).toBe("Waiting on CI · 12\u00a0min · CI e2e (staging) · github-actions, cath42/bobnet-mcp, v2 · usually about 20\u00a0min");
     expect(lines[0]!.querySelector("a")!.getAttribute("href")).toBe("https://github.com/cath42/bobnet-mcp/actions/runs/4812");
     expect(view().textContent).not.toContain("run slot on mbp-2");
   });
@@ -2214,7 +2220,7 @@ describe("the steps view: a feature's sessions, outcomes and tasks (BOB-4)", () 
     const row = line().querySelector(".a-detail")!;
     // worked: 25m at the fixture's `now`, more once a slow suite has run past a minute
     expect(row.querySelector(".muted")!.textContent).toMatch(/^opus · high · mbp-2 · worked 2\d\smin · context 9k · 2 calls$/);
-    expect(row.querySelector(`a[href="${remote}"]`)!.textContent).toBe("Open in Claude ↗");
+    expect(row.querySelector(`a[href="${remote}"]`)!.textContent).toBe("Open in Claude");
     expect([...row.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Context per call", "Stop", "Reset"]);
     ([...row.querySelectorAll("button")].find((b) => b.textContent === "Stop") as HTMLButtonElement).click();
     expect(asking()).toBe("Stop Luigi (w_l)?\n\nIt is interrupted, then ended.");
@@ -2235,7 +2241,8 @@ describe("the steps view: a feature's sessions, outcomes and tasks (BOB-4)", () 
     FakeSocket.last.frame({ t: "board_changed", project: "bobnet", seq: 91, refs: [] });
     await answer([{ project: "bobnet", kind: "question", ref: "Q-7", feature: "BOB-4", text: "Ship it with one major?", recommended: { key: "a", text: "Fix it first" },
       holds: { items: ["BOB-4"], sessions: [] }, waiting_sessions: [], needed_before: null, asked_by: "Toad@mbp-1", since: iso(200), blocking: true }]);
-    expect(view().querySelector(".next-banner")!.textContent).toBe("Next: waits on youQ-7 · Ship it with one major?");
+    expect(view().querySelector(".next-banner")!.textContent).toBe("Waits on youQ-7 · Ship it with one major?Answer");
+    expect(view().querySelector("a.next-banner")!.getAttribute("href")).toBe("#needs/Q-7");
     const next = $("next");
     expect(next.textContent).toBe("NextWaits on youQ-7 Ship it with one major?Recommended: Fix it first");
     // Amber means "you".
@@ -2265,13 +2272,9 @@ describe("the steps view: a feature's sessions, outcomes and tasks (BOB-4)", () 
     expect($("next").querySelector(".edits")).toBeNull();
   });
 
-  it("folds its history to a count, and opens it newest first in words, with reasons, take-backs, the import and its tasks (BOB-14 #5)", async () => {
-    const btn = () => view().querySelector(".hist-btn") as HTMLButtonElement;
-    expect(btn().textContent).toMatch(/^History · 56 changes since \d+ \w{3}$/);
-    btn().click();
-    await settle();
+  it("shows its history's last five, newest first, in words, then all of it, with reasons, take-backs, the import and its tasks (BOB-14 #5)", async () => {
     const lines = () => [...view().querySelectorAll(".events > li")];
-    expect(lines()).toHaveLength(50);
+    expect(lines()).toHaveLength(5);
     expect(lines()[0]!.querySelector(".ev-what")!.textContent).toBe("title changed ShowStepsA feature's sessions, outcomes and tasks");
     expect(lines()[0]!.querySelector(".ev-who")!.textContent).toBe("Peach, PO");
     expect(lines()[1]!.querySelector(".ev-what")!.textContent).toMatch(/^Casper took back his change of \d+ \w{3} /);
@@ -2282,15 +2285,16 @@ describe("the steps view: a feature's sessions, outcomes and tasks (BOB-4)", () 
     expect(lines()[3]!.querySelector(".ev-who")!.textContent).toBe("Peach, PO · build A");
     expect(lines()[4]!.querySelector(".ev-what")!.textContent).toBe("status Draft → Ready");
     expect(lines()[4]!.querySelector(".ev-why")!.textContent).toBe("“ready for build”");
+    expect(view().querySelector(".hist .more-btn")!.textContent).toBe("Show the 51 older");
     (view().querySelector(".hist .more-btn") as HTMLButtonElement).click();
     await settle();
     expect(lines()).toHaveLength(56);
     expect(lines().at(-1)!.textContent).toMatch(/^Came over from Backlog\.md in the import, \d+ \w{3} \d{4}\. Its history before that is in git \(1234567\)\.$/);
     expect(view().querySelector(".hist .more-btn")).toBeNull();
     // Each side of the switch counts the lines it lists (spec, BOB-4 as built 2).
-    expect([...view().querySelectorAll(".hist .seg button")].map((b) => b.textContent)).toEqual(["This feature (56)", "With its tasks (57)"]);
+    expect([...view().querySelectorAll(".hist .seg button")].map((b) => b.textContent)).toEqual(["This feature 56", "With its tasks 57"]);
     // With its tasks: each task's line leads with its id, in a column of its own, empty on the feature's own lines (as built 5).
-    const withTasks = [...view().querySelectorAll(".hist .seg button")].find((b) => b.textContent === "With its tasks (57)") as HTMLButtonElement;
+    const withTasks = [...view().querySelectorAll(".hist .seg button")].find((b) => b.textContent === "With its tasks 57") as HTMLButtonElement;
     withTasks.click();
     await settle();
     expect(view().querySelector(".events.with-tasks")!.getAttribute("style")).toBe("--idw: 6ch;");
@@ -2298,8 +2302,6 @@ describe("the steps view: a feature's sessions, outcomes and tasks (BOB-4)", () 
     expect(task.querySelector(".ev-task a.id")!.textContent).toBe("BOB-41");
     expect(task.querySelector(".ev-what")!.textContent).toBe("status Ready → Done");
     expect(lines()[0]!.querySelector(".ev-task")!.textContent).toBe("");
-    // The folded button counts the feature's own, whichever side was open.
-    expect(btn().textContent).toMatch(/^History · 56 changes/);
   });
 
   it("presets found in when capturing from the feature, clears it on ×, and on another project (BOB-10 gap 1)", async () => {

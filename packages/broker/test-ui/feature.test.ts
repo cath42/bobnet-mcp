@@ -67,21 +67,23 @@ describe("what a Done feature closed without (BOB-186 c1)", () => {
     expect(text("summary", fold)).toBe("Done 22 Nov, with 2 criteria not ticked");
     expect(texts("li", fold)).toEqual([`AC 1 ${ASK}`, "DoD 1 Seen live Casper sees it with BOB-121"]);
     expect(text(".note", fold)).toBe("BobNet's PO closed it with these open; the board keeps them as they were.");
-    expect(text("#feature-head .fh-m")).toBe("done 22 Nov6 of 7 tasks done2 sessions");
+    expect(texts(".h-f li")).toEqual(["1 of 3criteria met", "6 of 7tasks done", "2sessions, 4.0M and some unknown"]);
+    expect(text(".ft-w .stands")).toBe("done 22 Nov");
+    expect(text("#feature-head .badge")).toBe("done");
     expect(view().querySelector("#feature-head")!.textContent).not.toMatch(/criteria|183/);
   });
 
   it("has no fold when every one is ticked, nor on a feature that isn't Done", async () => {
     await open("#feature/bobnet/BOB-44");
     expect(view().querySelector(".unticked")).toBeNull();
-    expect(text(".crit-list p")).toBe("2 of 2 criteria met");
+    expect(text(".crits h2")).toBe("Criteria 2 of 2 met");
     await go("#feature/bobnet/BOB-121");
     await settle(400);
     expect(view().querySelector(".unticked")).toBeNull();
-    expect(text("#feature-head .stands")).toBe("2 of 3 criteria and 5 of 14 tasks left");
+    expect(texts(".h-f li")).toEqual(["1 of 3criteria met", "9 of 14tasks done", "2sessions, 4.0M and some unknown"]);
     expect(texts(".crit-list li")).toEqual(["AC 1 The use-case map", "AC 2 The prototype", "DoD 1 Landed"]);
     expect([...view().querySelectorAll(".crit-list li .mark")].map((m) => m.getAttribute("aria-label"))).toEqual(["met", "open", "open"]);
-    expect(text(".crit-list p")).toBe("1 of 3 criteria met");
+    expect(text(".crits h2")).toBe("Criteria 1 of 3 met");
   });
 });
 
@@ -102,10 +104,10 @@ describe("criteria dropped, moved and acted on Casper's ruling (ADR 0018; BOB-26
 
   it("counts live criteria, puts dropped ones last, muted, and links where one moved to and from", async () => {
     await open("#feature/bobnet/BOB-121");
-    expect(text(".crit-list p")).toBe("2 of 3 criteria met");
+    expect(text(".crits h2")).toBe("Criteria 2 of 3 met");
     expect(texts(".crit-list li")).toEqual([
       "AC 1 The use-case map",
-      "AC 4 Seen on a phonechecked on your words: Q-31 Yes, it reads well · by Peach",
+      "AC 4 Seen on a phoneQ-31checked on your words: Q-31 Yes, it reads well · by Peach",
       "DoD 1 Landed",
       `AC 2 Casper accepts the prototypemoved to BOB-60 AC 3moved on your words: ${WORDS} (Riker's session, relayed by poe, 2026-11-28 19:56) · by Riker`,
       "AC 3 A second lookdropped: Same as AC 1",
@@ -142,7 +144,7 @@ describe("a session's card (BOB-186 c2, c3)", () => {
     await open("#feature/bobnet/BOB-51");
     expect(rows(0).map((r) => r[3])).toEqual(["2.0M", "300k", "unknown"]);
     expect(text(".runs-t thead th:last-child", step(0))).toBe("Sonnet-equivalent");
-    expect(text(".outcome .muted", step(0))).toBe("4.0M Sonnet-equivalent tokens");
+    expect(text(".top .tok", step(0))).toBe("4.0M Sonnet-equivalent tokens");
   });
 
   it("has a running one's tokens so far, from its laptop, weighed with the read's table", async () => {
@@ -214,15 +216,15 @@ describe("a session's card (BOB-186 c2, c3)", () => {
 
   it("links a review's evidence: its findings, and the reports and shots its close names; no other session's", async () => {
     await open("#feature/bobnet/BOB-51");
-    expect(link(0, "Review evidence")).toBeUndefined();
-    expect(link(0, "Context per call")!.textContent).toBe("Context per call · 6 calls");
-    await click(link(1, "Review evidence"));
+    expect(link(0, "What it found")).toBeUndefined();
+    expect(link(0, "Context")!.textContent).toBe("Context 6 calls");
+    await click(link(1, "What it found"));
     const ev = step(1).querySelector(".evidence")!;
     expect(texts("div > b", ev)).toEqual(["Majors", "Sent back", "Reports and shots its close names"]);
-    expect(texts("li", ev)).toEqual(["BOB-51.1 The note under the form", "BOB-51.1 The note under the form", "design/BOB-51/review-A.md ↗", "design/BOB-51/shots-review-A/needs-390.png ↗", "notes/z.md"]);
+    expect(texts("li", ev)).toEqual(["BOB-51.1 The note under the form", "BOB-51.1 The note under the form", "design/BOB-51/review-A.md", "design/BOB-51/shots-review-A/needs-390.png", "notes/z.md"]);
     expect(ev.querySelector("a")!.getAttribute("href")).toBe("https://github.com/example/bobnet/tree/abcdef1234567/design/BOB-51/review-A.md");
     expect(text("p.muted", ev)).toBe("2 minors fixed");
-    await click(link(1, "Review evidence"));
+    await click(link(1, "What it found"));
     expect(step(1).querySelector(".evidence")).toBeNull();
   });
 
@@ -237,7 +239,8 @@ describe("a session's card (BOB-186 c2, c3)", () => {
 describe("its head (BOB-186 c4)", () => {
   it("links to its project's page and its project's features, and the Overview stays lit", async () => {
     await open("#feature/bobnet/BOB-121");
-    expect(texts("#feature-head .fh-top > *")).toEqual(["BOB-121", "BobNet", "R2 Edit and audit", "open"]);
+    expect(texts("#feature-head .fh-top > *")).toEqual(["BOB-121 in R2 Edit and audit, BobNet"]);
+    expect(text("#feature-head .badge")).toBe("going on now");
     expect(view().querySelector("#feature-head .fh-top a")!.getAttribute("href")).toBe("#project/bobnet/progress");
     expect(view().querySelector("a.back")!.getAttribute("href")).toBe("#project/bobnet/features");
     expect(texts("#tabs [aria-current]", document)).toEqual(["Overview"]);
@@ -255,12 +258,12 @@ describe("a live run's calls on its card (BOB-186 c5; Toad, review D minor 3)", 
     sessions = [session("build", "A", 400, 190, [run("w_1", "Luigi", { calls: 1000, ctx: whole })]), session("build", "B", 90, null, [run("w_9", "Luigi", { ended_at: null, outcome: null, tokens: tok(0), weighted: 0, calls: 0, ctx: [] })])];
     world.laptops = [{ laptop: "mbp-1", at: iso(0), snapshot: snapshot([worker({ id: "w_9", session: "BOB-51 build B", calls: 1000, ...over })]) }];
     await open("#feature/bobnet/BOB-51");
-    await click(link(1, "Context per call"));
+    await click(link(1, "Context"));
   };
 
   it("Whole session sums 1,000 calls of a run whose points are evenly taken, along the ended session's line", async () => {
     await live({ ctx: even, ctx_even: true });
-    expect(link(1, "Context per call")!.textContent).toBe("Context per call · 1,000 calls");
+    expect(link(1, "Context")!.textContent).toBe("Context 1,000 calls");
     expect(key(1)).toEqual(["build B so far · 1,000 calls", "build A · 1,000 calls"]);
     const [mine, before] = [lineOf(1, 0), lineOf(1, 1)];
     // The same run live and ended: the same line, to its end (a pixel and a half of 240).
@@ -324,8 +327,9 @@ describe("what it says when the board's list isn't fresh (Toad, review E minor 2
 describe("its times and who is on it (Daisy, review E minors 1, 5)", () => {
   it("says a session's times on the 24-hour clock", async () => {
     await open("#feature/bobnet/BOB-51");
-    expect(view().textContent).not.toMatch(/\d\d:\d\d\s?[AP]M/);
-    expect(view().textContent).toMatch(/\d\d:\d\d/);
+    const said = `${view().textContent} ${[...view().querySelectorAll<HTMLElement>(".when")].map((x) => x.title).join(" ")}`;
+    expect(said).not.toMatch(/\d\d:\d\d\s?[AP]M/);
+    expect(said).toMatch(/\d\d:\d\d/);
   });
 
   it("has no › after the step of an agent on no task", async () => {
@@ -347,10 +351,10 @@ describe("an item's own words, and a task opened (BOB-340)", () => {
     };
   });
 
-  it("shows the description, plan and Casper's words as Markdown, escaped, before the sessions", async () => {
+  it("shows the description, plan and Casper's words as Markdown, escaped, after the sessions", async () => {
     await open("#feature/bobnet/BOB-121");
     const card = view().querySelector("#feature-details")!;
-    expect(texts("h3", card)).toEqual(["Description", "Plan", "Your words", "Depends on"]);
+    expect(texts("h3", card)).toEqual(["Description", "Your words", "Depends on", "Plan"]);
     expect(card.querySelector("script")).toBeNull();
     expect(card.querySelector(".doc p")!.textContent).toContain("<script>alert(1)</script>");
     const a = card.querySelector(".doc a")!;
@@ -358,7 +362,9 @@ describe("an item's own words, and a task opened (BOB-340)", () => {
     expect(text(".doc .dead", card)).toBe("a file");
     expect(texts(".doc ol li", card)).toEqual(["First", "Second"]);
     expect(text("blockquote.words", card)).toBe("Show me the plan");
-    expect(card.compareDocumentPosition(view().querySelector(".two")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(card.compareDocumentPosition(view().querySelector(".steps")!) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    // Its plan is a fold, shut.
+    expect((card.querySelector("details.it-f") as HTMLDetailsElement).open).toBe(false);
   });
 
   it("links a dep that is a feature on the roadmap, and names one it doesn't know", async () => {
@@ -390,5 +396,182 @@ describe("an item's own words, and a task opened (BOB-340)", () => {
     expect(row().querySelector(".t-more .mark")!.getAttribute("aria-label")).toBe("met");
     await click(row());
     expect(row().querySelector(".t-more")).toBeNull();
+  });
+});
+
+describe("the page in the restyle's layout (BOB-408)", () => {
+  const track = (states: Array<[string, string, string]>, plan: unknown = null) => ({ feature: "BOB-121", title: "x", plan, sessions: states.map(([kind, label, state]) => ({ kind, label, state, started_at: iso(200), ended_at: state === "done" ? iso(100) : null })) });
+  /** A feature's own read, with more of it. */
+  const more = (over: Record<string, unknown>, tasks?: unknown[]) => {
+    const get = world.reads.get!, list = world.reads.list!;
+    world.reads.get = (op: Op) => { const r = get(op) as { item?: Record<string, unknown> }; return op["session"] ? r : { ...r, item: { ...r.item, ...over } }; };
+    if (tasks) world.reads.list = (op: Op) => (op["of"] === "tasks" ? { items: tasks, total: tasks.length, cursor: null } : list(op));
+  };
+  const task = (n: number, status: string) => ({ ...feat(`BOB-51.${n}`, status, `Task ${n}`), kind: "task", parent: "BOB-51", tasks: null });
+  const consult = (id: string) => run(id, "Riker", { outcome: "stopped", outcome_reason: "consult answered", tokens: tok(15_000), weighted: 15_000 });
+  const ran = (i: number) => step(i).querySelector("details.ran") as HTMLDetailsElement;
+
+  it("folds a session's consults to one line at the end of Who ran (BOB-200 c1)", async () => {
+    sessions[0]!.runs = [...(sessions[0]!.runs as unknown[]), consult("w_c1"), consult("w_c2")];
+    await open("#feature/bobnet/BOB-51");
+    expect([ran(0).open, text(":scope > summary", ran(0))]).toEqual([false, "Who ran 3"]);
+    const fold = ran(0).querySelector("details.consults") as HTMLDetailsElement;
+    expect([fold.open, text("summary", fold)]).toEqual([false, "2 consults · 30k"]);
+    expect(ran(0).lastElementChild).toBe(fold);
+    expect([...ran(0).querySelectorAll(":scope > .runs-t tbody tr")].map((x) => x.getAttribute("data-run"))).toEqual(["w_1", "w_2", "w_3"]);
+    expect([...fold.querySelectorAll("tbody tr")].map((tr) => tr.children[2]!.textContent)).toEqual(["stopped: consult answered", "stopped: consult answered"]);
+  });
+
+  it("shows ten of 72 runs, then all; a fold and that stay open over a redraw and a reload", async () => {
+    sessions[0]!.runs = Array.from({ length: 72 }, (_, i) => run(`w_n${i}`, "Luigi"));
+    await open("#feature/bobnet/BOB-51");
+    expect(text(":scope > summary", ran(0))).toBe("Who ran 72");
+    expect(rows(0)).toHaveLength(10);
+    ran(0).open = true;
+    ran(0).dispatchEvent(new Event("toggle"));
+    await click([...ran(0).querySelectorAll("button")].find((b) => b.textContent === "Show all 72"));
+    expect([rows(0).length, ran(0).open]).toEqual([72, true]);
+    await click(link(1, "What it found"));
+    await open("#feature/bobnet/BOB-51");
+    expect([rows(0).length, ran(0).open, ran(1).open]).toEqual([72, true, false]);
+    expect(link(1, "What it found")!.getAttribute("aria-expanded")).toBe("true");
+    expect(step(1).querySelector(".evidence")).not.toBeNull();
+  });
+
+  it("says a session closed its tasks only when every one was left Done; says no count of what a session going on found", async () => {
+    more({}, [task(1, "Done"), task(2, "Ready"), task(3, "Ready")]);
+    sessions[0]!.tasks_moved = [{ task: "BOB-51.1", status: "Done" }, { task: "BOB-51.2", status: "In Review" }] as never;
+    sessions[1]!.tasks_moved = [{ task: "BOB-51.1", status: "Done" }] as never;
+    sessions.push(session("review", "B", 50, null, []));
+    await open("#feature/bobnet/BOB-51");
+    expect([0, 1].map((i) => text("details.moved > summary", step(i)))).toEqual(["Tasks moved 2", "Tasks closed 1"]);
+    expect(texts(".tasks > li", view().querySelector("#all-tasks")!).filter((x) => x!.includes("in no session yet"))).toHaveLength(1);
+    expect(step(2).querySelector(".outcome")).toBeNull();
+    expect(step(2).textContent).not.toMatch(/blocker|major|tokens/);
+    // Its close says so, or nobody does.
+    sessions[1]!.close = close() as never;
+    await open("#feature/bobnet/BOB-51");
+    expect(texts(".outcome > *", step(1))).toEqual(["needed nothing", "no blocker, no major", "closed 1 task"]);
+    expect(step(0).querySelector(".outcome")!.textContent).not.toMatch(/blocker|major/);
+  });
+
+  it("never says 0 for tokens that aren't known, nor 0 of 0", async () => {
+    sessions = [session("build", "A", 400, 190, [run("w_1", "Luigi", { outcome: "lost", tokens: tok(0), weighted: 0 })], { tokens: tok(0), weighted: 0 })];
+    features[2] = { ...features[2]!, own: { checked: 0, total: 0 }, tasks: { done: 0, total: 0 } };
+    criteria["BOB-121"] = [];
+    await open("#feature/bobnet/BOB-121");
+    expect(texts(".h-f li")).toEqual(["1session, tokens unknown"]);
+    expect(text(".top .tok", step(0))).toBe("tokens unknown");
+    expect(texts(".ft-s .empty-card > b")).toContain("No criteria yet");
+  });
+
+  it("draws its sessions from its track with the Overview's sentence; a stop leads to its session, open, and again after a redraw until he taps", async () => {
+    more({ track: track([["build", "A", "done"], ["review", "A", "current"], ["build", "B", "planned"]], { final: false, by: "Mario@mbp-1", at: iso(9) }) });
+    await open("#feature/bobnet/BOB-121");
+    expect([...view().querySelectorAll<HTMLElement>(".ft-w .ss > li")].map((x) => x.dataset["st"])).toEqual(["done", "now", "plan", "grow"]);
+    expect(text(".ft-w .of-s")).toBe("Now review A, then 1 more planned. More may be added.");
+    const stops = [...view().querySelectorAll<HTMLElement>(".ft-w .ss a")];
+    expect(stops.map((a) => a.getAttribute("href"))).toEqual(["#feature/bobnet/BOB-121", "#feature/bobnet/BOB-121"]);
+    const at = Element.prototype.getBoundingClientRect, looked: string[] = [];
+    const redraw = async () => { looked.length = 0; changed("bobnet"); await settle(400); return looked.includes("step-build-A"); };
+    try {
+      Element.prototype.getBoundingClientRect = function (this: Element) { looked.push(this.id); return at.call(this); };
+      expect(ran(0).open).toBe(false);
+      await click(stops[0]);
+      expect(looked).toContain("step-build-A");
+      expect([ran(0).open, ran(1).open, location.hash]).toEqual([true, false, "#feature/bobnet/BOB-121"]);
+      expect(await redraw()).toBe(true);
+      window.dispatchEvent(new Event("pointerdown"));
+      expect(await redraw()).toBe(false);
+      expect(ran(0).open).toBe(true);
+    } finally { Element.prototype.getBoundingClientRect = at; }
+  });
+
+  it("a done one: every session ticked, nothing after, only when it was done; one not started: where it stands; an older broker's: the figures alone", async () => {
+    more({ track: track([["build", "A", "done"], ["review", "A", "done"], ["build", "B", "planned"]], { final: false, by: "Mario@mbp-1", at: iso(9) }) });
+    await open("#feature/bobnet/BOB-51");
+    expect([...view().querySelectorAll<HTMLElement>(".ft-w .ss > li")].map((x) => x.dataset["st"])).toEqual(["done", "done"]);
+    expect([view().querySelector(".ft-w .of-s"), text(".ft-w .stands")]).toEqual([null, "done 22 Nov"]);
+    features.push(feat("BOB-70", "Draft", "Not begun", { own: { checked: 0, total: 5 }, tasks: { done: 0, total: 0 } }));
+    criteria["BOB-70"] = Array.from({ length: 5 }, (_, i) => crit("ac", i + 1, false, `C${i}`));
+    sessions = [];
+    more({ track: track([]), sessions: [] });
+    await open("#feature/bobnet/BOB-70");
+    expect([view().querySelector(".ft-w .ss"), text(".ft-w .stands"), text("#feature-head .badge")]).toEqual([null, "draft · 5 criteria written", "draft"]);
+    expect(texts(".h-f li")).toEqual(["0 of 5criteria met", "0sessions"]);
+    more({ track: undefined });
+    await open("#feature/bobnet/BOB-121");
+    expect([view().querySelector(".ft-w .ss"), view().querySelector(".ft-w .stands"), texts(".h-f li").length]).toEqual([null, null, 3]);
+  });
+
+  it("in progress with no session open says nobody is on it", async () => {
+    features[2] = { ...features[2]!, status: "In Progress", open_since: null };
+    await open("#feature/bobnet/BOB-121");
+    expect(text("#feature-head .badge")).toBe("in progress, nobody on it now");
+  });
+
+  it("lists eleven tasks whole; of twelve the done ones are in a fold; all done is good news", async () => {
+    const eleven = Array.from({ length: 11 }, (_, i) => task(i + 1, i < 9 ? "Done" : "Ready"));
+    more({}, eleven);
+    await open("#feature/bobnet/BOB-51");
+    expect([view().querySelectorAll("#all-tasks > .tasks > li").length, view().querySelector("#all-tasks details")]).toEqual([11, null]);
+    more({}, [...eleven, task(12, "Done")]);
+    await open("#feature/bobnet/BOB-51");
+    const fold = () => view().querySelector("#all-tasks > details") as HTMLDetailsElement;
+    expect([view().querySelectorAll("#all-tasks > .tasks > li").length, fold().open, text("summary", fold())]).toEqual([2, false, "10 done"]);
+    more({}, Array.from({ length: 12 }, (_, i) => task(i + 1, "Done")));
+    await open("#feature/bobnet/BOB-51");
+    expect(text("#all-tasks > [data-said=done]")).toBe("All 12 are done.");
+  });
+
+  it("each of two asks on it is counted, and Answer leads to the one shown", async () => {
+    const ask = (ref: string, ago: number) => ({ project: "bobnet", kind: "question", ref, feature: "BOB-121", text: `Which, ${ref}?`, recommended: null, context: null, holds: { items: ["BOB-121"], sessions: [], releases: [] }, waiting_sessions: [], needed_before: null, asked_by: "Toad@mbp-1", since: iso(ago), blocking: true, urgent: false, edits: [] });
+    world.reads["waits"] = () => ({ waits: [ask("Q-7", 90), ask("Q-8", 20)], answered: [] });
+    await open("#feature/bobnet/BOB-121");
+    const card = view().querySelector(".next-banner.you")!;
+    expect([text("b", card), texts(":scope > span", card), card.getAttribute("href")]).toEqual(["Waits on you", ["Q-7 · Which, Q-7?", "and 1 more waiting on you for this feature", "Answer"], "#needs/Q-7"]);
+    expect(text("#feature-head .badge")).toBe("waits on you");
+  });
+
+  it("draws what is read while its sessions are still read: no count of them, none said to be in no session", async () => {
+    const get = world.reads.get!;
+    delete (world.reads as Record<string, unknown>).get;
+    await open("#feature/bobnet/BOB-121");
+    for (const f of sent("get")) reply(f, get);
+    await settle(400);
+    expect(text(".crits h2")).toBe("Criteria 1 of 3 met");
+    expect(texts(".h-f li")).toEqual(["1 of 3criteria met", "9 of 14tasks done", "–sessions"]);
+    expect(text(".chain")).toBe("SessionsReading its sessions…");
+    expect(view().querySelector(".no-s")).toBeNull();
+    expect(view().querySelector(".next-banner")).toBeNull();
+  });
+
+  it("read once and failed again keeps what was read, once said from when; never read is one card with Retry", async () => {
+    await open("#feature/bobnet/BOB-121");
+    const get = world.reads.get!;
+    world.reads.get = () => refuse("D1 is down");
+    changed("bobnet");
+    await settle(400);
+    expect(texts(".banner.down > b")).toEqual(["The board couldn't be read again"]);
+    expect(text(".banner.down")).toMatch(/What is shown is from \d\d:\d\d\. D1 is down/);
+    expect(view().querySelectorAll(".steps > li.step:not(.next)")).toHaveLength(2);
+    await open("#feature/bobnet/BOB-121");
+    expect(text(".banner.down > b")).toBe("BOB-121 couldn't be read");
+    expect([text("#feature-head h2"), view().querySelector(".two")]).toEqual(["Dashboard redesign", null]);
+    world.reads.get = get;
+    await click(view().querySelector(".banner.down button"));
+    await settle(400);
+    expect(view().querySelectorAll(".steps > li.step:not(.next)")).toHaveLength(2);
+  });
+
+  it("a met criterion can be opened whole and stays so; an open one is never cut", async () => {
+    await open("#feature/bobnet/BOB-51");
+    const li = (n: number) => view().querySelectorAll(".crit-list li")[n]!;
+    expect([0, 1, 2].map((n) => li(n).classList.contains("cut"))).toEqual([false, true, false]);
+    expect(text(".cr-ev", li(1))).toBe("a test");
+    await click(li(1).querySelector(".cr-more"));
+    expect([li(1).classList.contains("cut"), li(1).querySelector(".cr-more")!.getAttribute("aria-expanded")]).toEqual([false, "true"]);
+    await open("#feature/bobnet/BOB-51");
+    expect(li(1).classList.contains("cut")).toBe(false);
   });
 });

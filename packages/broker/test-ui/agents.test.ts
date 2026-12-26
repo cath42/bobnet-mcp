@@ -385,7 +385,7 @@ describe("an agent's page (BOB-375 c3; AC 6, 7)", () => {
     await shows("#feature/bobnet/BOB-359", laptop("mbp-1", [agent({ stalled: true, last_event_at: iso(42) })]));
     expect(text("#on-now .l-who")).toBe("Luigi luigi · stalled, no turn for 42 min · 1.0M tokens");
     await click(view().querySelector("#on-now .a-btn"));
-    expect([...view().querySelectorAll(".a-detail .actions > a")].map((a) => [a.textContent, a.getAttribute("href")])).toContainEqual(["Its page →", "#agent/Luigi@mbp-1"]);
+    expect([...view().querySelectorAll(".a-detail .actions > a")].map((a) => [a.textContent, a.getAttribute("href")])).toContainEqual(["Its page", "#agent/Luigi@mbp-1"]);
     await go("#overview");
     const scrolled = vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
     vi.spyOn(window, "scrollY", "get").mockReturnValue(640);
