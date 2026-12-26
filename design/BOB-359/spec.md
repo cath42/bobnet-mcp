@@ -43,7 +43,7 @@ Read top to bottom: "Helix R13, 16 of 27, 59%; the 17th; design to review B done
 | Casper's case (10) | build C now, then the dotted end |
 | more planned (11) | "Now build B, then 2 more planned. More may be added." |
 | final plan (12) | "Now build C, the last one. The plan is final." and the bar |
-| no plan recorded (13) | done and now only; the line stops there. "Now build C. No plan recorded." Nothing after it, not even greyed out |
+| no plan recorded (13) | done and now only; the line stops there. "Now build C. The lead hasn't recorded the next sessions." Nothing after it, not even greyed out |
 | long (14) | the line runs to the edge and goes on in the next row; 7 stops a row on a phone, never a sideways scroll |
 | no feature open (15) | no block marked; "No feature open", and what's next |
 | release done (Harbor in 01) | flag filled, "All done. Waits for your approval" |
@@ -75,11 +75,15 @@ The sentence in each:
 | Sessions | More may be added | The plan is final | No plan |
 |---|---|---|---|
 | several now, more planned | **Now build A and build B, then 2 more planned. More may be added.** | **Now build A and build B, then 2 more planned. The plan is final.** | |
-| several now, none after | **Now build A and build B, last planned. More may be added.** | **Now build A and build B, the last ones. The plan is final.** | **Now build A, build B and review A. No plan recorded.** |
+| several now, none after | **Now build A and build B, last planned. More may be added.** | **Now build A and build B, the last ones. The plan is final.** | **Now build A, build B and review A. The lead hasn't recorded the next sessions.** |
 | none now, more planned | **Next build C, then 2 more planned. More may be added.** | **Next build C, then 2 more planned. The plan is final.** | |
 | none now, one planned | **Next build C, last planned. More may be added.** | **Next build C, the last one. The plan is final.** | |
-| none now, none planned | **Nothing running, nothing more planned. More may be added.** | **Nothing running. The plan is final, and all of it is done.** | **Nothing running. No plan recorded.** |
-| none declared | | | **No session yet. No plan recorded.** |
+| none now, none planned | **Nothing running, nothing more planned. More may be added.** | **Nothing running. The plan is final, and all of it is done.** | **Nothing running. The lead hasn't recorded the next sessions.** |
+| none declared | | | **No session yet. The lead hasn't recorded the next sessions.** |
+
+**With no plan (BOB-423)** the sentence ends **The lead hasn't recorded the next sessions.**, in grey, wherever this drawing stands: the Overview's panels, Progress, and a feature's page once it has the drawing. It was "No plan recorded.", which read as BobNet's fault. The shots 13 and the prototype still have the old words; these hold. One constant, `NO_PLAN` in `track.js`; `track.test.ts` 145, 149, 151, 163 and 169 name the old ones. Tried at 360, 390, 1024 and 1440: "Now build C." with it is two lines on a phone, one from 1024; the longest, with three sessions, three lines at 360. Never on a done feature: it has no sentence.
+
+**Is such a feature flagged to its lead? Yes, once, and only to the lead.** When a session of the feature starts or closes and no plan is recorded, its lead is told that Casper sees nothing of what comes next, and asked to record the next sessions, or that there are none. It comes with something the lead gets anyway and never wakes the lead for it. Once per feature, not again. Not to a lead whose laptop can't record a plan yet (before rc.72). On the dashboard nothing more than the sentence: no colour, no Problem, nothing under Needs you, since it isn't Casper's to do and holds nothing up.
 
 A project's Progress has the same figures, blocks and panels inside its "Current release" card, in place of the old bar, without the project's name, "Next" or "Waits on you". An earlier release all done has the same amber box there, above the current release's figures.
 
