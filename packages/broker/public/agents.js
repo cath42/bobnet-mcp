@@ -29,7 +29,7 @@ export const contextOf = (w) => (w.calls || w.ctx?.length ? w.context ?? w.ctx?.
 /** On the dashboard's own helpers and state. */
 export function agentPages(app) {
   const {
-    h, s, ui, button, state, ov, boardOp, scheduleRender, render, act, endButton, brokerNow, staleReport, cutOff, heardAt, heardWhen, cutBanner, running, workers, workerTokens, pendingAll, knownProjects, projectName, projectHref,
+    h, s, ui, button, state, ov, boardOp, scheduleRender, render, endButton, leadButtons, brokerNow, staleReport, cutOff, heardAt, heardWhen, cutBanner, running, workers, workerTokens, pendingAll, knownProjects, projectName, projectHref,
     whoOnly, waitsOnName, sessionOf, declaredStep, sessionLink, refsOf, spawnedLine, queuedLine, askOf, permId, permText, quietLaptops, usageTz, liveLine, callAt, modelLabel,
     fmtTokens, plural, clock, stClock, ago, age, lasting, efficiencyShare,
   } = app;
@@ -253,14 +253,11 @@ export function agentPages(app) {
     });
   }
 
-  /** What waits on an answer, first: his own leads to Needs you, its lead's is whole here with Allow and Deny. */
+  /** What waits on an answer, first: his own leads to Needs you, its lead's is whole here with Allow, asked about first, and Deny. */
   function asksOf(w) {
     return asksFor(w).map((p) => (p.tier === "human"
       ? h("a", { class: "dt-ask", href: `#needs/${p.id}`, onclick: () => state.whole.add(permId(p)) }, ui.mark("waiting", "l"), h("span", { class: "dt-w" }, h("b", null, "Waits on you"), " for ", lasting(p.created_at)), " ", h("span", { class: "dt-q" }, permText(p)), " ", h("span", { class: "btn go" }, "Answer"))
-      : h("section", { class: "dt-lead a-detail" }, askOf(w, p), h("div", { class: "actions groups" }, h("span", { class: "grp" },
-        // A question can be answered or denied, never allowed: the router refuses it.
-        p.kind === "question" ? null : button("Allow", "primary", (b) => act(p.laptop, { kind: "answer", request: p.id, decision: "allow" }, b)),
-        button("Deny", "danger", (b) => act(p.laptop, { kind: "answer", request: p.id, decision: "deny" }, b)))))));
+      : h("section", { class: "dt-lead a-detail" }, askOf(w, p), h("div", { class: "actions groups" }, leadButtons(w, p)))));
   }
 
   /** The points of its context line: over the clock where its laptop sends the times, else call by call; null before its first call. */

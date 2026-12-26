@@ -97,9 +97,10 @@ const refusedCapture = async (page) => { await page.evaluate(() => { const ask =
 /** Capture on a feature, for a bug: everything it can hold. */
 const captureBug = async (page) => { await tap("#capture-open")(page); await page.locator("#capture button", { hasText: "Bug" }).click(); await page.locator("#cap-blocks").check(); await page.waitForTimeout(200); };
 /** A command past its fold: before he allows it, the question says so in sight, whatever the screen's height (step 5's review, M1). */
-const allowLong = async (page) => {
-  await tap('[data-ref="r_3"] .answer-btn')(page);
-  await tap('form.answer button:text-is("Allow")')(page);
+const allowLong = async (page) => { await tap('[data-ref="r_3"] .answer-btn')(page); await tap('form.answer button:text-is("Allow")')(page); await saidCut(page); };
+/** The same on a request that its lead answers (BOB-426). */
+const allowLed = async (page) => { await tap('.dt-lead button:text-is("Allow")')(page); await saidCut(page); };
+const saidCut = async (page) => {
   const { width, height } = page.viewportSize(), seen = () => page.evaluate(() => [...document.querySelectorAll("#confirm .cmd-fold > *")].filter((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.left + 5, r.top + r.height / 2)); }).map((el) => el.textContent).join(" "));
   for (const [w, high] of [[width, height], [390, 667], [844, 390]]) {
     await page.setViewportSize({ width: w, height: high });
@@ -115,6 +116,7 @@ const SHOTS = [
   ["5-needs-answering", "#needs", "", async (page) => { await answer(page); await page.waitForTimeout(300); await page.locator(".opt-row").nth(1).click(); await page.waitForTimeout(250); }, '[data-ref="Q-12"]'], ["5-needs-permission", "#needs", "", tap('[data-ref="r_1"] .answer-btn')],
   ["5-needs-patch", "#needs", "patch", tap('[data-ref="r_3"] .answer-btn'), '[data-ref="r_3"]'], ["5-needs-patch-all", "#needs", "patch", async (page) => { await tap('[data-ref="r_3"] .answer-btn')(page); await tap('[data-ref="r_3"] .cmd-more')(page); }, '[data-ref="r_3"]'],
   ["5-asks-allow", "#needs", "", async (page) => { await tap('[data-ref="r_1"] .answer-btn')(page); await page.locator("form.answer textarea").fill("Fine, but not on the live file"); await tap('form.answer button:text-is("Allow")')(page); }, "screen"], ["5-asks-allow-long", "#needs", "long", allowLong, "screen"],
+  ["5-asks-allow-lead", "#agent/Ines@ubu1", "led", allowLed, "screen"], ["5-agent-lead-cut", "#agent/Ines@ubu1", "led-older"],
   ["5-asks-stop", "#agent/Ines@ubu1", "calm", tap('.dt-i button:text-is("Stop")'), "screen"],
   ["5-capture", "#overview", "", tap("#capture-open"), "screen"], ["5-capture-bug", FEATURE, "", captureBug, "screen"], ["5-capture-refused", "#overview", "", refusedCapture, "screen"], ["5-toast", "#overview", "", capture, "screen"],
   // Step 4: the Overview with the week on its band, Agents, an agent and Efficiency, their states.

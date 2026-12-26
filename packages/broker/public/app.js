@@ -199,12 +199,13 @@ function question(says, word, from, yes, cls = "primary") {
   dlg.scrollTop = 0;
   unask = () => end(false);
 }
+const CUT_THERE = "Cut at the laptop: too long to send whole.";
 /**
  * The command a question is about, all that the laptop sent of it, folded at the 12 lines its item has. That it is cut is said
  * over it, where no button at the foot can hide it: by the fold, once that is known (measureAsked), and by the laptop (`cut`).
  */
 function commandAsked({ cmd, cut }) {
-  return [cut ? h("p", { class: "at-laptop" }, "Cut at the laptop: too long to send whole.") : null, h("pre", { class: "cmd", dataset: { cut: String(!!cut) } }, cmd)];
+  return [cut ? h("p", { class: "at-laptop" }, CUT_THERE) : null, h("pre", { class: "cmd", dataset: { cut: String(!!cut) } }, cmd)];
 }
 /** Whether the question's command goes past its fold: said, with what opens it there. After a phone turns, again. */
 function measureAsked() {
@@ -499,10 +500,7 @@ function agentDetail(w, ctx) {
       ctx ? h("button", { type: "button", class: "ctx-btn", onclick: ctx }, "Context per call") : null),
     // Two groups, never Stop beside Deny (spec, BOB-4 as built).
     h("div", { class: "actions groups" },
-      p ? h("span", { class: "grp" },
-          // A question can be answered or denied, never allowed: the router refuses it.
-          p.kind === "question" ? null : button("Allow", "primary", (b) => act(p.laptop, { kind: "answer", request: p.id, decision: "allow" }, b)),
-          button("Deny", "danger", (b) => act(p.laptop, { kind: "answer", request: p.id, decision: "deny" }, b))) : null,
+      p ? leadButtons(w, p) : null,
       h("span", { class: "grp" },
         endButton(w, "stop"),
         endButton(w, "reset"))));
@@ -513,6 +511,22 @@ const askTitle = (p) => (p.kind === "question" ? `${p.name} asks` : `${p.name} w
 function whoAnswers(w) {
   const lead = knownProjects().find((x) => x.key === w.project)?.lead;
   return w.remote_by || !lead ? `${waitsOnName(w)} answers` : `${projectName(w.project)}'s lead, ${shortName(lead)}, answers`;
+}
+/** Requests a lead answers that he decided here and no supervisor has answered yet, by id: their buttons are off, over a draw too. */
+const onItsWay = new Set();
+/** Allow and Deny on a request that a lead answers, on the agent's opened line and on its page: Allow is asked about first, as on Needs you (BOB-426). */
+function leadButtons(w, p) {
+  const id = permId(p), allowKey = `allow/${id}`, who = waitsOnName(w);
+  const send = (decision, by) => {
+    if (onItsWay.has(id) || !sendDecision(p, decision, by, () => { onItsWay.delete(id); scheduleRender(); })) return;
+    onItsWay.add(id);
+    scheduleRender();
+  };
+  const one = (word, cls, press) => { const b = button(word, cls, press); b.disabled = onItsWay.has(id); return b; };
+  // A question can be answered or denied, never allowed: the router refuses it.
+  const allow = p.kind === "question" ? null : one("Allow", "primary", () => askAllow(p, allowKey, () => send("allow", keyed(allowKey)), [`${who.replace(/^the /, "The ")} usually answers this.`]));
+  if (allow) allow.dataset.fk = allowKey;
+  return h("span", { class: "grp" }, allow, one("Deny", "danger", (b) => send("deny", b)));
 }
 /** A worker's request that its lead answers, whole on the agent's row (BOB-51 AC1): folded to its first question until Show all. */
 function askOf(w, p) {
@@ -529,7 +543,7 @@ function askOf(w, p) {
 /** What a request asks, as its laptop sent it: a command, or each question with its header, how many to pick and the options. Read only. Without it, the preview. */
 function askBlock(p, open) {
   const a = p.ask;
-  if (!a) return h("div", { class: "ask" }, h("code", { class: "preview" }, p.preview));
+  if (!a) return h("div", { class: "ask" }, h("code", { class: "preview" }, p.preview), cutNote(p));
   const many = a.questions.length > 1;
   return h("div", { class: `ask${open ? "" : " folded"}` },
     a.questions.length ? (open ? a.questions : a.questions.slice(0, 1)).map((q, i) => h("div", { class: "aq" },
@@ -538,8 +552,11 @@ function askBlock(p, open) {
       open && q.options.length ? [h("span", { class: "pick" }, q.multi ? "Pick any" : "Pick one"),
         h("ul", { class: "opts" }, q.options.map((o) => h("li", null, h("span", { class: "lb" }, ticks(o.label)), o.description ? h("span", { class: "ds" }, ticks(o.description)) : null)))] : null))
       : h("code", { class: "preview" }, a.text),
-    a.cut ? h("span", { class: "cutnote" }, "Cut at the laptop: too long to send whole.") : null);
+    cutNote(p));
 }
+/** Whether its laptop cut what it asks; without `ask`, an older supervisor's, its preview's "…" says so. */
+const cutThere = (p) => (p.ask ? !!p.ask.cut : p.preview.endsWith("…"));
+const cutNote = (p) => (cutThere(p) ? h("span", { class: "cutnote" }, CUT_THERE) : null);
 /** After each draw and on resize: a folded ask whose text is clamped, or a command over its 12 lines, has more to show. */
 function measureAsks() {
   for (const el of document.querySelectorAll(".ask.folded")) {
@@ -1739,6 +1756,35 @@ const takesNotes = (laptop) => state.laptops.get(laptop)?.snapshot.decided !== u
 /** A supervisor that hasn't answered by now may have gone: his form is his again. */
 const ANSWER_WAIT_MS = 30_000;
 
+/** Sends his decision on a request. `settled` hears once it was taken, or that it wasn't: refused, or no word in time. Whether it was sent. */
+function sendDecision(p, decision, by, settled, message = "", done = null) {
+  let timer = null;
+  const end = (ok) => {
+    clearTimeout(timer);
+    if (ok) decidedHere.add(permId(p));
+    settled(ok);
+  };
+  if (!act(p.laptop, { kind: "answer", request: p.id, decision, ...(message ? { message } : {}) }, by, done, end)) return false;
+  timer = setTimeout(() => {
+    end(false);
+    toast(`${p.laptop}'s supervisor hasn't answered yet.`, "warn");
+  }, ANSWER_WAIT_MS);
+  return true;
+}
+/**
+ * The question before Allow, wherever Allow is. It is the last thing he reads: it has all that the laptop sent, and says when
+ * that isn't the whole command (Toad, review C minor 4). `more`: what else it says, under the command. `from`: Allow's `data-fk`.
+ */
+function askAllow(p, from, send, more) {
+  question([`Allow ${p.name} to run ${p.tool}?`, { cmd: p.ask?.text ?? p.preview, cut: cutThere(p) }, ...more], "Allow", from, () => {
+    // The page went on under the question: the request may be gone, or its laptop quiet, by the time he says yes.
+    const l = state.laptops.get(p.laptop);
+    if (l && staleReport(l) && livePending(l).some((x) => x.id === p.id)) return toast(`${p.laptop} stopped reporting: ${p.name}'s request waits until it reports again. Nothing was sent.`, "warn");
+    if (!pendingAll().some((x) => x.id === p.id && x.laptop === p.laptop)) return toast(`${p.name}'s request is no longer waiting; nothing was sent.`, "warn");
+    send();
+  });
+}
+
 /**
  * A permission's form (notes 42; BOB-51): a note, then Deny or Allow, with a confirmation for Allow. On an older
  * supervisor's laptop the note goes only with Deny. The supervisor's answer can't be taken back: no Undo. Sent, it
@@ -1759,40 +1805,23 @@ function permissionForm(p) {
       : (f) => f.note_delivered ? [`${did}${noted}.`]
         : f.note_delivered === false ? [`${did}, but your note didn't reach ${p.name} (it had stopped).`, "warn"]
         : [`${did}, but ${p.laptop}'s supervisor is older and dropped your note.`, "warn"];
-    // The question is the last thing he reads: it has all that the laptop sent, and says when that isn't the whole command (Toad, review C minor 4).
-    const asking = [`Allow ${p.name} to run ${p.tool}?`, { cmd: p.ask?.text ?? p.preview, cut: p.ask ? p.ask.cut : p.preview.endsWith("…") },
-      orphan ? `${p.name} stopped when ${p.laptop} restarted. Allow starts it again.` : null,
-      message ? "Your note goes with it." : null];
-    let timer = null;
     const settled = (ok) => {
-      clearTimeout(timer);
       a.sending = false;
       if (!ok) {
         for (const x of buttons()) x.disabled = false;
         return;
       }
-      decidedHere.add(permId(p));
       if (state.answering !== a) return scheduleRender();
       state.answering = null;
       render();
     };
     const send = (by) => {
-      if (a.sending || !act(p.laptop, { kind: "answer", request: p.id, decision, ...(message ? { message } : {}) }, by, done, settled)) return;
+      if (a.sending || !sendDecision(p, decision, by, settled, message, done)) return;
       a.sending = true;
       for (const x of buttons()) x.disabled = true;
-      timer = setTimeout(() => {
-        settled(false);
-        toast(`${p.laptop}'s supervisor hasn't answered yet.`, "warn");
-      }, ANSWER_WAIT_MS);
     };
     if (decision === "deny") return send(b);
-    // The page went on under the question: the request may be gone, or its laptop quiet, by the time he says yes.
-    question(asking, "Allow", allowKey, () => {
-      const l = state.laptops.get(p.laptop);
-      if (l && staleReport(l) && livePending(l).some((x) => x.id === p.id)) return toast(`${p.laptop} stopped reporting: ${p.name}'s request waits until it reports again. Nothing was sent.`, "warn");
-      if (!pendingAll().some((x) => x.id === p.id && x.laptop === p.laptop)) return toast(`${p.name}'s request is no longer waiting; nothing was sent.`, "warn");
-      send(keyed(allowKey));
-    });
+    askAllow(p, allowKey, () => send(keyed(allowKey)), [orphan ? `${p.name} stopped when ${p.laptop} restarted. Allow starts it again.` : null, message ? "Your note goes with it." : null]);
   };
   const who = orphan
     ? `${p.name} stopped when ${p.laptop} restarted. ${asks ? "Deny" : "Allow or Deny"} starts it again, with ${asks ? "your note" : notes ? "your decision and your note" : "your decision; a note goes only with Deny"}. It can't be taken back.`
@@ -1960,7 +1989,7 @@ function needItem(x, { compact = false, page = false, project = true } = {}) {
   const whole = open ? [
     // Shown once it is known to be cut (measureAsks).
     command ? h("button", { type: "button", class: "more-t cmd-more", hidden: !all || null, "data-fk": `cmd/${id}`, "aria-expanded": String(all), onclick: () => toggleWhole(`cmd:${id}`) }, all ? "Show less of it" : "Show all of it") : null,
-    p?.ask?.questions.length ? askBlock(p, true) : p?.ask?.cut ? h("span", { class: "cutnote" }, "Cut at the laptop: too long to send whole.") : null,
+    p?.ask?.questions.length ? askBlock(p, true) : p ? cutNote(p) : null,
     w?.recommended ? h("div", { class: "rec" }, h("b", null, "Recommended "), ticks(w.recommended.text)) : null,
     compact && w ? staleSpan(w) : null,
   ].filter(Boolean) : [];
@@ -3744,7 +3773,7 @@ function rulesSections() {
 // ---------- Who runs: their lines, the Agents screen and an agent's page (agents.js) ----------
 
 const agentViews = agentPages({
-  h, s, ui, button, state, ov, boardOp, scheduleRender, render, act, endButton, brokerNow, staleReport, cutOff, heardAt, heardWhen, cutBanner, running, workers, workerTokens, pendingAll, knownProjects, projectName, projectHref,
+  h, s, ui, button, state, ov, boardOp, scheduleRender, render, endButton, leadButtons, brokerNow, staleReport, cutOff, heardAt, heardWhen, cutBanner, running, workers, workerTokens, pendingAll, knownProjects, projectName, projectHref,
   whoOnly, waitsOnName, sessionOf, declaredStep, sessionLink, refsOf, spawnedLine, queuedLine, askOf, permId, permText, quietLaptops, usageTz, liveLine, callAt, modelLabel, fmtTokens, plural, clock, stClock, ago, age, lasting, efficiencyShare: () => efficiency.shareRead(),
 });
 

@@ -174,6 +174,10 @@ const PATCHING = { id: "r_3", worker_id: "w_i", name: "Ines", kind: "approval", 
 /** Sixty short lines, which go on past any screen: what `long` adds, asked by Ines. */
 const LISTED = many(60, (i) => `mv statements/2026/page-${i + 1}.csv archive/`).join("\n");
 const LISTING = { ...PATCHING, preview: `${LISTED.slice(0, 399)}…`, ask: { text: LISTED, cut: false, questions: [] } };
+/** The same asked of its lead (BOB-426): `led`; `led-older`, from a supervisor that sends no `ask`. */
+const LED = { ...LISTING, tier: "lead" };
+/** What a state adds to the requests. */
+const ASKED = { patch: PATCHING, long: LISTING, led: LED, "led-older": { ...LED, ask: null } };
 const host = (over = {}) => ({ started_at: iso(3 * D), concurrency: 6, active: 3, queued: 1, load_per_core: 0.84, cpus: 8, platform: "linux", slots: { size: 1, busy: 1, queued: 2, holders: [{ label: "land helix for Rosa", since: iso(3) }] }, ...over });
 const report = (workers, over = {}) => ({ supervisor: host(), weekly: null, pending: [], usage: [], decided: [], workers, ...over });
 const LAPTOPS = [
@@ -198,7 +202,8 @@ const PROBLEMS = { "": { runs: 18, checks: true }, none: { runs: 0, checks: fals
 /**
  * A broker in `state`: "" as on a busy day; "two", "four" and "five" with that many problems; "nothing" on a new account;
  * "hot", the week as it runs out before its reset; "none", a day with no problem at all;
- * "patch", as on a busy day with a permission for a long command too;
+ * "patch", as on a busy day with a permission for a long command too; "long", for one of sixty lines; "led" and "led-older",
+ * that one asked of the agent's lead;
  * "calm", as on a busy day with no laptop quiet, so no banner stands under the band;
  * "reading", which never answers but for the projects; "failed", which refuses every other read, as any does after
  * `fail()`. `ask(frame)` is the frame that answers one of the page's, or null.
@@ -231,7 +236,7 @@ export function world(state = "") {
     }
   }
   /** A laptop's report in `hot`, the week 73% gone, in `none`, where nobody is stalled, and in `calm`. */
-  const asIn = (l) => ({ ...l, snapshot: { ...l.snapshot, pending: ["patch", "long"].includes(state) && l.laptop === "ubu1" ? [...PENDING, state === "long" ? LISTING : PATCHING] : l.snapshot.pending, weekly: l.snapshot.weekly && state === "hot" ? { ...l.snapshot.weekly, resets_at: iso(-0.27 * 7 * D) } : l.snapshot.weekly, workers: l.snapshot.workers.map((w) => ({ ...w, stalled: w.stalled && state !== "none", tokens: state === "calm" && LARGEST[w.name] ? tok(LARGEST[w.name] * M) : w.tokens })) } });
+  const asIn = (l) => ({ ...l, snapshot: { ...l.snapshot, pending: ASKED[state] && l.laptop === "ubu1" ? [...PENDING, ASKED[state]] : l.snapshot.pending, weekly: l.snapshot.weekly && state === "hot" ? { ...l.snapshot.weekly, resets_at: iso(-0.27 * 7 * D) } : l.snapshot.weekly, workers: l.snapshot.workers.map((w) => ({ ...w, stalled: w.stalled && state !== "none", tokens: state === "calm" && LARGEST[w.name] ? tok(LARGEST[w.name] * M) : w.tokens })) } });
   const dashboard = { now: iso(0), peers: bare ? [] : PEERS, laptops: bare ? [] : LAPTOPS.filter((l) => !["calm", "none"].includes(state) || l.laptop !== "mini-1").map(asIn), boards: [], updates: [], traffic: bare ? [] : TRAFFIC };
   return {
     fail: () => { failing = true; },

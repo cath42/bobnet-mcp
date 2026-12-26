@@ -204,6 +204,129 @@ describe("Allow", () => {
   });
 });
 
+describe("Allow on a request that a lead answers (BOB-426)", () => {
+  const led = (over: Record<string, unknown> = {}) => ask("r_1", { tier: "lead", ...over });
+  const FEATURE = { ref: "BOB-6", title: "Import", kind: "feature", type: "increment", status: "In Progress", release: null, open_since: iso(90), progress: { checked: 0, total: 0 }, tasks: { done: 0, total: 0 }, own: { checked: 0, total: 0 }, criteria: [], sessions: [{ feature: "BOB-6", kind: "build", label: "A" }], description: null, labels: [], deps: [] };
+  const btn = (word: string) => [...view().querySelectorAll<HTMLButtonElement>(".a-detail .groups button")].find((b) => b.textContent === word)!;
+  const PLACES: Array<[string, () => Promise<unknown>]> = [
+    ["on the agent's page", () => open("#agent/Rosa@mbp-1")],
+    ["on its opened line", async () => {
+      world.reads["list"] = (op) => ({ items: op["of"] === "features" ? [FEATURE] : [], releases: [], total: 0, cursor: null });
+      world.reads["get"] = (op) => (op["session"] ? { session: { ...(op["session"] as object), started_at: iso(60), ended_at: null, close: null, runs: [], tasks_moved: [], ci_runs: [], tokens: 0 } } : { item: FEATURE, history: [] });
+      await open("#feature/bobnet/BOB-6");
+      await click(view().querySelector("#on-now .a-btn"));
+    }],
+  ];
+  const has = (...pending: unknown[]) => { world.laptops = [{ laptop: "mbp-1", at: iso(0), snapshot: snap(pending) }]; };
+  const SENT = [["mbp-1", { kind: "answer", request: "r_1", decision: "allow" }]];
+  const went = () => actions().map((f) => [f.laptop, f.action]);
+  const toast = () => text("#toast span", document);
+  const answered = (over: Record<string, unknown>) => {
+    const f = actions().at(-1)!;
+    FakeSocket.last.frame({ t: "ok", rid: f.rid, result: { id: "a_1" } });
+    FakeSocket.last.frame({ t: "action_result", id: "a_1", ok: true, message: "Allowed Rosa's Bash.", ...over });
+  };
+
+  describe.each(PLACES)("%s", (_, there) => {
+    beforeEach(async () => { has(led()); await there(); box(); });
+
+    it("asks with the whole command, who usually answers under it, and Cancel under the finger; yes sends once, and both are off until it is answered", async () => {
+      await click(btn("Allow"));
+      expect(asking()).toEqual(["Allow Rosa to run Bash?", "LeadBOB usually answers this."]);
+      expect([...dlg().querySelector(".says")!.children].map((x) => x.textContent)).toEqual([COMMAND, "LeadBOB usually answers this."]);
+      expect([document.activeElement!.textContent, went()]).toEqual(["Cancel", []]);
+      const yes = [...dlg().querySelectorAll("button")].at(-1)!;
+      await click(yes);
+      await click(yes);
+      expect([asking(), went()]).toEqual([null, SENT]);
+      // Drawn anew, they can't be pressed again.
+      report("mbp-1", snap([led()]));
+      await settle();
+      expect([btn("Allow").disabled, btn("Deny").disabled]).toEqual([true, true]);
+      answered({});
+      expect(toast()).toBe("Allowed Rosa's Bash.");
+      await settle();
+      expect(btn("Allow")).toBeUndefined();
+    });
+
+    it("refused, it can be asked again", async () => {
+      await click(btn("Allow"));
+      await say("Allow");
+      answered({ ok: false, message: "r_1 isn't pending" });
+      expect(toast()).toBe("r_1 isn't pending");
+      await settle();
+      expect([btn("Allow").disabled, btn("Deny").disabled]).toEqual([false, false]);
+    });
+
+    it.each(NO)("%s sends nothing and gives Allow the focus back, over a draw too", async (_, no) => {
+      await click(btn("Allow"));
+      report("mbp-1", snap([led()]));
+      await settle();
+      await no();
+      expect([asking(), went(), document.activeElement === btn("Allow")]).toEqual([null, [], true]);
+      report("mbp-1", snap([led()]));
+      await settle();
+      expect(document.activeElement).toBe(btn("Allow"));
+    });
+
+    it("gone meanwhile, its laptop quiet or the page cut off: yes says so and sends nothing", async () => {
+      await click(btn("Allow"));
+      FakeSocket.last.readyState = 3;
+      await say("Allow");
+      expect([went(), toast(), btn("Allow").disabled]).toEqual([[], "Not connected; try again in a moment.", false]);
+      FakeSocket.last.readyState = 1;
+      await click(btn("Allow"));
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 38 * 60_000 });
+      try {
+        report("ubu1", snapshot([]));
+        await settle();
+        await say("Allow");
+      } finally { vi.useRealTimers(); }
+      expect([went(), toast()]).toEqual([[], "mbp-1 stopped reporting: Rosa's request waits until it reports again. Nothing was sent."]);
+      report("mbp-1", snap([led()]));
+      await settle();
+      await click(btn("Allow"));
+      report("mbp-1", snap([]));
+      await settle();
+      await say("Allow");
+      expect([went(), toast()]).toEqual([[], "Rosa's request is no longer waiting; nothing was sent."]);
+    });
+
+    it("Deny stays one tap", async () => {
+      await click(btn("Deny"));
+      expect([asking(), went()]).toEqual([null, [["mbp-1", { kind: "answer", request: "r_1", decision: "deny" }]]]);
+    });
+  });
+
+  it("without `ask`, one that ends in \"…\" is said to be cut under it on the page, and in the question", async () => {
+    const CUT = "Cut at the laptop: too long to send whole.";
+    for (const [over, says] of [[{ ask: null, preview: "x…" }, [CUT]], [{ ask: null, preview: "x" }, []], [{ ask: { text: "x", cut: true, questions: [] } }, [CUT]]] as const) {
+      has(led(over));
+      await open("#agent/Rosa@mbp-1");
+      expect(texts(".dt-lead .cutnote")).toEqual(says);
+      await click(btn("Allow"));
+      expect(texts(".at-laptop", dlg())).toEqual(says);
+      await say("Cancel");
+    }
+    // On Needs you as well.
+    has(ask("r_1", { ask: null, preview: "x…" }));
+    await open("#needs");
+    await click(item().querySelector(".l-t"));
+    expect(texts(".cutnote", item())).toEqual([CUT]);
+  });
+
+  it("a request that a spawner on another laptop answers names them; a question can't be allowed", async () => {
+    world.laptops = [{ laptop: "mbp-1", at: iso(0), snapshot: snap([led()], [rosa({ remote_from: "supervisor@ubu1", remote_by: "poe" })]) }];
+    await open("#agent/Rosa@mbp-1");
+    await click(btn("Allow"));
+    expect(asking()!.at(-1)).toBe("poe@ubu1 usually answers this.");
+    await say("Cancel");
+    report("mbp-1", snap([led({ kind: "question", tool: "AskUserQuestion" })]));
+    await settle();
+    expect(texts(".a-detail .groups button")).toEqual(["Deny"]);
+  });
+});
+
 describe("Stop and Reset", () => {
   const at = async () => { await open("#agent/Rosa@mbp-1"); box(); };
   const press = (word: string) => [...view().querySelectorAll<HTMLButtonElement>(".dt-i button")].find((b) => b.textContent === word)!;

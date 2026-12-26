@@ -259,8 +259,12 @@ describe("an agent's page (BOB-375 c3; AC 6, 7)", () => {
   it("Allow, Deny, Stop and Reset send what they say, only by his hand", async () => {
     await shows("#agent/Luigi@mbp-1", laptop("mbp-1", [agent({ state: "waiting-approval" })], { pending: [perm("r_2", "w_1", "Luigi", "orchestrator")] }));
     expect(FakeSocket.last.sent.filter((f) => f.t === "action")).toEqual([]);
+    const actions = () => FakeSocket.last.sent.filter((f) => f.t === "action").map((f) => ({ laptop: f.laptop, action: f.action }));
     await click(view().querySelector(".dt-lead button"));
-    expect(FakeSocket.last.sent.find((f) => f.t === "action")).toMatchObject({ laptop: "mbp-1", action: { kind: "answer", request: "r_2", decision: "allow" } });
+    // It is asked about first, and nothing goes before the yes (BOB-426).
+    expect([text("#confirm h2", document), texts("#confirm .says > *", document), actions()]).toEqual(["Allow Luigi to run Bash?", ["git push", "Mario usually answers this."], []]);
+    await click([...document.querySelectorAll("#confirm button")].find((b) => b.textContent === "Allow"));
+    expect(actions()).toEqual([{ laptop: "mbp-1", action: { kind: "answer", request: "r_2", decision: "allow" } }]);
     expect(texts(".dt-i button")).toEqual(["Stop", "Reset"]);
   });
 
