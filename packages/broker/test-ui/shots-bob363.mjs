@@ -126,15 +126,15 @@ const SHOTS = [
   // The week's line with an old reading or none (BOB-422), on the Overview's band and Usage's card.
   ...["old", "old-one", "old-hot", "old-hot-two", "old-zero", "first", "used", "none", "unread"].flatMap((x) => [["overview", "band"], ["usage", "wk"]].map(([on, part]) => [`4-week-${x}-${on}`, `#${on}`, `week-${x}`, null, `main > .${part}`])),
   // No plan recorded (BOB-423).
-  ["4-no-plan-overview", "#overview", "no-plan", null, ".ov-proj .pj"], ["3-no-plan-progress", `#project/${KEY}/progress`, "no-plan", null, ".prel"],
+  ["4-no-plan-overview", "#overview", "no-plan", null, ".ov-proj .pj"], ["6-progress-no-plan", `#project/${KEY}/progress`, "no-plan", null, ".prel"],
   // Step 3: every other screen in the new look, its states, what opens over it.
   ...["usage", "laptops"].map((x) => [`3-${x}`, `#${x}`]),
-  ...["progress", "roadmap", "features", "triage"].map((x) => [`3-${x}`, `#project/${KEY}/${x}`]), ["3-roadmap-gates", `#project/${KEY}/roadmap/edit`], ["3-triage-gates", `#project/${KEY}/triage/edit`],
+  ["6-progress", `#project/${KEY}/progress`], ["6-progress-all", `#project/${KEY}/progress`, "", async (page) => { for (const x of [".pwaits .all", ".pdone", ".others > summary"]) await tap(x)(page); }], ...["roadmap", "features", "triage"].map((x) => [`3-${x}`, `#project/${KEY}/${x}`]), ["3-roadmap-gates", `#project/${KEY}/roadmap/edit`], ["3-triage-gates", `#project/${KEY}/triage/edit`],
   // Where each opens, the chosen one in view; the board drawn anew after the tap.
   ["3-features-done", `#project/${KEY}/features`, "", chooseDone, "screen"], ["3-laptops-top", "#laptops", "", null, "screen"],
   ["3-feature-top", FEATURE, "", null, "screen"], ["3-feature-criteria", FEATURE, "", null, ".crit-list"], ["3-feature-done", "#feature/helix/HLX-38"], ["3-library", "#library/toolshed", "calm"], ...["overview", "architecture", "data", "decisions", "usecases", "ux", "glossary"].map((x) => [`3-library-${x}`, `#library/toolshed/${x}`]),
-  ...[["progress", `#project/${KEY}/progress`], ["roadmap", `#project/${KEY}/roadmap`], ["feature", FEATURE], ["laptops", "#laptops"], ["usage", "#usage"]].flatMap(([name, hash]) => ["nothing", "reading", "failed"].map((x) => [`3-${name}-${x}`, hash, x])),
-  ...[["progress", `#project/${KEY}/progress`], ["laptops", "#laptops"]].map(([name, hash]) => [`3-${name}-cut`, hash, "cut", null, "screen"]),
+  ...[["progress", `#project/${KEY}/progress`], ["roadmap", `#project/${KEY}/roadmap`], ["feature", FEATURE], ["laptops", "#laptops"], ["usage", "#usage"]].flatMap(([name, hash]) => ["nothing", "reading", "failed"].map((x) => [`${name === "progress" ? 6 : 3}-${name}-${x}`, hash, x])),
+  ...[["progress", `#project/${KEY}/progress`], ["laptops", "#laptops"]].map(([name, hash]) => [`${name === "progress" ? 6 : 3}-${name}-cut`, hash, "cut", null, "screen"]),
 ];
 /** What opens on a tap, and states no other look has: gone through as the shots' are, and kept as no picture. */
 const LOOKED = [["needs-open", "#needs", "", openAsk], ...["two", "four", "five"].map((n) => [`problems-${n}`, "#overview", n])];

@@ -104,11 +104,14 @@ function rowOf(p, bare) {
   return p.key === "toolshed" ? { ...base, release: { ...release(2, "Lend to a neighbour", "open"), features: { done: 0, total: 3 } }, release_number: 2, done_unclosed: [{ ref: "R1", title: "R1 What is in the shed" }], next_ready: { ref: "TSH-15", title: "Remind who has what", release: "R2" } } : base;
 }
 const shortClose = (c) => c && { need: c.need, summary: c.summary, blockers: c.blockers.length, majors: c.majors.length, sent_back: 0 };
+/** The rest of the fifty sessions its Progress has in fourteen days, on features done before: one lost whole, one of design. */
+const EARLIER = many(30, (i) => { const from = (230 + i * 3) * H; return { session: ss(`HLX-${38 - (i % 5)}`, ["build", "review", "design"][i % 3], `${"ABC"[i % 3]}`), feature_title: TITLES[i % 4], started_at: iso(from + 80), ended_at: iso(from), tokens: tok(2 * M), weighted: 4 * M, unknown: 0, lost: 0,
+  runs: many(i % 4 + 1, (n) => run(`w_p${i}_${n}`, AGENTS[(i + n) % 5], from + 80, from, 1.1, i === 3 ? { outcome: "lost", outcome_reason: "ubu1 went away mid-run" } : {})), close: shortClose(closeOf(i)) }; });
 function pageOf(p, bare) {
   const r = rowOf(p, bare), mine = p.key === "helix" && !bare;
   return {
     project: p, release: r.release && { ...r.release, number: r.release_number }, done_unclosed: r.done_unclosed, waits: [], tracks: r.tracks, lands: mine ? LANDS : [], ci: r.ci, usage: {}, more: {},
-    sessions: mine ? SESSIONS.map((x) => ({ session: ss(x.feature, x.kind, x.label), feature_title: LONG, started_at: x.started_at, ended_at: x.ended_at, tokens: x.tokens, weighted: x.weighted, unknown: 0, lost: 0, runs: x.runs, close: shortClose(x.close) })) : [],
+    sessions: mine ? [...SESSIONS.map((x) => ({ session: ss(x.feature, x.kind, x.label), feature_title: LONG, started_at: x.started_at, ended_at: x.ended_at, tokens: x.tokens, weighted: x.weighted, unknown: 0, lost: 0, runs: x.runs, close: shortClose(x.close) })), ...EARLIER] : [],
     other_runs: mine ? many(6, (i) => run(`o_${i}`, AGENTS[i % 5], 200 + i * 300, 100 + i * 300, 0.4, i === 1 ? { outcome: "stopped", outcome_reason: "consult answered" } : {})) : [],
     backlog: { ready: mine ? [{ ref: "HLX-61", title: "x", release: "R13", criteria: 7 }] : [], sessions_estimate: null, no_criteria: mine ? [{ ref: "HLX-62", title: "x" }] : [], triage: { count: mine ? 237 : 0, oldest: null }, release: mine ? { ref: "R13", todo: 7, ready: 1 } : null, thin: false },
   };
