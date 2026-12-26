@@ -204,7 +204,7 @@ describe("findings with no builder named (c4)", () => {
     await open("#efficiency");
     for (const label of ["Role", "Model", "Effort", "All three"]) {
       await pick(label);
-      expect([view().querySelector(".ef-top")!.nextElementSibling!.className, view().querySelector(".ef-un")!.nextElementSibling!.className, text(".ef-un")]).toEqual(["ef-un", "ef-s", "9 findings with no builder named: 1 blocker, 6 majors and 2 tasks sent back. Fixing them took about 3.2M. They are in no row, nor in the 16%."]);
+      expect([view().querySelector(".ef-top")!.nextElementSibling!.className, view().querySelector(".ef-un")!.parentElement!.nextElementSibling!.className, text(".ef-un")]).toEqual(["ef-un", "ef-s", "9 findings with no builder named: 1 blocker, 6 majors and 2 tasks sent back. Fixing them took about 3.2M. They are in no row, nor in the 16%."]);
     }
   });
 

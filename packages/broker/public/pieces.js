@@ -166,7 +166,7 @@ export function piecesOn({ h, s, button }) {
   /** A criterion's mark: checked, open, dropped or moved. */
   const criterion = (state) => { const [tone, name, say] = CRITERION[state]; return h("span", { class: "mark mk mk-s", dataset: { t: tone }, role: "img", "aria-label": say }, name && icon(name)); };
   /** Not a state but a flag: the release that is `current`, the option that is `recommended`. */
-  const tag = (words) => chip(words === "current" ? "work" : "brand", words === "current" ? "play" : "check", words, `badge ${words === "current" ? "cur-tag" : "rec-tag"}`);
+  const tag = (words) => chip(words === "current" ? "work" : "brand", words === "current" ? "play" : null, words, `badge ${words === "current" ? "cur-tag" : "rec-tag"}`);
   /** What stands out on an agent. `flag`: which one. */
   const flag = (tone, name, words) => h("span", { class: "fl", dataset: { tone, t: { warn: "you" }[tone] ?? tone, flag: name } }, icon({ context: "stack", growth: "rise", tokens: "bolt" }[name]), words);
 

@@ -128,7 +128,7 @@ export function efficiencyPage(app) {
     return [
       cutBanner(),
       r.error ? ui.failed("Efficiency couldn’t be read", e ? `${r.error} What shows is from ${clock(new Date(r.read).toISOString())}.` : r.error, { retry: () => { read(true); render(); } }) : null,
-      e ? (e.total.runs ? [top(e.total), unnamed(e.unattributed, e.total), split(e), notes(e)] : none(e)) : r.error ? null : ui.reading("Reading what went to fixes…", "page", 0, [118, 130, 130, 130, 130]),
+      e ? (e.total.runs ? [h("div", { class: "ef-first" }, top(e.total), unnamed(e.unattributed, e.total)), split(e), notes(e)] : none(e)) : r.error ? null : ui.reading("Reading what went to fixes…", "page", 0, [118, 130, 130, 130, 130]),
     ];
   }
 

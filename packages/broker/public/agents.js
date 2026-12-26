@@ -198,7 +198,8 @@ export function agentPages(app) {
 
   /** The band's line: how many run, and how many runs wait for a laptop's run slot, as their supervisors say it. Nothing while that isn't known, or isn't now. */
   function runningSay(ws) {
-    if (state.refreshed === null || cutOff() || ws.some(isQuiet) || (!ws.length && quietLaptops().length)) return null;
+    if (state.refreshed === null) return document.getElementById("conn").dataset.state !== "down" ? "Reading…" : null;
+    if (cutOff() || ws.some(isQuiet) || (!ws.length && quietLaptops().length)) return null;
     const slot = [...state.laptops.values()].filter((l) => !staleReport(l)).reduce((n, l) => n + (l.snapshot.supervisor.slots?.queued ?? 0), 0);
     return `${ws.length || "None"} running${slot ? `, ${slot} waiting for the run slot` : ""}`;
   }

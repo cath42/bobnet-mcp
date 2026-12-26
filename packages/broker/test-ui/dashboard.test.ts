@@ -2799,7 +2799,7 @@ describe("a project the service doesn't have (ADR 0012 §2, BOB-193)", () => {
     expect($("plist").textContent).toBe("Reading the board…");
     expect(view().textContent).not.toMatch(/alexa|Board unavailable/);
     await answer(null);
-    expect(view().querySelector(".banner.down")!.textContent).toBe("Board unavailableThe board is down");
+    expect(view().querySelector(".banner.down")!.textContent).toBe("Board unavailableThe board is downRetry");
     expect(view().textContent).not.toContain("No project's board yet");
     expect(view().textContent).not.toMatch(/alexa/);
   });
@@ -3411,7 +3411,7 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
       await go(page);
       await answer();
       // Needs you says it once, on one card; the others over all they show.
-      expect([...view().querySelectorAll(".banner.down")].map((x) => x.textContent)).toEqual([page === "#needs" ? "What waits on you couldn't be read.The board is downRetry" : "Board unavailableThe board is down"]);
+      expect([...view().querySelectorAll(".banner.down")].map((x) => x.textContent)).toEqual([page === "#needs" ? "What waits on you couldn't be read.The board is downRetry" : "Board unavailableThe board is downRetry"]);
       expect(view().textContent).toContain("What waits on you couldn't be read.");
       expect(view().textContent).not.toMatch(/Reading the board|0 items|Nothing needs you|Nothing is held up|Up to date/);
     }

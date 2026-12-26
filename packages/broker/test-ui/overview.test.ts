@@ -375,24 +375,26 @@ describe("Problems (BOB-374 c3; AC 3, 6, 17)", () => {
     expect(problems().map((p) => p[0])).toEqual(["Feature held"]);
   });
 
-  it("a read that failed or hasn't come never says there are none: the heading stands and says so, with Retry; what it said before stays, with its time", async () => {
+  it("a read that failed or hasn't come never says there are none: the heading stands and says so, and one banner has the reason and Retry; what it said before stays, with its time", async () => {
     const { status: answer, ...rest } = world.reads;
     world.reads = rest;
     await open("#overview");
     expect([text(".ov-prob"), text(".ov-done")]).toEqual(["ProblemsReading what is stuck…", "Done in the last 24 hoursReading the board…"]);
     world.reads = { ...rest, status: () => refuse("The board can't be reached") };
     await open("#overview");
-    expect([text(".ov-prob"), text(".ov-done")]).toEqual(["ProblemsWhat is stuck couldn’t be read. Retry", "Done in the last 24 hoursWhat was done couldn’t be read."]);
+    expect([text(".ov-prob"), text(".ov-done")]).toEqual(["ProblemsWhat is stuck couldn’t be read.", "Done in the last 24 hoursWhat was done couldn’t be read."]);
+    // The projects are there: only a part of the board wasn't read.
+    expect(texts(".banner.down")).toEqual(["Part of the board couldn’t be readThe board can't be reachedRetry"]);
     world.reads["status"] = answer!;
-    await click(view().querySelector(".ov-prob button"));
+    await click(view().querySelector(".banner.down button"));
     await settle();
     expect([view().querySelector(".ov-prob"), text(".ov-done")]).toEqual([null, "Done in the last 24 hoursNothing done in the last 24 hours."]);
     world.reads["status"] = () => refuse("The board can't be reached");
     vi.setSystemTime(NOW + 60_000);
     report("mbp-1", snapshot([]));
     await settle(700);
-    expect(text(".ov-prob")).toBe("ProblemsWhat is stuck couldn’t be read again. This is from 11:00. Retry");
-    expect(text(".ov-done")).toBe("Done in the last 24 hoursWhat was done couldn’t be read again. This is from 11:00. Retry");
+    expect(text(".ov-prob")).toBe("ProblemsWhat is stuck couldn’t be read again. This is from 11:00.");
+    expect(text(".ov-done")).toBe("Done in the last 24 hoursWhat was done couldn’t be read again. This is from 11:00.");
   });
 
   it("a held ask with no feature opens on Needs you, which says what it was and what he said", async () => {

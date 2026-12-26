@@ -37,7 +37,7 @@ export function weekOf(readings, now) {
 /** On the dashboard's own helpers and state. */
 export function overviewPage(app) {
   const {
-    h, ui, button, state, svc, ov, boardOp, boardDown, boardError, loadOverview, scheduleRender, render, brokerNow, cutOff, staleReport, pageLate, fromWords, lateWords, freshLine, projectName, knownProjects, plural, clock, WD,
+    h, ui, button, state, svc, ov, boardOp, boardDown, boardError, loadProjects, loadOverview, scheduleRender, render, brokerNow, cutOff, staleReport, pageLate, fromWords, lateWords, freshLine, projectName, knownProjects, plural, clock, WD,
     running, agentsPart, agentHref, projectRow, quietLaptops, livePending, laptopsOf, needsItems, tierOf, needsHref, permText, permId, waitId, waitKindName, sessionOf, declaredStep, heldBy, inSession, andList,
     ago, age, ticks, sessName, stepId, stuckRun, stuckCi, featureHref, humanPerms, saveWhole, goPlace, scrollTo, couldntWaits, viewName,
   } = app;
@@ -79,8 +79,7 @@ export function overviewPage(app) {
   const inDay = (iso) => brokerNow() - Date.parse(iso) < DAY;
   /** A line in a part's box that is only said, and one that says nothing is there. */
   const muted = (...text) => h("p", { class: "ov-say muted" }, ...text), none = (title) => ui.empty(title, null, { at: "box" });
-  const retry = () => button("Retry", "", () => { load(); render(); });
-  const asOf = (part) => ui.dated(`${day.error ? `${part} couldn’t be read again. ` : ""}${fromWords(day.at)}`, "box", day.error ? retry() : null);
+  const asOf = (part) => ui.dated(`${day.error ? `${part} couldn’t be read again. ` : ""}${fromWords(day.at)}`, "box");
   /** The first of a list, and Show all while there are more; then Show fewer in its place. */
   function firstOf(id, list) {
     if (list.length <= FIRST) return [list, null];
@@ -119,6 +118,8 @@ export function overviewPage(app) {
     const who = [...state.laptops.values()].filter((l) => !staleReport(l) && l.snapshot.weekly === undefined && running().some((w) => w.laptop === l.laptop)).map((l) => l.laptop);
     return who.length ? `${andList(who)} ${who.length > 1 ? "don’t send their readings" : "doesn’t send its reading"} yet: older release` : null;
   }
+  /** While it is read: the bar, empty, and the room of the line under the verdict and of the one under the bar, so nothing below moves when they come. */
+  const WAIT = () => [h("span", { class: "wk-more", "aria-hidden": "true" }), h("span", { class: "wk-d", "aria-hidden": "true" }, h("span", { class: "wk-bar" }), h("span", { class: "wk-l" }))];
   /** The week: the verdict, then used against gone. `href`: where it leads, on the Overview's band; on Usage it is a card that only stands. */
   function week(href = null) {
     const w = weekNow();
@@ -126,7 +127,7 @@ export function overviewPage(app) {
     const line = (attrs, ...kids) => h(href ? "a" : "div", { ...attrs, href }, ...kids);
     const say = (verdict, more) => h("span", { class: "wk-say" }, h("span", { class: "wk-t" }, "This week"), " ", h("b", null, verdict), more ? [" ", h("span", { class: "wk-more" }, more)] : null);
     // The laptops say it: before they have, whether there is one isn't known.
-    if (!w) return line({ class: "wk none" }, state.refreshed === null ? [say("Reading…"), href && h("span", { class: "wk-d" }, h("span", { class: "wk-bar", "aria-hidden": "true" }))] : cutOff() ? say("Not known", "BobNet can’t be reached") : say("No reading yet", whoDoesnt() ?? "it comes with the next run on a laptop"));
+    if (!w) return line({ class: "wk none" }, state.refreshed === null ? [say("Reading…"), href && WAIT()] : cutOff() ? say("Not known", "BobNet can’t be reached") : say("No reading yet", whoDoesnt() ?? "it comes with the next run on a laptop"));
     // An old one says its age and its figure in its sentence, and its bar's end fades: how far it goes now isn't known. Used up stays used up.
     const [tone, verdict, more] = WORDS[w.state](w), old = w.old && w.state !== "used", who = old ? whoDoesnt() : null, nothing = old && percent(w.used) === "0%", pc = (x) => `${(Math.min(1, x) * 100).toFixed(1)}%`;
     // Past the mark is coloured only where there is a verdict.
@@ -222,7 +223,7 @@ export function overviewPage(app) {
     ].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || Date.parse(b.at) - Date.parse(a.at));
     const more = (day.reply?.projects ?? []).reduce((n, r) => n + ["runs", "ci", "idle_sessions", "idle_features", "answered_holding"].reduce((m, k) => m + (r.more?.[`stuck.${k}`] ?? 0), 0), 0);
     // None is said by there being no heading: so while that isn't known, the heading stands and says so.
-    const say = !day.reply ? (whyUnread() ? ui.failed("What is stuck couldn’t be read.", null, { at: "box", retry: retry() }) : ui.reading("Reading what is stuck…", "box", 3)) : old() ? asOf("What is stuck") : null;
+    const say = !day.reply ? (whyUnread() ? ui.failed("What is stuck couldn’t be read.", null, { at: "box" }) : ui.reading("Reading what is stuck…", "box", 3)) : old() ? asOf("What is stuck") : null;
     if (!all.length && !say) return null;
     const [shown, rest] = firstOf("problems", all);
     return ui.section("Problems", { cls: "ov-prob", dataset: { any: String(all.length > 0) } },
@@ -255,7 +256,9 @@ export function overviewPage(app) {
     // Read again on the draw each minute's refresh brings.
     if (live() && (svc.projects || ov.rows) && !day.loading && Date.now() - day.last > 55_000) load();
     const down = boardError();
-    return ui.screen({ title: "Overview", face: week("#usage") }, { banners: down ? boardDown(down) : null, body: [
+    const again = () => { if (!svc.projects) void loadProjects(); else void loadOverview(); void load(); render(); };
+    return ui.screen({ title: "Overview", face: week("#usage") }, { // One banner for whatever couldn't be read, and its Retry reads all of it: the parts only say that they weren't.
+      banners: down ? boardDown(down, again) : day.error && !day.reply ? ui.failed("Part of the board couldn’t be read", day.error, { retry: again }) : null, body: [
       h("div", { class: "ov" },
         needs(), problems(),
         agentsPart(),

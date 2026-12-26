@@ -166,7 +166,7 @@ describe("the Agents screen (BOB-375 c2; AC 16, 17)", () => {
     expect(view().querySelector(".band .band-s")).toBeNull();
   });
 
-  it("and says nothing of it cut off, or before the laptops are read", async () => {
+  it("and says nothing of it cut off, and that it is reading before the laptops are read", async () => {
     await shows("#agents", laptop("mbp-1", [agent()]));
     expect(text(".band .band-s")).toBe("1 running");
     FakeSocket.last.dispatchEvent(new Event("close"));
@@ -176,7 +176,7 @@ describe("the Agents screen (BOB-375 c2; AC 16, 17)", () => {
     await settle(100);
     expect(view().querySelector(".band .band-s")).toBeNull();
     await unread("#agents");
-    expect(view().querySelector(".band .band-s")).toBeNull();
+    expect(text(".band .band-s")).toBe("Reading…");
   });
 
   const run = (name: string, min: number, over: Record<string, unknown> = {}) => ({ id: `w_${name}`, agent: name, role: name.toLowerCase(), laptop: "mbp-1", model: "opus", effort: "high", started_at: iso(min + 30), ended_at: iso(min), outcome: "done", outcome_reason: null, tokens: tok(M), ...over });
