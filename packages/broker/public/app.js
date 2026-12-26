@@ -1734,8 +1734,10 @@ function permissionForm(p) {
         : [`${did}, but ${p.laptop}'s supervisor is older and dropped your note.`, "warn"];
     // A phone's dialog is the last thing he reads: it says when it isn't the whole command (Toad, review C minor 4).
     const cut = (p.ask?.text.length ?? 0) > p.preview.length;
+    // Nor is it whole above while that is folded at its 12 lines.
+    const folded = !!$(`w-${permId(p)}`)?.querySelector('.cmd-more:not([hidden])[aria-expanded="false"]');
     const asking = [`Allow ${p.name} to run ${p.tool}?`, { cmd: p.preview },
-      cut ? `The command is cut here; ${p.ask.cut ? "more of it is shown above" : "it is shown whole above"}.` : null,
+      cut ? folded ? `The command is cut here. “Show all of it” above shows ${p.ask.cut ? "more" : "the rest"}.` : `The command is cut here; ${p.ask.cut ? "more of it is shown above" : "it is shown whole above"}.` : null,
       orphan ? `${p.name} stopped when ${p.laptop} restarted. Allow starts it again.` : null,
       message ? "Your note goes with it." : null];
     let timer = null;

@@ -81,6 +81,30 @@ describe("Allow", () => {
     expect(actions()).toHaveLength(1);
   });
 
+  it("a command cut in the question is said to be whole above only once it is: while it is folded there, what opens it", async () => {
+    const long = Array.from({ length: 40 }, (_, i) => `echo ${i}`).join("\n"), last = () => texts(".says > p", dlg())[0];
+    const tall = Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight");
+    Object.defineProperty(Element.prototype, "scrollHeight", { configurable: true, get(this: Element) { return this.matches("code.cmd") ? 900 : 0; } });
+    try {
+      for (const [cut, folded, opened] of [[false, "the rest", "it is shown whole above"], [true, "more", "more of it is shown above"]] as const) {
+        world.laptops = [{ laptop: "mbp-1", at: iso(0), snapshot: snap([ask("r_1", { preview: long.slice(0, 100), ask: { text: long, cut, questions: [] } })]) }];
+        sessionStorage.clear();
+        await open("#needs");
+        await click(item().querySelector(".answer-btn"));
+        if (item().querySelector(".cmd-more")!.getAttribute("aria-expanded") === "true") await click(item().querySelector(".cmd-more"));
+        await click(allow());
+        expect(last()).toBe(`The command is cut here. “Show all of it” above shows ${folded}.`);
+        await say("Cancel");
+        await click(item().querySelector(".cmd-more"));
+        await click(allow());
+        expect(last()).toBe(`The command is cut here; ${opened}.`);
+        await say("Cancel");
+      }
+    } finally {
+      if (tall) Object.defineProperty(Element.prototype, "scrollHeight", tall);
+    }
+  });
+
   it("a tap inside, or text selected past its edge, isn't a no; leaving the page is", async () => {
     await pressed();
     tap(dlg(), 200);
