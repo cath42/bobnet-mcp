@@ -17,7 +17,7 @@ export function projectPages(app) {
     unread, noProjects, boardError, staleBanners, cutOff, cutBanner, knownProjects, shortName, poOf, plural, releaseName, whereStands, onFeature,
     whoNames, ranName, featureHref, featLink, runningOf, needsItems, needItem, ciRow, cutLine, whole, settledOf, sessionKey, stepName, span, lasting,
     clock, stClock, details, localDay, dayStart, brokerNow, wordDay, fmtTokens, tokensWord, usageSoFar, usageFigures, weighSwitch,
-    runOutcome, runFigure, runTokens, workerTokens, withLive, toSession,
+    runOutcome, runFigure, runTokens, workerTokens, withLive, toSession, upTo2,
   } = app;
 
   // ---------- the address ----------
@@ -158,14 +158,20 @@ export function projectPages(app) {
     if (holdingAsks(key).some((w) => w.feature === f.ref || w.holds.items.includes(f.ref))) return "waiting";
     return f.open_since ? "going" : { "In Progress": "nobody", "In Review": "review", Ready: "ready" }[f.status] ?? "draft";
   }
-  /** A feature of the release, one link: its id, title, where it stands and who is on it. */
-  function releaseFeature(key, f) {
-    const on = onFeature(key, f.ref), st = featureState(key, f), href = featureHref(key, f.ref);
-    return h("li", { class: f.status === "Done" ? "done" : f.open_since ? "is-open" : null, dataset: { ref: f.ref } }, ui.mark(st, "s"),
+  /**
+   * A feature, one link: its id, title, where it stands and who is on it; a row of Progress, the Roadmap and Features. `ord`: its
+   * number, before it; `asks`: the refs of what waits on him in it; `release`: the one it is in, named; `pick`: his gate on it, a list in the arrow's place.
+   */
+  function featureRow(key, f, { ord = null, asks = [], release, pick = null } = {}) {
+    const on = onFeature(key, f.ref), st = featureState(key, f), href = featureHref(key, f.ref), refs = asks.length ? `waits on you: ${upTo2(asks)}` : null;
+    return h("li", { class: f.status === "Done" ? "done" : f.open_since ? "is-open" : null, dataset: { ref: f.ref } }, ord, ui.mark(st, "s"),
       h("span", { class: "ft-l" }, h("a", { class: "id", href }, f.ref), h("a", { class: "ft", href }, f.title)),
       // Ready, draft and done are said by where it stands.
-      ["waiting", "going", "nobody", "review"].includes(st) ? ui.word(st) : null,
-      h("span", { class: "fs" }, whereStands(f), on.length ? h("span", { class: "on-f" }, " · ", whoNames(on), " on it") : null), ui.icon("right", "go"));
+      ["waiting", "going", "nobody", "review"].includes(st) ? ui.word(st, st === "waiting" && refs ? refs : undefined) : null,
+      h("span", { class: "fs" }, h("span", { class: "stands" }, whereStands(f)), on.length ? h("span", { class: "on-f" }, " · ", whoNames(on), " on it") : null,
+        release === undefined ? null : h("span", { class: "in-r" }, ` · ${release ? releaseName(release) : "Not in a release"}`),
+        refs && st !== "waiting" ? h("span", { class: "warn-t" }, ` · ${refs}`) : null),
+      pick ?? ui.icon("right", "go"));
   }
   function featuresCard(key, page, reading) {
     const rel = page?.release, road = rel ? roadmapOf(key) : null, all = [tabHref(key, "features"), "All features"];
@@ -176,7 +182,7 @@ export function projectPages(app) {
     const fold = done ? h("button", { type: "button", class: "more-t all pdone", "aria-expanded": String(every), "aria-controls": ul, "data-fk": id, onclick: () => { if (!state.open.delete(id)) state.open.add(id); render(); } },
       ui.mark("done", "s"), h("span", null, h("b", null, done), " done"), ui.icon("down")) : null;
     return card("pfeats", title, fs.length || null, all, fs.length
-      ? [fold, h("ul", { class: "flist", id: ul }, fs.filter((f) => every || f.status !== "Done").map((f) => releaseFeature(key, f)))]
+      ? [fold, h("ul", { class: "flist", id: ul }, fs.filter((f) => every || f.status !== "Done").map((f) => featureRow(key, f)))]
       : none("No features in this release yet."));
   }
 
@@ -294,10 +300,11 @@ export function projectPages(app) {
     if (!page) return r.error ? ui.failed("What is ready couldn't be read.", null, { at: "health", retry: button("Retry", "more-t", () => { pageRead(key, true); render(); }) }) : ui.reading("Reading what is ready…", "health", 1);
     const n = whole(page, "backlog.ready", page.backlog.ready), bare = whole(page, "backlog.no_criteria", page.backlog.no_criteria);
     return h("p", { class: "h-ready", dataset: { none: String(!n) } },
+      // Its disc stands before the words (style.css).
       h("span", null, n ? [h("b", null, `${plural(n, "feature")} ready`), " to start"] : h("b", { class: "warn-t" }, "Nothing is ready to start"), bare ? `, ${bare} without criteria` : "",
         r.error ? h("span", { class: "muted" }, ` (as of ${clock(new Date(r.read).toISOString())}; it couldn't be read again)`) : null),
-      h("a", { href: tabHref(key, "features") }, "Features"));
+      h("a", { href: tabHref(key, "features") }, "Features"), n ? ui.mark("done", "s") : ui.caution());
   }
 
-  return { view, viewLibrary, route, shows };
+  return { view, viewLibrary, route, shows, featureRow };
 }

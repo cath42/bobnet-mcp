@@ -135,13 +135,17 @@ export function piecesOn({ h, s, button }) {
   const says = (state, text = STATE[state][2], rest = {}) => ({ state, tone: TONE_OF[state] ?? TONE[STATE[state][0]], t: STATE[state][0], text, ...rest });
   const chip = (tone, name, words, cls = "badge", dataset = {}) => h("span", { class: cls, dataset: { ...dataset, t: tone } }, name && icon(name), words);
   const badge = (state, words = STATE[state][2]) => chip(STATE[state][0], STATE[state][1], words, "badge", { state: LOOK[state] ?? state });
-  /** Where a `feature`, `task`, `session` or `release` stands, in the board's own word: a release a chip, the others a disc and the word. */
-  function standing(what, is) {
+  /** Where a `feature`, `task`, `session` or `release` stands, in the board's own word or `words`: a release a chip, the others a disc and the word. */
+  function standing(what, is, words = is) {
     const [state, look = is.toLowerCase()] = STANDING[what][is] ?? ["unknown"], [tone, name] = STATE[state];
-    return what === "release" ? chip(tone, name, is, "badge", { state: look }) : h("span", { class: "badge st", dataset: { state: look, t: tone } }, mark(state, "s"), is);
+    return what === "release" ? chip(tone, name, words, "badge", { state: look }) : h("span", { class: "badge st", dataset: { state: look, t: tone } }, mark(state, "s"), words);
   }
   /** What kind of thing waits: a permission, a question, a bug. Not a state: its icon in a square, its word beside it. A bug is red; else its colour is how much it matters, by the row (style.css). */
   const kind = (is, words = is) => h("span", { class: "badge kd", dataset: { state: is } }, tile(is === "bug" ? "bad" : "idle", KIND[is] ?? "action"), h("span", { class: "kd-w" }, words));
+  /** That it is a bug, in words, where its tile stands elsewhere. */
+  const bug = (words) => h("span", { class: "badge st", dataset: { t: "bad" } }, words);
+  /** A disc for what is to be seen to and is no state; its words beside it. */
+  const caution = () => h("span", { class: "mk mk-s", dataset: { t: "you" }, "aria-hidden": "true" }, icon("alert"));
   /** What a row is about, before it, where its word stands elsewhere: red for what holds work, amber for what is urgent. */
   const about = (is, tier) => tile({ hold: "bad", urgent: "you" }[tier] ?? "idle", KIND[is] ?? "action");
   /** What kind of session: it has no colour, its icon and its word. */
@@ -175,5 +179,5 @@ export function piecesOn({ h, s, button }) {
   /** The line that opens a fold; `details` and `fold` (app.js) keep it open over a redraw. */
   const summary = (...kids) => h("summary", null, h("span", null, ...kids), icon("down"));
 
-  return { ...iconsOn(h, s), tile, back, screen, docHead, heading, more, section, empty, reading, failed, dated, banner, says, badge, standing, kind, about, work, dot, word, ci, criterion, tag, flag, summary };
+  return { ...iconsOn(h, s), tile, back, screen, docHead, heading, more, section, empty, reading, failed, dated, banner, says, badge, standing, kind, bug, caution, about, work, dot, word, ci, criterion, tag, flag, summary };
 }

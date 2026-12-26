@@ -411,6 +411,8 @@ const featureHref = (key, ref) => (knownProjects().some((p) => p.key === key) ? 
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const day = (iso) => { const d = new Date(iso); return `${d.getDate()} ${MON[d.getMonth()]}`; };
+/** "15 Nov"; of another year than this one, "15 Nov 2025". */
+const dayOf = (iso) => { const y = new Date(iso).getFullYear(); return `${day(iso)}${y === new Date(brokerNow()).getFullYear() ? "" : ` ${y}`}`; };
 /** "15 Nov 04:42" */
 const stamp = (iso) => `${day(iso)} ${clock(iso)}`;
 /** "15 Nov 05:31 to 06:10, 39 min"; running: "since 15 Nov 05:31, 39 min". */
@@ -562,6 +564,10 @@ function measureAsks() {
   for (const el of document.querySelectorAll(".ask.folded")) {
     const t = el.querySelector(".qt, .preview"), more = el.parentElement.querySelector(".ask-more");
     if (more?.hidden && t && t.scrollHeight > t.clientHeight + 1) more.hidden = false;
+  }
+  for (const more of document.querySelectorAll(".goal-more[hidden]")) {
+    const t = more.previousElementSibling;
+    if (t.scrollHeight > t.clientHeight + 1) more.hidden = false;
   }
   for (const more of document.querySelectorAll(".cmd-more[hidden]")) {
     const t = more.closest("li").querySelector("code.cmd");
@@ -1095,7 +1101,7 @@ async function loadRoadmap(key) {
     const [releases, features, o] = await Promise.all([listAll({ op: "list", project: key, of: "releases" }, "releases"), listAll({ op: "list", project: key, of: "features" }, "items"), counted ? boardOp({ op: "overview", project: key }) : null]);
     const row = o?.projects[0];
     // Backlog items in no release: a broker before BOB-3 doesn't count them, and the line is left out (spec: Roadmap).
-    svc.roadmaps.set(key, { releases, features, none: row?.no_release ?? null, current: row?.release?.ref ?? null, counted, stale: false, error: null });
+    svc.roadmaps.set(key, { releases, features, none: row?.no_release ?? null, current: row?.release?.ref ?? null, counted, stale: false, error: null, at: brokerNow() });
   } catch (err) {
     svc.roadmaps.set(key, { ...(svc.roadmaps.get(key) ?? { releases: [], features: [] }), counted, stale: false, error: err.message });
   } finally {
@@ -1107,47 +1113,53 @@ async function loadRoadmap(key) {
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const meterOf = (done, total, cls = "ok") => h("div", { class: "meter", role: "img", "aria-label": `${done} of ${total}` }, h("i", { class: cls, style: `width:${total ? (done / total) * 100 : 0}%` }));
-/** "1–19, 21–22" */
+/** "1 to 19, 21 to 22" */
 function ranges(ns) {
   const out = [];
   let a = null, b = null;
   for (const n of ns) {
     if (a !== null && n === b + 1) b = n;
-    else { if (a !== null) out.push(a === b ? `${a}` : `${a}–${b}`); a = b = n; }
+    else { if (a !== null) out.push(a === b ? `${a}` : `${a} to ${b}`); a = b = n; }
   }
-  if (a !== null) out.push(a === b ? `${a}` : `${a}–${b}`);
+  if (a !== null) out.push(a === b ? `${a}` : `${a} to ${b}`);
   return out.join(", ");
 }
 /** open: a session is on it (the board's open feature) and it isn't Done (notes 15). */
+/** Read once and failed since: what shows is from then. */
+const readAgain = (data, retry) => ui.failed("The board couldn't be read again", `What is shown is from ${stClock(new Date(data.at).toISOString())}. ${data.error}`, { retry });
 /** A roadmap's read failed: what shows is what it last said, if anything, and Retry. */
-const roadmapDown = (key, data) => (data.error ? boardDown(data.features.length ? `Showing what it last said. ${data.error}` : data.error, () => { loadRoadmap(key); render(); }) : null);
+const roadmapDown = (key, data) => (!data.error ? null : data.features.length || data.releases.length ? readAgain(data, () => { loadRoadmap(key); render(); }) : boardDown(data.error, () => { loadRoadmap(key); render(); }));
 /** Nothing read yet but an error: no counts and no empty box, which would say the board has none (Daisy, review E minor 18). */
 const nothingRead = (data) => data.error && !data.releases.length && !data.features.length;
 const featureState = (f) => (f.status === "Done" ? "done" : f.open_since ? "open" : f.status.toLowerCase());
 const poOf = (p) => (p?.po ? shortName(p.po) : "the project's PO");
+
+/** What opens and folds again, over a redraw and by its key. */
+const toggle = (id) => { if (!state.open.delete(id)) state.open.add(id); render(); };
+/** Into a tab's gates, and out of them again. */
+const gatesButton = (key, tab, edit) => h("button", { type: "button", class: `gates-btn${edit ? " primary" : ""}`, "data-fk": "gates", onclick: () => (location.hash = tabHref(key, tab, !edit)) }, edit ? "Done" : [ui.icon("pencil"), "Edit your gates"]);
+/** A tab while his gates are open, one part: what they are stays under the header while its rest scrolls. */
+const gated = (key, tab, words, ...parts) => [h("div", { class: "gated" }, ui.banner("gates", "Your gates", [words], { act: gatesButton(key, tab, true) }), ...parts)];
 
 /** A project's Roadmap tab; with `edit`, Casper's gates. */
 function viewRoadmap(p, edit) {
   const key = p.key;
   const data = roadmapOf(key);
   const rels = data?.releases ?? [];
-  const bar = h("div", { class: "bar-row" },
-    data && !nothingRead(data) ? h("span", { class: "muted" }, `${plural(rels.length, "release")} · ${plural(data.features.length, "feature")}`) : null,
-    rels.length || data?.features.length ? h("button", { type: "button", class: `gates-btn${edit ? " primary" : ""}`, onclick: () => (location.hash = tabHref(key, "roadmap", !edit)) }, edit ? "Done" : "Edit your gates") : null);
   if (!data) return [ui.reading(undefined, "page", 6)];
   if (nothingRead(data)) return [roadmapDown(key, data)];
-  const out = [bar];
-  if (data.error) out.push(roadmapDown(key, data));
-  if (edit) {
-    out.push(ui.banner("gates", "Your gates",
-      [`Move a feature into or out of a release, change the order of releases, close or reopen a release: these gates are yours and ${poOf(p)}'s. Changes save as you make them and go in the board's history as yours; each has Undo but a reopen (close it again instead). Anything else is a request to ${poOf(p)}.`]));
+  const out = [];
+  if (!edit) {
+    out.push(h("div", { class: "bar-row" }, h("span", { class: "muted" }, `${plural(rels.length, "release")} · ${plural(data.features.length, "feature")}`),
+      rels.length || data.features.length ? gatesButton(key, "roadmap", false) : null));
   }
+  if (data.error) out.push(roadmapDown(key, data));
   if (!rels.length) out.push(ui.empty(`${p.name} has no releases yet.`, "Its PO makes the first one.", { ic: "flag" }));
   rels.forEach((r, i) => out.push(releaseSection(key, data, r, i, edit)));
   const none = data.features.filter((f) => f.release === null);
   if (none.length || data.none?.items) out.push(releaseSection(key, data, null, null, edit));
   out.push(h("p", { class: "note" }, `Order inside a release is ${poOf(p)}'s; the order of releases is yours and ${poOf(p)}'s. A number in italics: the board has no order for it, so it follows the ordered ones by id. Where it stands: a feature not done says how many of its own criteria and tasks are left; a done one says when it was done. The feature's page lists any criteria it closed without.`));
-  return out;
+  return edit ? gated(key, "roadmap", `Move a feature to another release, change the order of releases, close or reopen one. It saves as you go, as yours. Each can be undone but a reopen: close it again. Anything else is a request to ${poOf(p)}.`, ...out) : out;
 }
 
 // ---------- Features: a project's features from the board, by state or by words (BOB-121 spec 2.7) ----------
@@ -1162,15 +1174,10 @@ function featuresInOrder(data) {
   const rel = (f) => { const i = data.releases.findIndex((r) => r.ref === f.release); return i < 0 ? data.releases.length : i; };
   return [...data.features].sort((a, b) => rank(a) - rank(b) || (a.status === "Done" ? (a.done_at ?? "~").localeCompare(b.done_at ?? "~") : 0) || rel(a) - rel(b));
 }
-/** One feature: its id, title, state, where it stands, who is on it, its release and what of it waits on him. */
+/** One feature, as on Progress, with its release and what of it waits on him. */
 function featureLi(key, data, f) {
-  const on = onFeature(key, f.ref), st = featureState(f), r = data.releases.find((x) => x.ref === f.release);
-  const waits = (ov.waits ?? []).filter((w) => w.project === key && (w.feature === f.ref || w.holds.items.includes(f.ref))).map((w) => w.ref);
-  return h("li", { class: st === "done" ? "done" : st === "open" ? "is-open" : null, dataset: { ref: f.ref } },
-    h("a", { class: "id", href: featureHref(key, f.ref) }, f.ref), h("a", { class: "ft", href: featureHref(key, f.ref) }, f.title),
-    h("span", { class: "fs" }, ui.standing("feature", st), whereStands(f, true), on.length ? h("span", { class: "on-t" }, " · ", whoNames(on), " on it") : null,
-      h("span", { class: "muted" }, ` · ${r ? releaseName(r) : "Not in a release"}`),
-      waits.length ? h("span", { class: "warn-t" }, ` · waits on you: ${upTo2(waits)}`) : null));
+  const asks = (ov.waits ?? []).filter((w) => w.project === key && (w.feature === f.ref || w.holds.items.includes(f.ref))).map((w) => w.ref);
+  return pages.featureRow(key, f, { asks, release: data.releases.find((x) => x.ref === f.release) ?? null });
 }
 
 /** A project's Features tab. */
@@ -1179,7 +1186,7 @@ function viewFeatures({ key, name }) {
   const data = roadmapOf(key), fx = state.features, words = fx.text.trim();
   const find = h("input", { type: "search", class: "find", id: "find", placeholder: "Find a feature: id or words", "aria-label": "Find a feature: id or words", value: fx.text, autocomplete: "off",
     oninput: (e) => { fx.text = e.target.value; render(); } });
-  const bar = h("div", { class: "bar-row" }, find);
+  const bar = h("div", { class: "bar-row find-row" }, h("span", { class: "find-f" }, ui.icon("search"), find));
   const list = (...kids) => [bar, h("div", { id: "features-list" }, ...kids)];
   if (!data) return list(ui.reading(undefined, "page", 6));
   const down = roadmapDown(key, data);
@@ -1188,89 +1195,75 @@ function viewFeatures({ key, name }) {
   const [, label, match] = FEATURE_FILTERS.find(([k]) => k === fx.filter) ?? FEATURE_FILTERS[0];
   const fs = found.filter(match), kind = fx.filter === "all" ? "" : `${label === "Open now" ? "open" : label.toLowerCase()} `;
   const all = fx.filter === "all" && !words ? null : button("Show all", "more-t", () => { Object.assign(fx, { filter: "all", text: "" }); render(); });
-  return list(down,
-    h("div", { class: "bar-row" }, h("span", { class: "seg filters", role: "group", "aria-label": "Which features" }, FEATURE_FILTERS.map(([k, l, m]) =>
-      h("button", { type: "button", "aria-pressed": String(fx.filter === k), "data-fk": `features/${k}`, onclick: () => { fx.filter = k; render(); } }, l, " ", h("span", { class: "count" }, String(found.filter(m).length)))))),
+  return list(
+    h("div", { class: "bar-row which" }, h("span", { class: "seg filters", role: "group", "aria-label": "Which features" }, FEATURE_FILTERS.map(([k, l, m]) =>
+      h("button", { type: "button", "aria-pressed": String(fx.filter === k), "data-fk": `features/${k}`, onclick: () => { fx.filter = k; render(); } }, l, " ", h("span", { class: "count" }, String(found.filter(m).length)))))), down,
     fs.length ? h("ul", { class: "flist big card" }, fs.map((f) => featureLi(key, data, f)))
       : ui.empty(words ? `No ${kind}feature of ${name}'s matches “${words}”.` : `${name} has no ${kind}feature${fx.filter === "all" ? " yet" : ""}.`, null, { act: all, ic: "search" }),
     h("p", { class: "note" }, `Every feature on ${name}'s board, archived ones left out. The `, h("a", { href: tabHref(key, "roadmap") }, "Roadmap"), " shows them by release, in order."));
 }
 
-/** One release and its features in their order; `r` null is "Not in a release". */
-function releaseSection(key, data, r, i, edit) {
-  const fs = data.features.filter((f) => f.release === (r?.ref ?? null));
-  const done = fs.filter((f) => f.status === "Done");
-  const closed = r?.status === "closed";
-  // A closed release stays on the roadmap, folded (notes 21); more than three done features fold into one row (notes 10).
-  const shut = closed && !state.open.has(`rel:${key}:${r.ref}`);
-  const folded = !closed && done.length > 3 && !state.open.has(`done:${key}:${r?.ref ?? "-"}`);
-  const cols = edit ? 4 : 3;
-  const rows = [];
-  if (folded) {
-    rows.push(h("tr", { class: "fold" }, h("td", { colspan: cols, class: "full" },
-      button(`${done.length} done (${ranges(fs.flatMap((f, j) => (f.status === "Done" ? [j + 1] : [])))}): show them`, "", () => { state.open.add(`done:${key}:${r?.ref ?? "-"}`); render(); }))));
-  }
-  fs.forEach((f, j) => { if (!(folded && f.status === "Done")) rows.push(featureRow(key, data, r, f, j + 1, edit)); });
-  const relState = !r ? null : closed ? "closed" : fs.length && done.length === fs.length ? "all done" : r.status;
-  const rels = data.releases;
-  // All done and not closed: his close is all it waits for, so it is at hand without the gates (spec 2.6).
-  const waits = relState === "all done" ? ui.word("unclosed", "All done: waiting for your close") : null;
-  const b = r ? r.backlog : data.none;
-  return h("section", { class: "release", id: r ? `rel-${r.ref}` : "rel-none" },
-    h("div", { class: "rel-h" },
-      r ? h("span", { class: "n" }, i + 1) : null,
-      h("b", null, r ? r.title : "Not in a release"),
-      relState ? ui.standing("release", relState) : null,
-      h("span", { class: "muted" }, r ? releaseCount(r) : plural(fs.length, "feature")),
-      // The board's current release; a planned one hasn't started.
-      r && r.ref === data.current && r.status === "open" ? ui.tag("current") : null,
-      !edit && waits ? h("span", { class: "gate" }, waits, button(`Close ${r.ref}`, "primary", () => closeRelease(key, data, r))) : null,
-      edit && r ? h("span", { class: "gate" }, waits,
-        h("button", { type: "button", disabled: i === 0 || null, "aria-label": `Move ${r.title} earlier`, onclick: () => moveRelease(key, rels, i, -1) }, "↑ Earlier"),
-        h("button", { type: "button", disabled: i === rels.length - 1 || null, "aria-label": `Move ${r.title} later`, onclick: () => moveRelease(key, rels, i, 1) }, "↓ Later"),
-        closed ? button("Reopen", "", () => reopenRelease(key, r)) : button("Close release", "danger", () => closeRelease(key, data, r))) : null,
-      r?.goal ? h("p", { class: "rel-goal" }, r.goal) : null),
-    b ? countsLine(key, b, r?.ref ?? "none") : null,
-    shut
-      ? fs.length
-        ? h("div", { class: "table-wrap" }, h("table", { class: "stack" }, h("tbody", null, h("tr", { class: "fold" }, h("td", { colspan: cols, class: "full" },
-            button(`Closed, folded: ${plural(fs.length, "feature")}. Show them`, "", () => { state.open.add(`rel:${key}:${r.ref}`); render(); }))))))
-        : ui.empty("Closed, with no features")
-      : fs.length
-        ? h("div", { class: "table-wrap" }, h("table", { class: "stack rm" },
-            h("thead", null, h("tr", null, h("th", null, "# Feature"), h("th", null, "State"), h("th", null, "Where it stands"), edit ? h("th", null, "Release") : null)),
-            h("tbody", null, rows)))
-        : ui.empty(r ? "No features in this release yet." : "No features out of a release."));
+/** Its state, one chip: closed and when; all done, which waits for his close; the board's current one; else the board's own word. */
+function releaseChip(data, r, done) {
+  if (r.status === "closed") return ui.standing("release", "closed", r.closed_at ? `closed ${dayOf(r.closed_at)}` : "closed");
+  if (done) return ui.standing("release", "all done", "waits for your close");
+  // A planned one hasn't started.
+  return r.ref === data.current && r.status === "open" ? ui.tag("current") : ui.standing("release", r.status);
 }
+/** A fold's line in a release: `kids` say what it holds; `ul`, the list it opens. */
+const releaseFold = (id, open, ul, ...kids) => h("div", { class: "fold" }, h("button", { type: "button", "aria-expanded": String(open), "aria-controls": ul, "data-fk": id, onclick: () => toggle(id) }, ui.mark("done", "s"), h("span", null, ...kids), ui.icon("down")));
 
-/** A release's backlog items, open bugs and oldest; the count opens the triage list on that release (roadmap-view 7). */
-const countsLine = (key, c, filter) => h("div", { class: "counts-line" },
-  h("a", { href: tabHref(key, "triage"), onclick: () => (state.triage = { filter, all: false }) }, plural(c.items, "backlog item")),
-  h("span", null, plural(c.bugs, "open bug")),
-  c.oldest ? h("span", null, "oldest ", age(c.oldest)) : null);
+/** One release, a card: its name and state, his gates, its goal, how far it is, then its features in their order; `r` null is "Not in a release". */
+function releaseSection(key, data, r, i, edit) {
+  const fs = data.features.filter((f) => f.release === (r?.ref ?? null)), ref = r?.ref ?? "none";
+  const done = fs.filter((f) => f.status === "Done").length, allDone = fs.length > 0 && done === fs.length;
+  const closed = r?.status === "closed", rels = data.releases, ul = `rel-${ref}-features`;
+  // A closed release stays on the roadmap, folded (notes 21); more than three done features fold into one row (notes 10).
+  const id = closed ? `rel:${key}:${ref}` : `done:${key}:${r?.ref ?? "-"}`, open = state.open.has(id), shut = closed && !open, folds = !closed && done > 3;
+  const fold = closed && fs.length ? releaseFold(id, open, ul, h("b", null, fs.length), ` ${fs.length === 1 ? "feature" : "features"}`)
+    : folds ? releaseFold(id, open, ul, h("b", null, done), " done", allDone ? null : `, numbers ${ranges(fs.flatMap((f, j) => (f.status === "Done" ? [j + 1] : [])))}`) : null;
+  const rows = shut ? [] : fs.flatMap((f, j) => (folds && !open && f.status === "Done" ? [] : [roadmapRow(key, data, r, f, j + 1, edit)]));
+  const move = (d, name, word) => h("button", { type: "button", class: "ord-btn", disabled: (d < 0 ? i === 0 : i === rels.length - 1) || null, "aria-label": `Move ${r.title} ${word.toLowerCase()}`, "data-fk": `${name}/${ref}`, onclick: () => moveRelease(key, rels, i, d) }, ui.icon(name), h("span", { class: "vh" }, word));
+  // All done and not closed: his close is all it waits for, so it is at hand without the gates (spec 2.6).
+  const gate = edit && r ? h("div", { class: "gate" }, h("span", { class: "ords" }, move(-1, "up", "Earlier"), move(1, "down", "Later")),
+    closed ? button("Reopen", "", () => reopenRelease(key, r)) : button("Close release", "danger", () => closeRelease(key, data, r)))
+    : r && !closed && allDone ? h("div", { class: "gate" }, button(`Close ${ref}`, "primary", () => closeRelease(key, data, r))) : null;
+  const goal = r?.goal && !shut ? `goal:${key}:${ref}` : null, whole = goal && state.open.has(goal), b = r ? r.backlog : data.none;
+  return h("section", { class: "release card", id: `rel-${ref}`, dataset: { s: closed ? "closed" : null } },
+    h("div", { class: "rel-h" },
+      h("div", { class: "rel-t" }, h("b", null, r ? releaseTitle(r) : "Not in a release"), r ? releaseChip(data, r, allDone) : null),
+      goal ? h("p", { class: `rel-goal${whole ? "" : " cut"}`, id: `goal-${ref}` }, r.goal) : null,
+      // Shown once it is known to be cut (measureAsks).
+      goal ? h("button", { type: "button", class: "more-t goal-more", hidden: !whole || null, "aria-expanded": String(!!whole), "aria-controls": `goal-${ref}`, "data-fk": goal, onclick: () => toggle(goal) }, whole ? "Less" : "More") : null,
+      h("div", { class: "rel-n" }, r ? releaseCount(r) : h("span", { class: "muted" }, plural(fs.length, "feature")),
+        r && !closed && fs.length ? h("span", { class: "rel-b", "aria-hidden": "true" }, fs.map((f) => h("i", { dataset: f.status === "Done" ? { t: "done" } : f.open_since ? { t: "work" } : {} }))) : null,
+        b?.items ? countsLine(key, b, ref) : null),
+      gate),
+    fold,
+    fs.length ? h("ul", { class: `flist rm${r ? "" : " loose"}`, id: ul }, rows) : closed ? null : ui.empty(r ? "No features in this release yet." : "No features out of a release.", null, { at: "card", ic: "flag" }));
+}
+/** "R2 Edit and audit", its ref in the ref's colour, as `releaseName`. */
+const releaseTitle = (r) => [h("span", { class: "rel-r" }, r.ref), releaseName(r).slice(r.ref.length)];
 
-/** A release's count line: a closed one never reads "0 of 0" (Daisy, spec at 249115d). */
+/** A release's items in triage, the bugs among them and the oldest; it opens the triage list on that release (roadmap-view 7). No bug isn't written. */
+const countsLine = (key, c, filter) => h("span", { class: "counts-line" },
+  h("a", { href: tabHref(key, "triage"), onclick: () => (state.triage = { filter, all: false }) }, `${plural(c.items, "item")} in triage`, c.bugs ? `, ${plural(c.bugs, "bug")}` : null, c.oldest ? [", the oldest ", age(c.oldest)] : null));
+
+/** How far a release is: a closed one never reads "0 of 0" (Daisy, spec at 249115d). Of a closed one all done its fold says it too. */
 function releaseCount(r) {
   const { done, total } = r.features;
-  const count = !total ? "No features" : r.status === "closed" && done === total ? `${plural(total, "feature")}, all done` : `${done} of ${plural(total, "feature")} done`;
-  return r.status === "closed" && r.closed_at ? `${count} · closed ${r.closed_at.slice(0, 10)}` : count;
+  if (!total) return h("span", { class: "muted" }, "No features");
+  if (r.status === "closed" && done === total) return h("span", { class: "muted vh" }, `${plural(total, "feature")}, all done`);
+  return h("span", { class: "muted" }, h("b", null, done), " of ", h("b", null, total), h("span", { class: "vh" }, total === 1 ? " feature" : " features"), " done");
 }
 
-function featureRow(key, data, r, f, n, edit) {
-  const st = featureState(f);
-  const on = onFeature(key, f.ref);
-  const own = f.own ?? f.progress;
+/** A feature on the Roadmap: its number in front; with `edit`, the release it is in is a list. */
+function roadmapRow(key, data, r, f, n, edit) {
+  const ord = h("span", { class: `ord${f.ord === null || !r ? " unset" : ""}`, title: f.ord === null || !r ? "No order on the board: after the ordered ones, by id" : `Order ${n}` }, r ? n : "·");
   // A closed release drops out of the move selects (notes 21), except as where a feature in it is now.
-  const options = [...data.releases.filter((x) => x.status !== "closed" || x.ref === r?.ref).map((x) => [x.ref, x.title]), ["", "No release"]];
-  return h("tr", { class: `${st === "done" ? "done" : ""}${st === "open" ? " is-open" : ""}` },
-    h("td", { class: "wide keep", "data-label": "" },
-      h("span", { class: `ord${f.ord === null ? " unset" : ""}`, title: f.ord === null ? "No order on the board: after the ordered ones, by id" : `Order ${n}` }, r ? n : "·"),
-      h("a", { class: "id", href: featureHref(key, f.ref) }, f.ref), h("span", { class: "title" }, f.title),
-      on.length ? h("div", { class: "now" }, "● ", whoNames(on), " on it now") : st === "open" ? h("div", { class: "now idle" }, "open · nobody on it now") : null),
-    h("td", { "data-label": "State" }, ui.standing("feature", st)),
-    h("td", { class: "stands", "data-label": "Where it stands" }, whereStands(f), st === "open" && own.total ? meterOf(own.checked, own.total) : null),
-    edit ? h("td", { "data-label": "Release" }, h("select", { class: "move", "aria-label": `Release of ${f.ref}`, onchange: (e) => moveFeature(key, data, f, e.target.value || null, e.target) },
-      options.map(([v, label]) => h("option", { value: v, selected: v === (r?.ref ?? "") || null }, label)))) : null);
+  const options = [...data.releases.filter((x) => x.status !== "closed" || x.ref === r?.ref).map((x) => [x.ref, releaseName(x)]), ["", "No release"]];
+  return pages.featureRow(key, f, { ord, pick: edit ? h("select", { class: "move", "aria-label": `Release of ${f.ref}`, "data-fk": `move/${f.ref}`, onchange: (e) => moveFeature(key, data, f, e.target.value || null, e.target) },
+    options.map(([v, label]) => h("option", { value: v, selected: v === (r?.ref ?? "") || null }, label))) : null });
 }
 
 // ---------- Casper's gates: each saves at once, Undo in the toast ----------
@@ -1337,12 +1330,12 @@ function closeRelease(key, data, r) {
     open.length
       ? [h("p", null, `${plural(open.length, "feature")} in it ${open.length === 1 ? "isn't" : "aren't"} done. Each goes where you pick:`),
          h("ul", { class: "dest" }, open.map((f) => h("li", null,
-           h("span", null, h("span", { class: "id" }, f.ref), f.title.length > 60 ? `${f.title.slice(0, 60)}…` : f.title, " ", ui.standing("feature", featureState(f))),
+           h("span", null, h("span", { class: "id" }, f.ref), f.title, " ", ui.standing("feature", featureState(f), featureState(f) === "open" ? "going on now" : undefined)),
            h("select", { "data-ref": f.ref, "aria-label": `Where ${f.ref} goes` },
              others.map((x) => h("option", { value: x.ref, selected: x === next || null }, `To ${x.title}`)),
              h("option", { value: "", selected: next === null || null }, "Out of any release")))))]
       : h("p", null, `${r.features.total ? "Every feature in it is done." : "It has no features."} Closing it records that ${r.title} is finished; it stays on the roadmap, folded, and takes no features.`),
-    h("div", { class: "foot" }, button("Cancel", "", () => dlg.close()), h("button", { type: "submit", class: "danger" }, `Close ${r.ref}`))));
+    h("div", { class: "foot" }, button("Cancel", "", () => dlg.close()), h("button", { type: "submit", class: "primary" }, `Close ${r.ref}`))));
   if (typeof dlg.showModal === "function") dlg.showModal();
   else dlg.setAttribute("open", "");
 }
@@ -2263,7 +2256,7 @@ async function loadBacklog(key) {
   svc.loading.add(busy);
   try {
     const [releases, items] = await Promise.all([listAll({ op: "list", project: key, of: "releases" }, "releases"), listAll({ op: "list", project: key, of: "backlog" }, "items")]);
-    backlogs.set(key, { releases, items, read: true, error: null });
+    backlogs.set(key, { releases, items, read: true, error: null, at: brokerNow() });
   } catch (err) {
     backlogs.set(key, { ...(backlogs.get(key) ?? { releases: [], items: [], read: false }), error: err.message });
   } finally {
@@ -2275,6 +2268,8 @@ async function loadBacklog(key) {
 
 const DAY = 86_400_000;
 const isBug = (d) => d.type === "bug";
+/** What an item is: the tone and icon of its tile. */
+const ITEM = { bug: ["bad", "bug"], task: ["idle", "action"], chore: ["idle", "rules"], spike: ["idle", "question"] };
 
 /** A project's Triage tab: backlog health on top (`ready`: what of it the project's page says), then its items; with `edit`, Casper's gates. */
 function viewTriage(p, edit, ready) {
@@ -2286,21 +2281,22 @@ function viewTriage(p, edit, ready) {
   // Releases to filter by and move into: those still open, and any a listed item names.
   const rels = (data?.releases ?? []).filter((r) => r.status !== "closed" || all.some((d) => d.release === r.ref));
   const f = rels.some((r) => r.ref === state.triage.filter) || ["all", "bugs", "none"].includes(state.triage.filter) ? state.triage.filter : "all";
-  const pick = (v, label) => h("button", { type: "button", "aria-pressed": String(f === v), onclick: () => { state.triage = { filter: v, all: false }; render(); } }, label);
+  const pick = (v, label, n) => h("button", { type: "button", "aria-pressed": String(f === v), "data-fk": `triage/${v}`, onclick: () => { state.triage = { filter: v, all: false }; render(); } }, label, " ", h("span", { class: "count" }, n));
   const health = (...figures) => ui.section("Backlog health", { cls: "card health", level: 3 }, ...figures, ready);
-  const bar = h("div", { class: "bar-row" },
-    all.length ? h("span", { class: "seg filters" }, pick("all", `All ${all.length}`), pick("bugs", `Bugs ${all.filter(isBug).length}`),
-      rels.map((r) => pick(r.ref, `${r.ref} ${all.filter((d) => d.release === r.ref).length}`)), pick("none", `No release ${all.filter((d) => !d.release).length}`)) : null,
-    all.length && rels.length ? h("button", { type: "button", class: `gates-btn${edit ? " primary" : ""}`, onclick: () => (location.hash = tabHref(key, "triage", !edit)) }, edit ? "Done" : "Edit your gates") : null);
-  if (!data) return [health(), ui.reading(undefined, "page", 6)];
+  const bar = h("div", { class: "bar-row tr-bar" },
+    all.length ? h("span", { class: "seg filters", role: "group", "aria-label": "Which items" }, pick("all", "All", all.length), pick("bugs", "Bugs", all.filter(isBug).length),
+      rels.map((r) => pick(r.ref, r.ref, all.filter((d) => d.release === r.ref).length)), pick("none", "No release", all.filter((d) => !d.release).length)) : null,
+    all.length && rels.length && !edit ? gatesButton(key, "triage", false) : null);
+  const done = (out) => (edit ? gated(key, "triage", `Put an item in a release or take it out. Everything else on an item is ${poOf(p)}'s triage.`, ...out) : out);
+  // The room of its figures, so the list doesn't move when they come.
+  if (!data) return [health(h("div", { class: "totals bones", "aria-hidden": "true" }, h("span", { class: "bone" }, h("i")))), ui.reading(undefined, "page", 6)];
   const out = [];
-  if (data.error) out.push(boardDown(data.read ? `Showing what it last said. ${data.error}` : data.error, () => { loadBacklog(key); render(); }));
+  if (data.error) { const retry = () => { loadBacklog(key); render(); }; out.push(data.read ? readAgain(data, retry) : boardDown(data.error, retry)); }
   // Never read: how many there are isn't known, and is never said to be none.
-  if (!data.read) return [...out, health()];
-  if (edit) out.push(ui.banner("gates", "Your gates", [`Put an item in a release or take it out. Everything else on an item is ${poOf(p)}'s triage.`]));
+  if (!data.read) return done([...out, health()]);
   if (!all.length) {
     out.push(health(), ui.empty(`Nothing to triage in ${p.name}.`, "Capture something with + Capture; it lands here."));
-    return out;
+    return done(out);
   }
   const shown = all.filter((d) => f === "all" || (f === "bugs" ? isBug(d) : f === "none" ? !d.release : d.release === f))
     .sort((a, c) => isBug(c) - isBug(a) || a.created_at.localeCompare(c.created_at) || a.ref.localeCompare(c.ref, undefined, { numeric: true }));
@@ -2313,31 +2309,32 @@ function viewTriage(p, edit, ready) {
     h("div", null, h("b", null, ageWords(ages.at(-1))), h("span", null, "oldest")),
     h("div", null, h("b", null, ageWords(ages[Math.floor(ages.length / 2)])), h("span", null, "median age")),
     h("div", null, h("b", null, ages.filter((ms) => ms < 7 * DAY).length), h("span", null, "captured this week")))), bar);
-  const options = [...rels.filter((r) => r.status !== "closed").map((r) => [r.ref, r.title]), ["", "No release"]];
+  const options = [...rels.filter((r) => r.status !== "closed").map((r) => [r.ref, releaseName(r)]), ["", "No release"]];
   // An item in a closed release shows it, selected and not to be picked again (Toad, BOB-8 review 3).
   const optionsOf = (d) => {
     const closed = rels.find((r) => r.ref === d.release && r.status === "closed");
-    return closed ? [[closed.ref, closed.title, true], ...options] : options;
+    return closed ? [[closed.ref, releaseName(closed), true], ...options] : options;
+  };
+  /** One item: what kind it is, its id and title, his words, its release, where it may belong, its age; with `edit` its release is a list. */
+  const item = (d) => {
+    const fresh = capturedHere.has(`${key}:${d.ref}`), [tone, name] = ITEM[d.type] ?? ITEM.task;
+    return h("li", { class: fresh ? "is-open" : null, dataset: { ref: d.ref } }, ui.tile(tone, name),
+      h("div", { class: "tr-m" }, h("div", { class: "tr-t" }, h("span", { class: "id" }, d.ref), h("span", { class: "title" }, d.title)),
+        d.casper_words ? h("div", { class: "sub said-w" }, h("span", { class: "vh" }, "Casper: "), `“${d.casper_words}”`) : null,
+        h("div", { class: "tr-i" }, isBug(d) ? ui.bug(d.blocks_use ? "bug, blocks use" : "bug") : h("span", null, d.type),
+          edit ? null : h("span", null, d.release ?? "no release"),
+          d.parent_hint ? h("span", { class: "sub" }, "may belong to ", h("a", { href: featureHref(key, d.parent_hint) }, d.parent_hint)) : null,
+          fresh ? h("span", { class: "now" }, "just captured, from the dashboard") : null)),
+      h("span", { class: "age", title: stamp(d.created_at) }, age(d.created_at)),
+      edit ? h("select", { class: "move", "aria-label": `Release of ${d.ref}`, "data-fk": `move/${d.ref}`, onchange: (e) => moveItem(key, data, d, e.target.value || null, e.target) },
+        optionsOf(d).map(([v, label, off]) => h("option", { value: v, selected: v === (d.release ?? "") || null, disabled: off || null }, label))) : null);
   };
   out.push(shown.length
-    ? h("div", { class: "table-wrap" }, h("table", { class: "stack triage" },
-        h("thead", null, h("tr", null, h("th", null, "Item"), h("th", null, "Type"), h("th", null, "Release"), h("th", null, "Age"))),
-        h("tbody", null,
-          cut.map((d) => h("tr", { class: capturedHere.has(`${key}:${d.ref}`) ? "is-open" : "" },
-            h("td", { class: "wide keep", "data-label": "" }, h("span", { class: "id" }, d.ref), h("span", { class: "title" }, d.title),
-              d.casper_words ? h("div", { class: "sub" }, `Casper: “${d.casper_words}”`) : null,
-              d.parent_hint ? h("div", { class: "sub muted" }, "Parent hint: ", h("a", { href: featureHref(key, d.parent_hint) }, d.parent_hint)) : null,
-              capturedHere.has(`${key}:${d.ref}`) ? h("div", { class: "now" }, "just captured, from the dashboard") : null),
-            h("td", { "data-label": "Type" }, isBug(d) ? ui.kind("bug", d.blocks_use ? "bug · blocks use" : "bug") : h("span", { class: "muted" }, d.type)),
-            h("td", { "data-label": "Release" }, edit
-              ? h("select", { class: "move", "aria-label": `Release of ${d.ref}`, onchange: (e) => moveItem(key, data, d, e.target.value || null, e.target) },
-                  optionsOf(d).map(([v, label, off]) => h("option", { value: v, selected: v === (d.release ?? "") || null, disabled: off || null }, label)))
-              : d.release ?? h("span", { class: "muted" }, "none")),
-            h("td", { "data-label": "Age", class: "age" }, age(d.created_at)))),
-          shown.length > cut.length ? h("tr", { class: "fold" }, h("td", { colspan: 4, class: "full" }, button(`Show all ${shown.length}`, "", () => { state.triage.all = true; render(); }))) : null)))
-    : ui.empty("No items here."));
+    ? h("div", { class: "card tri" }, h("ul", { class: "triage" }, cut.map(item)),
+        shown.length > cut.length ? h("div", { class: "fold" }, h("button", { type: "button", onclick: () => { state.triage.all = true; render(); } }, `Show all ${shown.length}`, ui.icon("down"))) : null)
+    : ui.empty("No items here.", null, { ic: "search" }));
   out.push(h("p", { class: "note" }, `Bugs first, then oldest first. Triage is ${poOf(p)}'s, with the board tools: slot into a feature, make it a feature, put it in a release or take it out, drop it with a reason; each keeps its id. Putting one in a release is also yours, under Edit your gates.`));
-  return out;
+  return done(out);
 }
 
 /** Casper's gate on a backlog item: its release (notes 26). Its Undo puts the release before back. */
@@ -3566,17 +3563,16 @@ function totalLine(runs) {
 /** A release by its ref and title, which often starts with it: "R2 Edit and audit". */
 const releaseName = (r) => (r.title.startsWith(r.ref) ? r.title : `${r.ref} ${r.title}`);
 /** Where a feature stands, in words (spec 2.6): a done one when, an open one what is left, a Ready or a Draft one what it has. */
-function whereStands(f, after = false) {
-  const said = (word) => (after ? ", " : `${word} · `);
+function whereStands(f) {
   const c = f.own ?? f.progress, t = f.tasks ?? { done: 0, total: 0 }, left = c.total - c.checked, tasks = t.total - t.done;
-  if (f.status === "Done") return h("span", { class: "muted" }, after ? f.done_at && ` ${day(f.done_at)}` : f.done_at ? `done ${day(f.done_at)}` : "done");
+  if (f.status === "Done") return h("span", { class: "muted" }, f.done_at ? `done ${day(f.done_at)}` : "done");
   // An open feature reads as open whatever its status (spec 2.6; Daisy, review E minor 2).
   if (f.status === "Draft" && !f.open_since) {
-    return h("span", { class: "muted" }, said("draft"), !c.total ? "no criteria yet" : c.checked ? `${left} of ${plural(c.total, "criterion", "criteria")} left` : `${plural(c.total, "criterion", "criteria")} written`);
+    return h("span", { class: "muted" }, "draft · ", !c.total ? "no criteria yet" : c.checked ? `${left} of ${plural(c.total, "criterion", "criteria")} left` : `${plural(c.total, "criterion", "criteria")} written`);
   }
-  if (f.status === "Ready" && !f.open_since) return h("span", { class: "muted" }, `${said("ready")}${c.total ? `${plural(left, "criterion", "criteria")} to meet` : "no criteria yet"}`);
-  if (!left && !tasks) return h("span", { class: "left" }, after ? " " : null, c.total ? `${c.total === 1 ? "its criterion is" : `all ${c.total} criteria are`} met` : "no criteria yet");
-  return h("span", { class: "left" }, after ? " " : null, [c.total ? `${left} of ${plural(c.total, "criterion", "criteria")}` : null, t.total ? `${tasks} of ${plural(t.total, "task")}` : null].filter(Boolean).join(" and "), " left");
+  if (f.status === "Ready" && !f.open_since) return h("span", { class: "muted" }, `ready · ${c.total ? `${plural(left, "criterion", "criteria")} to meet` : "no criteria yet"}`);
+  if (!left && !tasks) return h("span", { class: "left" }, c.total ? `${c.total === 1 ? "its criterion is" : `all ${c.total} criteria are`} met` : "no criteria yet");
+  return h("span", { class: "left" }, [c.total ? `${left} of ${plural(c.total, "criterion", "criteria")}` : null, t.total ? `${tasks} of ${plural(t.total, "task")}` : null].filter(Boolean).join(" and "), " left");
 }
 /** Who ran last in a project with nobody running: from the laptops' reports and boards, and from its page's sessions when they are read. */
 function lastRun(key, page = null) {
@@ -3633,7 +3629,7 @@ const pages = projectPages({
   render, loadOverview, loadRoadmap, roadmapOf, unread, noProjects, boardError, staleBanners, cutOff, cutBanner, knownProjects, shortName, poOf, plural, releaseName,
   whereStands, onFeature, whoNames, ranName, featureHref, featLink, runningOf, needsItems, needItem, ciRow, cutLine, whole, settledOf, sessionKey, stepName, span, lasting,
   clock, stClock, details, localDay, dayStart, brokerNow, wordDay, fmtTokens, tokensWord, usageSoFar, usageFigures, weighSwitch, runOutcome, runFigure, runTokens, workerTokens, withLive,
-  toSession: (ss) => (scrollAfter = stepId(ss)),
+  upTo2, toSession: (ss) => (scrollAfter = stepId(ss)),
 });
 
 // ---------- Laptops: the supervisors, the agents, the rules and who messaged whom (BOB-121 spec 2.11) ----------
