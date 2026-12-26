@@ -164,7 +164,7 @@ One table in `icons.js`, `STATE`, gives each state its tone, icon and word. Ever
 
 | State, as the code knows it | Tone | Icon | Word |
 |---|---|---|---|
-| a session or agent going on; a feature with an open session; CI running | work | play | working; a feature or session: going on now; CI: running |
+| a session or agent going on; a feature with an open session; CI running | work | play | working; a feature or session: going on now; CI: running. **An open session is "going on now" also with nobody on it**; its row on Progress and on its feature's page then adds "nobody on it now", grey |
 | waits on Casper; a release all done, not closed | you | hand | waits on you; the release: waits for your close |
 | done, closed, checked, passed, landed, settled, answered, allowed | done | check | that word |
 | stalled | bad | alert | stalled, no turn for ‹42 min› |
@@ -264,7 +264,7 @@ From 960: the week on the band; Problems over the whole width and across the ban
 
 ### Agents, an agent, Efficiency (P `agents.css`; shots 03 to 06)
 
-- **Agents.** Band: "Agents", **‹6› running, ‹1› waiting for the run slot**, and Efficiency as a panel: its share, "Efficiency", "of tokens went to fixes, 30 days". The share only if it is read already, else the panel without it: Agents doesn't start that read. The second count is the laptops' own, of what is queued for their run slots, a land or a call to run something; it is left out at none, and the whole line while a laptop is quiet or the page is cut off. The filter crosses the band's edge. Running as on the Overview; from 960 one line each with its tokens and column heads (today from 900). **Everyone else** in the same rows, two columns from 760.
+- **Agents.** Band: "Agents", **‹6› running, ‹1› waiting for the run slot**, and Efficiency as a panel: its share, "Efficiency", "of tokens went to fixes, 30 days". The share only if it is read already, else the panel without it: Agents doesn't start that read. The second count is the laptops' own, of what is queued for their run slots, a land or a call to run something; it is left out at none. While a laptop is quiet the line is "‹mini-1› is quiet, so not all is known"; cut off, "This is from ‹10:40›.": never a count then, and never no line, so the band keeps its height. The filter crosses the band's edge. Running as on the Overview; from 960 one line each with its tokens and column heads (today from 900). **Everyone else** in the same rows, two columns from 760.
 - **An agent.** Band: name, "‹BobNet› · on ‹mbp-1›", the state as a disc and its word, the flags in the band's tones. What waits on him first: an amber-edged card with its **Answer** button, to the same address as today. Then context, tokens, what it's doing. The chart's line `--brand` with a fade under it; over 150k `--you-tint`, over 200k `--bad-tint`. Allow, Deny, Stop, Reset and "Open in Remote Control" stay.
 - **Efficiency.** The share, its line, its bar and the findings with no builder in the first card. The split, the caveat, then the table's card with the lines that open last, as built. Above the average `--you-fill`, below it `--brand` at 45%, too few hatched in `--idle-fill`. Agents' names as the Agents screen writes them, not capitalised.
 
@@ -292,8 +292,8 @@ Band: "‹ Overview", the name, "Lead ‹Piet›, on ‹ubu1›. Product owner �
 | Needs you | Tile, text at two lines, what it holds, age. The first **four**, holding work first, then **Show all ‹9›**. A tap opens one in place, as today; "Answer them on Needs you" stays, last |
 | Agents running | The Overview's rows |
 | Features | **‹19› done** is the first row, a fold. Then the rest: disc, ref and title, state in words, what is left, who is on it |
-| Sessions | **Folded.** One row each: disc, "Build B", ref and title (cut at one line from 760, two under), then: a closed one what it found (nothing if nothing), who ran in one line ("Marvin, Rosa and 4 more"), tokens; at the right its day. A tap goes to that session on the feature's page (`#feature/‹p›/‹ref›`, scrolled to `step-…`), where the runs, the summary and the consults are. Then **Show all ‹50› sessions** |
-| Going on now | "going on now", **open for ‹1 h 57 min›**, "‹5.6M› so far" |
+| Sessions | **Folded.** One row each: disc, "Build B", ref and title (cut at one line from 760, two under), then: a closed one who ran in one line ("Marvin, Rosa and 4 more"), what it found (nothing if nothing), tokens; at the right its day. A tap goes to that session on the feature's page (`#feature/‹p›/‹ref›`, scrolled to `step-…`), where the runs, the summary and the consults are. Then **Show all ‹50› sessions** |
+| Going on now | "going on now", **open for ‹1 h 57 min›**, "nobody on it now" when that is so and known, who ran, "‹5.6M› so far" |
 | Runs outside any session | A folded row, last in the same card. Open: today's lines |
 | Checks | Disc, name, **on ‹branch›**, status and age, commit, whose land, the five dots, Run with `out` |
 | Lands, Settled by itself | Rows; the time at the right |
@@ -301,14 +301,14 @@ Band: "‹ Overview", the name, "Lead ‹Piet›, on ‹ubu1›. Product owner �
 
 How many show before Show all is today's: 8 sessions, 6 checks, 6 lands, 6 settled.
 
-**Roadmap.** A card per release: "R13 One model for every report", its state as a chip (closed ‹14 Nov› green, current blue, planned grey, waits for your close amber), its goal, "‹19› of ‹28› done" with the blocks, "‹2› items in triage, ‹1› bug, the oldest ‹6 d›". The release's order number goes: the order is the list's. Its features as rows with their number in front; an order the board doesn't have is a number in grey italics, as today. Done ones fold into one row: **‹19› done, numbers ‹1 to 7, 10 to 21›**.
+**Roadmap.** A card per release: "R13 One model for every report", its state as a chip (closed ‹14 Nov› green, current blue, planned grey, waits for your close amber), its goal, "‹19› of ‹28› done" with the blocks, "‹2› items in triage, ‹1› bug, the oldest ‹6 d›". The release's order number goes: the order is the list's. Its features as rows with their number in front; an order the board doesn't have is a number in grey italics, as today. Done ones fold into one row: **‹19› done, numbers ‹1 to 7, 10 to 21›**. On a phone the goal and the counts stand over the gate buttons. "Not in a release" has no count when it is none.
 - **A closed release** is on the page's ground with a line round it, without its goal, and with one fold: **‹25› features**. Open: goal and features. "0 backlog items" and "0 open bugs" aren't written.
 - **Your gates** is the banner with Done in it, and it stays under the header while he scrolls. Each release has up and down (44 px each, off at the ends) and Close release or Reopen. Each feature has its list under it, from 760 beside it.
 - **Close ‹R13›** is the dialog: a list per feature that isn't done, as today.
 
 **Features.** The find field with `search`, the choice, then the rows of Progress plus the release. "Open now" stays its name.
 
-**Triage.** The health as five figures in one card, bugs in red when there are any, and "‹3› features ready to start, ‹6› without criteria" under them with its disc (`check`, or `alert` amber at 0). Then the choice and Edit your gates; the items as rows: tile by type (bug `bug` red, task `action`, chore `rules`, spike `question`), ref and title, his words as a quote, "bug, blocks use" red, the release, "may belong to ‹ref›", the age at the right. "Just captured" is a row in `--brand-tint`. The "Backlog health" heading goes: the card says it.
+**Triage.** The health as five figures in one card (to triage, open bugs, oldest, median age, captured this week), bugs in red when there are any, and "‹3› features ready to start, ‹6› without criteria" under them with its disc (`check`, or `alert` amber at 0). Then the choice and Edit your gates; the items as rows: tile by type (bug `bug` red, task `action`, chore `rules`, spike `question`), ref and title, his words as a quote, "bug, blocks use" red, the release, "may belong to ‹ref›", the age at the right. "Just captured" is a row in `--brand-tint`. The "Backlog health" heading goes: the card says it.
 
 ### A feature's page (P `feature.css`; shots 22, 23)
 
@@ -325,9 +325,9 @@ Phone, in this order; from 960 the first four at the left (7 twelfths), the rest
 | ready or draft, no session | none | where it stands, as today ("draft, ‹5› criteria written") |
 | read from an older broker, without `track` | none | none; the three figures stay |
 
-A stop leads to its session below. Its touch area is the stop with its name, 44 px at least.
+A stop leads to its session below. Its touch area is the stop with its name, 44 px at least. A name that is too long for its stop takes two lines at every width; no stop stands alone on a phone's second row: then six to a row.
 
-4. **On it now**, then **Sessions ‹12›**, in the order they ran, on one line of discs. Each: "Build A", its kind's icon and day with the time in `title`, tokens; **needed nothing**, **needed an answer**, or **needed an answer from you (‹Q-13›)** in place of "need: …"; what it found, majors and blockers in bold; its summary; and behind a word each: **Who ran ‹8›**, **Tasks closed ‹2›** (or moved), **What it found**, **Handoff**, **Context ‹310 calls›**, and Closed at ‹fb18a12› and Remote Control with `out`. All shut on a closed session but one he came to by a link; a session going on has Who ran and its tasks open. What is open stays open as today (`state.open`, `state.ctxOpen`).
+4. **On it now**, then **Sessions ‹12›**, in the order they ran, on one line of discs. Each: "Build A", its kind's icon and day with the time in `title`, tokens, bold; **needed nothing**, **needed an answer**, or **needed an answer from you (‹Q-13›)** in place of "need: …"; what it found, majors and blockers in bold; its summary, cut at two lines, whole on a tap; and behind a word each: **Who ran ‹8›**, **Tasks closed ‹2›** (or moved), **What it found**, **Handoff**, **Context ‹310 calls›**, and Closed at ‹fb18a12› and Remote Control with `out`. All shut, but on a session he came to by a link, which has Who ran and its tasks open. One that somebody is on has them named in its card, and its tasks open. **Who ran** begins with its times, "22 Nov 14:50 to 15:24, 33 min": a phone shows no `title`. **A task in a session has the state the board has now**, never the one the session left it in without saying so: when they differ, "left ‹in review› here" after it. What is open stays open as today (`state.open`, `state.ctxOpen`).
 5. **Criteria ‹3 of 8 met›**, each a disc or ring, its text, its evidence under it (today only in a `title`, which a phone never shows), and his words as built.
 6. **Tasks ‹28›**: one list, open under ‹12› tasks, else its done ones in a fold. "In no session yet" goes on the task's own line.
 7. **About:** description, his words, what it depends on; Plan and Notes a fold each.
@@ -387,7 +387,7 @@ One shape for each, whatever the screen:
 | Efficiency | "No runs in the last 30 days" | 1 block, 4 rows | its card, from when if read once |
 | Needs you | "Nothing needs you", green | 4 rows | "What waits on you couldn't be read", no numbers in the band |
 | Progress | each card its own line, as today | each card its own bones | each card its own line; one banner above |
-| Roadmap, Features, Triage | "has no releases yet", "has no ‹draft› feature", "Nothing to triage" | 6 rows | one card, tabs stay, Triage without its count |
+| Roadmap, Features, Triage | "has no releases yet", "has no ‹draft› feature", "Nothing to triage"; no "0 releases" or "0 features" beside them | 6 rows | one card, tabs stay, Triage without its count, and without its health card unless what is ready was read |
 | Features, nothing found | "No feature matches “‹x›”", Show all | | |
 | A feature | "No session has run on this yet", "No criteria yet", "No tasks yet" | the band with ref and "Reading…", figures, 4 rows | the band stays; one card |
 | Usage | "No runs in these ‹30› days" in the card | a block for each project | the project's own card |
@@ -424,18 +424,18 @@ Measured on a private copy of the real board, 2026-12-25. The samples had none o
 | An ask | to 3,100 characters, 1,159 open now; context to 3,822 | Two lines, a tap shows all of it. Opened, text over 400 characters is 400 weight, not 600 |
 | Options | 6 in one question, to 479 characters each | Whole, wrapped; the ring stays at the first line |
 | Asks waiting | 17; one project 9 | Needs you shows all. Progress four |
-| **Sessions of a feature** | 20 | The drawing goes on in the next row, 7 to a row on a phone. The list isn't cut: folded they are about 150 px each |
+| **Sessions of a feature** | 20 | The drawing goes on in the next row, 7 to a row on a phone. The list isn't cut: folded they are about 250 px each on a phone, 130 to 175 at 1440 |
 | **Runs in one session** | 72 | "Who ran 72": ten, then Show all 72. On a session's row: two names "and 70 more" |
 | Tasks of a feature | 72 | Done ones folded |
 | **Criteria** | 20 on a feature, to 989 characters, evidence to 980 | Text over 4 lines is cut at 3, evidence at 1; a tap on the criterion opens both and it stays open. An open one is whole |
-| A description | 7,137 characters | 12 lines, then Show all. Plan and notes folded |
+| A description | 7,137 characters | 12 lines, fading out over the last three, then Show all. Plan and notes folded |
 | **A handoff** | 62,687 characters | In its fold, at most 60% of the screen high, scrolls inside. Drawn only when opened |
 | His words on an item | 528 | Whole |
 | Tokens | "9.43B", "4.92B" | The figures' column fits "999.9M" and "99.99B" |
 | **Branch and check names** | 40 characters with no space | `overflow-wrap: anywhere`; two lines at most, whole in `title` |
 | Problems | 22 | Six, then Show all; the same grid |
 | Projects | 5, the longest name 15 characters | Beside Library on one line at 390. A longer one wraps; the button doesn't move |
-| **The longest page** | a feature: 26,091 px at 390, 12,873 at 1440 | With sessions folded, tasks and criteria cut: I expect under 7,000 at 390. **It took 7 to 10 s to read** (a read per session): not this feature's to change, so the band, the figures and the criteria are drawn as soon as they are there. Below them bones. (Read from a copy on a busy laptop; the live page may be quicker.) |
+| **The longest page** | a feature: 26,091 px at 390, 12,873 at 1440 | With sessions folded, tasks and criteria cut: I expect under 7,000 at 390 on the real board (2026-12-26: 6,539 and 8,733, the second 5,283 once an open session with nobody on it is folded; the made-up one, 20 sessions, 13,113). **It took 7 to 10 s to read** (a read per session): not this feature's to change, so the band, the figures and the criteria are drawn as soon as they are there. Below them bones. (Read from a copy on a busy laptop; the live page may be quicker.) |
 | Others today at 390 | Features 11,978, Roadmap 8,489, Overview 4,895, Needs you 3,954 | Features keeps its length, the rest get shorter or stay |
 
 ## 2.7 What must not change
@@ -534,3 +534,10 @@ From the review of steps 4 and 5 (BOB-412, `review-step-5.md`):
 - The question before Allow holds the whole command, folded at 12 lines, and says over it when it is cut.
 - Needs you says one thing once when it couldn't be read, and from when it is, at its top, when cut off.
 - What he is at on Needs you doesn't move when the board's items come in.
+
+From the review of steps 6 to 8 (BOB-413, `review-steps-6-8.md`):
+
+- An open session is "going on now", with or without somebody on it; that nobody is, is said beside it.
+- A task has one state on a page, the board's now.
+- Who ran is folded on every session; its times are its first line.
+- A closed session on Progress says who ran before what it found, as in the approved picture.
