@@ -13,7 +13,7 @@ const LOOK = { answered: "done", allowed: "done", settled: "done", denied: "fail
 const STANDING = {
   feature: { done: ["done"], open: ["going"], "in progress": ["nobody"], "in review": ["review"], ready: ["ready"], draft: ["draft"] },
   task: { Done: ["done"], "In Progress": ["nobody", "running"], "In Review": ["review"], Ready: ["ready"], Draft: ["draft"] },
-  session: { running: ["going"], waiting: ["nobody"], closed: ["closed"] },
+  session: { running: ["going", "running"], waiting: ["nobody", "waiting"], closed: ["closed"] },
   release: { "all done": ["unclosed", "done"], open: ["open"], planned: ["planned"], closed: ["closed"] },
 };
 const CRITERION = { checked: ["done", "check", "met"], open: ["plan", null, "open"], dropped: ["idle", "minus", "dropped"], moved: ["idle", "minus", "moved"] };
@@ -50,16 +50,16 @@ export function piecesOn({ h, s, button }) {
    * A whole screen, as the parts #view holds: the band with its head, its banners, then its body. Never wrapped: a library's
    * frame stays in the page only while it is #view's own child.
    * `head`: `at` is `page` (an agent's or Efficiency's body is one part), `card` (a feature's) or neither. `up`: [href, name] of
-   * where it hangs from; `face`: what stands on the band in the name's place, the name then only for a screen reader; `sub`: what is said under its name; `aside`: beside it; `tabs`: the band's foot, a part of its own; a feature's `over` and
-   * `facts`, over and under its title; `open`: a session is on it;
+   * where it hangs from; `face`: what stands on the band in the name's place, the name then only for a screen reader; `sub`: what is said under its name; `aside`: beside it; `tabs`: the band's foot, a part of its own; a feature's `line`, under
+   * its title, and its state `aside`; `open`: a session is on it;
    * `flat`: its body is no card, so nothing of it stands over the band.
    * `over`, `banners`: under the band; `attrs`: of the part that holds a `page`'s body; `after`: under everything.
    */
   function screen(head, { over = null, banners = null, body = [], attrs = {}, after = [] } = {}) {
     const { at, up = null, title, face = null, sub = null, aside = null, tabs = null, flat = false } = head, card = at === "card", said = [over, banners].flat(Infinity).filter(Boolean);
-    const band = h("div", { class: `band p-top${at === "page" ? " pg" : ""}${tabs ? " has-foot" : flat && !said.length ? " flat" : ""}` }, up && back(up), face ? [h("h2", { class: "p-h vh" }, title), face] : h("div", { class: "band-h p-top" },
-      h("div", { class: `band-t ${card ? `feature-head${head.open ? " is-open" : ""}` : at === "page" ? "pg-h" : "p-title"}`, id: card ? "feature-head" : null }, card ? h("div", { class: "band-s fh-top" }, head.over) : null, nameOf(title),
-        card ? h("div", { class: "band-s fh-m" }, head.facts) : sub ? h("div", { class: "band-s" }, sub) : null), aside));
+    const band = h("div", { class: `band p-top${at === "page" ? " pg" : ""}${tabs ? " has-foot" : flat && !said.length ? " flat" : ""}` }, up && back(up), face ? [h("h2", { class: "p-h vh" }, title), face] : h("div", { class: `band-h p-top${card ? ` feature-head${head.open ? " is-open" : ""}` : ""}`, id: card ? "feature-head" : null },
+      h("div", { class: `band-t ${card ? "" : at === "page" ? "pg-h" : "p-title"}` }, nameOf(title),
+        card ? h("div", { class: "band-s fh-top" }, head.line) : sub ? h("div", { class: "band-s" }, sub) : null), aside));
     if (at === "page") return [band, h("div", { ...attrs, class: `pg${attrs.class ? ` ${attrs.class}` : ""}` }, said, body), ...after];
     return [band, tabs, ...said, ...(card ? [h("div", { class: "feat" }, body)] : body), ...after];
   }
@@ -140,6 +140,8 @@ export function piecesOn({ h, s, button }) {
     const [state, look = is.toLowerCase()] = STANDING[what][is] ?? ["unknown"], [tone, name] = STATE[state];
     return what === "release" ? chip(tone, name, words, "badge", { state: look }) : h("span", { class: "badge st", dataset: { state: look, t: tone } }, mark(state, "s"), words);
   }
+  /** A state on the band, beside a screen's name. */
+  const stands = (state) => h("span", { class: "badge st", dataset: { state: LOOK[state] ?? state, t: STATE[state][0] } }, mark(state), STATE[state][2]);
   /** What kind of thing waits: a permission, a question, a bug. Not a state: its icon in a square, its word beside it. A bug is red; else its colour is how much it matters, by the row (style.css). */
   const kind = (is, words = is) => h("span", { class: "badge kd", dataset: { state: is } }, tile(is === "bug" ? "bad" : "idle", KIND[is] ?? "action"), h("span", { class: "kd-w" }, words));
   /** That it is a bug, in words, where its tile stands elsewhere. */
@@ -179,5 +181,5 @@ export function piecesOn({ h, s, button }) {
   /** The line that opens a fold; `details` and `fold` (app.js) keep it open over a redraw. */
   const summary = (...kids) => h("summary", null, h("span", null, ...kids), icon("down"));
 
-  return { ...iconsOn(h, s), tile, back, screen, docHead, heading, more, section, empty, reading, failed, dated, banner, says, badge, standing, kind, bug, caution, about, work, dot, word, ci, criterion, tag, flag, summary };
+  return { ...iconsOn(h, s), tile, back, screen, docHead, heading, more, section, empty, reading, failed, dated, banner, says, badge, standing, stands, kind, bug, caution, about, work, dot, word, ci, criterion, tag, flag, summary };
 }

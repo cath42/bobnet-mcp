@@ -67,7 +67,7 @@ main > .p-tabs { grid-column: 1 / -1; display: grid; grid-template-columns: subg
 @media (max-width: 379px) { .p-tabs nav a { padding: 0 7px; } }
 /* A state on the band: its disc and word, and its flags, in the band's own light tones. */
 .band :is([data-t="work"], [data-t="you"], [data-t="bad"], [data-t="done"], [data-t="idle"], [data-t="plan"]) { --b: color-mix(in srgb, var(--k) 17%, transparent); } .band [data-t="work"] { --k: var(--ob-work); } .band [data-t="you"] { --k: var(--ob-you); } .band [data-t="bad"] { --k: var(--ob-bad); } .band [data-t="done"] { --k: var(--ob-done); } .band :is([data-t="idle"], [data-t="plan"]) { --k: var(--ob-idle); }
-.band .mk[data-t="plan"] { background: none; box-shadow: inset 0 0 0 2.5px var(--ob-idle); } .band :is(.o-st, .badge.st) { font: 600 16px/1.3 var(--font); color: var(--k, var(--on-band)); } .band .fh-top { margin: 0 0 8px; } .band :is(.o-st, .st) .mk { width: 30px; height: 30px; }
+.band .mk[data-t="plan"] { background: none; box-shadow: inset 0 0 0 2.5px var(--ob-idle); } .band :is(.o-st, .badge.st) { font: 600 16px/1.3 var(--font); color: var(--k, var(--on-band)); } .band :is(.o-st, .st) .mk { width: 30px; height: 30px; }
 .band .btn, .capture-btn, button.capture-btn { background: rgb(255 255 255 / .1); color: var(--on-band); box-shadow: inset 0 0 0 1px var(--band-line); } .band .btn:hover, button.capture-btn:hover { background: rgb(255 255 255 / .18); }
 .band .seg { background: rgb(255 255 255 / .1); } .band .seg > * { color: var(--on-band-2); } .band .seg > [aria-pressed="true"] { background: var(--on-band); color: var(--band); }
 
@@ -76,8 +76,7 @@ main > .p-tabs { grid-column: 1 / -1; display: grid; grid-template-columns: subg
 .h-link { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; margin-block: -6px; color: var(--brand); font: 600 14px/1 var(--font); text-decoration: none; white-space: nowrap; } .h-link .i { width: 17px; height: 17px; transition: transform var(--fast) var(--ease); } .h-link:hover .i { transform: translateX(3px); }
 main > h2 { margin: 0 2px calc(var(--s2) - var(--gap)); }
 /* Over the band a heading is the band's; under it, on the page, its own. */
-main > .band:not(.has-foot, .flat) + :is(section, .ngrps) > .sec-h :is(h2, .count, .h-link), main > .band:not(.has-foot, .flat) + .feat > section:first-child > .sec-h h2, main > .band:not(.has-foot, .flat) + .feat > .two:first-child > section > .sec-h h2 { color: var(--on-band); }
-@media (min-width: 960px) { main > .band:not(.has-foot, .flat) + .feat > .two:first-child > aside > h2:first-child { color: var(--on-band); } }
+main > .band:not(.has-foot, .flat) + :is(section, .ngrps) > .sec-h :is(h2, .count, .h-link) { color: var(--on-band); }
 @media (min-width: 760px) { main > .band:not(.has-foot, .flat) + .bar-row { flex-wrap: nowrap; } main > .band:not(.has-foot, .flat) + .bar-row > .muted { color: var(--on-band-2); flex: none; } }
 
 /* ---------- States: the disc, the word, the chip, the tile ---------- */
@@ -91,7 +90,7 @@ main > .band:not(.has-foot, .flat) + :is(section, .ngrps) > .sec-h :is(h2, .coun
 /* ---------- Buttons, choices, fields ---------- */
 button, .btn, a.answer-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 16px; border: 0; border-radius: var(--r-m); background: var(--surface); color: var(--brand); box-shadow: inset 0 0 0 1px var(--line-2); font: 600 14.5px/1.1 var(--font); word-spacing: inherit; text-decoration: none; cursor: pointer; transition: background var(--fast), transform var(--fast), box-shadow var(--fast); }
 :is(button, .btn) .i { width: 18px; height: 18px; } :is(button, .btn, a.answer-btn):hover { background: var(--hover); } :is(.btn, button.primary, button.danger, .answer-btn):active { transform: translateY(1px); background: var(--press); }
-button.primary, .answer-btn.primary { background: var(--brand); color: var(--on-brand); box-shadow: none; } button.primary:hover { background: var(--brand-2); } button.danger { color: var(--bad); } button:disabled { background: var(--track); color: var(--muted); box-shadow: none; cursor: not-allowed; }
+button.primary, .answer-btn.primary, .btn.primary { background: var(--brand); color: var(--on-brand); box-shadow: none; } button.primary:hover { background: var(--brand-2); } button.danger { color: var(--bad); } button:disabled { background: var(--track); color: var(--muted); box-shadow: none; cursor: not-allowed; }
 .more-t, button.more-t { min-height: 44px; padding: 0; border: 0; background: none; box-shadow: none; color: var(--brand); font: 600 14px/1.2 var(--font); white-space: nowrap; text-decoration: none; } .more-t:hover { background: none; text-decoration: underline; } a.more-t { display: inline-flex; align-items: center; gap: 4px; justify-self: start; }
 .seg { display: inline-flex; padding: 3px; border-radius: 12px; background: var(--track); max-width: 100%; min-width: 0; overflow-x: auto; scrollbar-width: none; justify-self: start; } .seg::-webkit-scrollbar { display: none; }
 .seg > * { flex: 1 0 auto; gap: 5px; min-height: 44px; padding: 0 14px; background: none; box-shadow: none; border-radius: var(--r-m); font: 600 14px/1 var(--font); color: var(--muted); white-space: nowrap; } .seg > *:hover { background: none; color: var(--text); } .seg .count { color: inherit; }
@@ -124,4 +123,4 @@ dialog { width: min(520px, calc(100vw - 24px)); max-height: calc(100dvh - 32px);
 dialog form { display: grid; gap: var(--s4); } dialog h2 { font: 700 21px/1.2 var(--font); letter-spacing: -.015em; } dialog p { margin: 0; } dialog .foot { position: sticky; bottom: calc(-1 * var(--s5)); z-index: 1; display: flex; justify-content: flex-end; gap: var(--s2); margin: 0 calc(-1 * var(--s5)) calc(-1 * var(--s5)); padding: var(--s3) var(--s5) var(--s5); background: var(--surface); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 /* A feature's head on the band. */
-.band .fh-m .left { color: var(--on-band); } .band .fh-m .now, .band .now .who-at { color: var(--ob-work); font-weight: 600; } .band .id { color: var(--on-band); }
+.band .id { color: var(--on-band); }

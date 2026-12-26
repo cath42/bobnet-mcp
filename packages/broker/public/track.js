@@ -1,6 +1,6 @@
 // How far a project is, drawn (BOB-373; design/BOB-359/spec.md, "A project's row"): the current release as a block per
 // feature under its figures, and each open feature's sessions as a line of stops. The Overview's row and the project's
-// Progress show the same drawing. A session is on the line only because it was declared or is in the recorded plan
+// Progress show the same drawing, and a feature's page its own line. A session is on the line only because it was declared or is in the recorded plan
 // (ADR 0022 §1): nothing here guesses one.
 
 import { projectHref, tabHref } from "./addresses.js";
@@ -54,15 +54,23 @@ export function trackDrawing({ h, s, ui, state, featureHref, needsHref }) {
   }
 
   /** The sessions as stops, in order. After the last planned one the line goes on, dotted, to a plus (more may be added) or ends at a bar (final); with no plan it stops at the last declared one. */
-  function line(t) {
-    const stops = sessionsOf(t).map((x) => ({ st: STATE[x.state], kind: x.kind, label: x.label.toLowerCase().startsWith(`${x.kind} `) ? x.label.slice(x.kind.length + 1) : x.label }));
+  function line(t, to = null) {
+    const stops = sessionsOf(t).map((x) => ({ at: x.state === "planned" ? null : to?.(x) ?? null, st: STATE[x.state], kind: x.kind, label: x.label.toLowerCase().startsWith(`${x.kind} `) ? x.label.slice(x.kind.length + 1) : x.label }));
     if (!stops.length) return null;
     if (t.plan) stops.push({ st: t.plan.final ? "final" : "grow" });
     return h("ol", { class: "ss", style: `--n:${stops.length}` }, stops.map((x, i) =>
       h("li", { dataset: { st: x.st, l: i ? x.st : "", r: stops[i + 1]?.st ?? "" }, title: x.kind ? `${cap(x.kind)} ${x.label}, ${SAID[x.st]}` : null },
-        h("span", { class: "ss-m", "aria-hidden": "true" }, mark(MARKS[x.st])),
+        stop(x, h("span", { class: "ss-m", "aria-hidden": "true" }, mark(MARKS[x.st])),
         x.kind ? [h("span", { class: "ss-n" }, cap(x.kind), " ", h("span", null, x.label)), h("span", { class: "vh" }, `, ${SAID[x.st]}`)]
-          : [h("span", { class: "ss-n", "aria-hidden": "true" }, x.st === "grow" ? ["maybe ", h("span", null, "more")] : "final"), h("span", { class: "vh" }, x.st === "grow" ? "More may be added" : "The plan is final")])));
+          : [h("span", { class: "ss-n", "aria-hidden": "true" }, x.st === "grow" ? ["maybe ", h("span", null, "more")] : "final"), h("span", { class: "vh" }, x.st === "grow" ? "More may be added" : "The plan is final")]))));
+  }
+  /** What a stop holds; a link where it leads to its session. */
+  const stop = (x, ...kids) => (x.at ? h("a", { class: "ss-a", ...x.at }, kids) : kids);
+  /** Its sentence: the bold start, then the rest. */
+  const say = (bold, rest) => h("p", { class: "of-s" }, bold ? h("b", { class: bold.startsWith("Now ") ? "now" : null }, bold) : null, rest.replace(NO_PLAN, ""), rest.endsWith(NO_PLAN) ? h("span", { class: "np" }, NO_PLAN) : null);
+  /** On the feature's own page: the same line and sentence in its card. `to`: a session's link, or null; a `done` feature's line ends at its last session, and says nothing more. */
+  function sessions(t, { to = null, done = false } = {}) {
+    return h("div", { class: "of own" }, line(done ? { ...t, plan: null } : t, to), done ? null : say(...sayTrack(t)));
   }
 
   /**
@@ -73,7 +81,7 @@ export function trackDrawing({ h, s, ui, state, featureHref, needsHref }) {
     const [bold, rest] = t.sessions ? sayTrack(t) : ["", "Its sessions aren't known: this BobNet doesn't send them yet."];
     return h("div", { class: `of${held ? " held" : ""}${at === null ? "" : " at"}`, style: at === null ? null : `--at:${at.toFixed(4)}`, dataset: { feature: t.feature } },
       h("a", { class: "of-t", href: featureHref(key, t.feature), title: brief ? t.title : null }, place ? h("span", { class: "of-n" }, place) : null, h("span", { class: "of-x" }, h("b", null, t.feature), " ", t.title), ui.icon("right", "go")),
-      t.sessions ? line(t) : null, h("p", { class: "of-s" }, bold ? h("b", { class: bold.startsWith("Now ") ? "now" : null }, bold) : null, rest.replace(NO_PLAN, ""), rest.endsWith(NO_PLAN) ? h("span", { class: "np" }, NO_PLAN) : null));
+      t.sessions ? line(t) : null, say(bold, rest));
   }
 
   /**
@@ -133,7 +141,7 @@ export function trackDrawing({ h, s, ui, state, featureHref, needsHref }) {
       nextUp(o));
   }
 
-  return { row, progress, doneBox };
+  return { row, progress, doneBox, sessions };
 }
 
 /** An open feature's release on an Overview row. One that isn't in `open` is there because its last session closed in the current release (ADR 0022 §1). */

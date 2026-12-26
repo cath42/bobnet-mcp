@@ -306,5 +306,5 @@ export function projectPages(app) {
       h("a", { href: tabHref(key, "features") }, "Features"), n ? ui.mark("done", "s") : ui.caution());
   }
 
-  return { view, viewLibrary, route, shows, featureRow };
+  return { view, viewLibrary, route, shows, featureRow, featureState };
 }

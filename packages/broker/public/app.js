@@ -27,6 +27,7 @@ const state = {
   folds: new Map(),
   agentOpen: null,
   ctxOpen: new Map(),
+  /** A feature's history: whether its tasks' changes are among it. */
   hist: new Map(),
   /** Triage's filter (all, bugs, none or a release) and whether past 25 rows show. */
   triage: { filter: "all", all: false },
@@ -78,6 +79,20 @@ function saveWhole() {
   try { sessionStorage.setItem(WHOLE, JSON.stringify([...state.whole])); } catch {}
 }
 state.whole = loadWhole();
+/** A feature's page: what he opened or shut there, the same way. */
+const FOLDS = "bobnet.folds", OURS = /^(sum|ran|moved|runs|consults|handoff|evidence|crit|words|plan|notes|done-tasks|history|task|unticked):/;
+function loadFolds() {
+  try {
+    const was = JSON.parse(sessionStorage.getItem(FOLDS) ?? "{}");
+    for (const [key, open] of was.folds ?? []) state.folds.set(key, open);
+    for (const key of was.open ?? []) state.open.add(key);
+    for (const [key, x] of was.ctx ?? []) state.ctxOpen.set(key, x);
+  } catch {}
+}
+function saveFolds() {
+  try { sessionStorage.setItem(FOLDS, JSON.stringify({ folds: [...state.folds].filter(([key]) => OURS.test(key)), open: [...state.open].filter((key) => OURS.test(key)), ctx: [...state.ctxOpen] })); } catch {}
+}
+loadFolds();
 function toggleWhole(id) {
   state.whole.has(id) ? state.whole.delete(id) : state.whole.add(id);
   saveWhole();
@@ -351,11 +366,11 @@ const noProject = () => ui.screen({ up: ["#overview", "Overview"], title: "Proje
 const noProjects = () => (svc.projects ? ui.empty("No project's board is in the service yet.") : unread());
 // ---------- The steps view: a feature in the service, its sessions, outcomes and tasks (BOB-4) ----------
 
-/** "<project>/<ref>" → { item, history, tasks, sessions, error }: read when opened, refetched on board_changed. */
+/** "<project>/<ref>" → { item, history, tasks, sessions, at, error }: read when opened, refetched on board_changed. `sessions` null: not read yet; `at`: when it was last read whole. */
 const feats = new Map();
 const featLoading = new Set(), featAgain = new Set();
 /** "<project>/<task>" → { item, error }: a task's own record, read when its row is opened (BOB-340); refetched on board_changed. */
-const taskItems = new Map();
+const taskItems = new Map(), taskReads = new Set();
 
 async function loadTask(key, ref) {
   const id = `${key}/${ref}`;
@@ -376,11 +391,16 @@ async function loadFeature(key, ref) {
       boardOp({ op: "get", project: key, ref, history: true, with_tasks: true }),
       listAll({ op: "list", project: key, of: "tasks", feature: ref }, "items"),
     ]);
+    // A read for each session, ten seconds for the longest feature: what is there already is drawn meanwhile.
+    if (!feats.get(id)?.item) {
+      feats.set(id, { item: got.item, history: got.history ?? [], tasks, sessions: null, at: Date.now(), error: null });
+      if (viewName() === "feature") scheduleRender();
+    }
     const sessions = await Promise.all(got.item.sessions.map(({ feature, kind, label }) => boardOp({ op: "get", project: key, session: { feature, kind, label }, ctx: true }).then((r) => r.session)));
     sessions.sort((a, b) => a.started_at.localeCompare(b.started_at));
-    feats.set(id, { item: got.item, history: got.history ?? [], tasks, sessions, error: null });
+    feats.set(id, { item: got.item, history: got.history ?? [], tasks, sessions, at: Date.now(), error: null });
   } catch (err) {
-    feats.set(id, { ...(feats.get(id) ?? { item: null, history: [], tasks: [], sessions: [] }), error: err.message });
+    feats.set(id, { ...(feats.get(id) ?? { item: null, history: [], tasks: [], sessions: null }), error: err.message });
   } finally {
     featLoading.delete(id);
   }
@@ -399,7 +419,7 @@ function featureRoute() {
   return p ? { p, ref: a } : null;
 }
 /** A feature before it is read, or that isn't there: its ref on the band, and what is known. */
-const early = (p, ref, what) => ui.screen({ up: p ? [tabHref(p.key, "features"), `${p.name}'s features`] : ["#overview", "Overview"], title: ref }, { body: [what] });
+const early = (p, ref, what, sub = null) => ui.screen({ up: p ? [tabHref(p.key, "features"), `${p.name}'s features`] : ["#overview", "Overview"], title: ref, sub }, { body: [what] });
 function viewFeature() {
   if (!svc.projects) return early(null, hashPath().at(-1), unread());
   const route = featureRoute();
@@ -425,7 +445,7 @@ const stepId = (ss) => `step-${ss.kind}-${ss.label}`.replace(/\W+/g, "-");
 /** A <details> open by default (or not) until Casper opens or shuts it; then as he left it. */
 function fold(key, dflt, attrs, ...children) {
   const d = h("details", { ...attrs, open: (state.folds.get(key) ?? dflt) || null }, ...children);
-  d.addEventListener("toggle", () => state.folds.set(key, d.open));
+  d.addEventListener("toggle", () => { state.folds.set(key, d.open); saveFolds(); });
   return d;
 }
 
@@ -460,7 +480,7 @@ function runLine(c) {
   const ms = c.started_at ? passed(c.started_at) : 0;
   const long = c.status === "running" && c.usual_ms && ms > c.usual_ms * 1.5;
   const slot = c.source === "slot";
-  const name = slot ? h("span", { class: "run-link" }, `run slot on ${c.laptop ?? "a laptop"}: `, h("b", null, c.name)) : c.url ? h("a", { class: "run-link", href: c.url, target: "_blank", rel: "noopener" }, `CI › ${c.name} ↗`) : h("span", { class: "run-link" }, `CI › ${c.name}`);
+  const name = slot ? h("span", { class: "run-link" }, `run slot on ${c.laptop ?? "a laptop"}: `, h("b", null, c.name)) : c.url ? h("a", { class: "run-link", href: c.url, target: "_blank", rel: "noopener" }, "CI", ui.icon("right"), ` ${c.name}`, ui.icon("out")) : h("span", { class: "run-link" }, "CI", ui.icon("right"), ` ${c.name}`);
   const head = c.status === "failed" ? "CI failed" : c.status === "queued" ? (slot ? "Queued for the run slot" : "Queued on CI") : slot ? "Waiting on a run" : "Waiting on CI";
   return h("div", { class: `runw${long ? " long" : ""}${c.status === "failed" ? " failed" : ""}${c.status === "queued" ? " queued" : ""}` }, h("i", { class: "ring", "aria-hidden": "true" }),
     h("span", null, h("b", null, slot && c.status === "failed" ? "Run failed" : head), c.started_at ? [" · ", lasting(c.started_at)] : null, " · ", name,
@@ -495,10 +515,10 @@ function agentDetail(w, ctx) {
     p ? askOf(w, p) : null,
     // Casper's own is answered on Needs you.
     mine ? h("div", { class: "ask-h" }, h("b", null, askTitle(mine)), h("span", { class: "muted" }, " · ", age(mine.created_at), " · "),
-      h("a", { href: "#needs", onclick: () => (scrollAfter = `w-${permId(mine)}`) }, "on Needs you →")) : null,
+      h("a", { href: "#needs", onclick: () => (scrollAfter = `w-${permId(mine)}`) }, "on Needs you", ui.icon("arrow"))) : null,
     h("div", { class: "actions" },
-      w.remote_url ? h("a", { href: w.remote_url, target: "_blank", rel: "noopener", title: "Follow it and type to it in Claude" }, "Open in Claude ↗") : null,
-      h("a", { href: agentViews.agentHref(w) }, "Its page →"), itsSession(w),
+      w.remote_url ? h("a", { href: w.remote_url, target: "_blank", rel: "noopener", title: "Follow it and type to it in Claude" }, "Open in Claude", ui.icon("out")) : null,
+      h("a", { href: agentViews.agentHref(w) }, "Its page", ui.icon("arrow")), itsSession(w),
       ctx ? h("button", { type: "button", class: "ctx-btn", onclick: ctx }, "Context per call") : null),
     // Two groups, never Stop beside Deny (spec, BOB-4 as built).
     h("div", { class: "actions groups" },
@@ -565,14 +585,16 @@ function measureAsks() {
     const t = el.querySelector(".qt, .preview"), more = el.parentElement.querySelector(".ask-more");
     if (more?.hidden && t && t.scrollHeight > t.clientHeight + 1) more.hidden = false;
   }
-  for (const more of document.querySelectorAll(".goal-more[hidden]")) {
+  for (const more of document.querySelectorAll('.goal-more[aria-expanded="false"]')) {
     const t = more.previousElementSibling;
-    if (t.scrollHeight > t.clientHeight + 1) more.hidden = false;
+    // Both ways: a phone that turns can give it the room. Less than a line over is a letter's foot, not more to read.
+    more.hidden = t.scrollHeight <= t.clientHeight + 8;
   }
   for (const more of document.querySelectorAll(".cmd-more[hidden]")) {
     const t = more.closest("li").querySelector("code.cmd");
     if (t.scrollHeight > t.clientHeight + 1) more.hidden = false;
   }
+  measureCrits();
   measureAsked();
 }
 /** A link to a worker's or a run's session, its card on its feature's page; null outside a session, or in a project the service doesn't have. */
@@ -581,13 +603,27 @@ function sessionLink(w, text) {
   if (!ss || !knownProjects().some((p) => p.key === w.project)) return null;
   const [kind, ...label] = ss.label.split(" "), step = stepId({ kind, label: label.join(" ") }), href = featureHref(w.project, ss.feature);
   // Already on that page, no page change will bring it into view.
-  return h("a", { href, onclick: () => { if (location.hash === href) $(step)?.scrollIntoView({ block: "start" }); else scrollAfter = step; } }, text);
+  return h("a", { href, onclick: () => { if (location.hash === href) goStep(step); else scrollAfter = step; } }, text);
 }
-const itsSession = (w) => sessionLink(w, "Its session →");
+const itsSession = (w) => sessionLink(w, ["Its session", ui.icon("arrow")]);
 /** "spawned by poe@mbp-1", for a worker spawned from another laptop (BOB-44): who answers its requests and gets its result. */
 function spawnedLine(w) {
   const by = spawnerOf(w);
   return by && by.slice(by.indexOf("@") + 1) !== w.laptop ? h("div", { class: "muted spawned" }, `spawned by ${by}`) : null;
+}
+/** He comes to a session by a link: its summary is whole, who ran it and its tasks are open, and stay as he leaves them. */
+function cameTo(step) {
+  const at = featureRoute();
+  if (!at) return;
+  for (const what of ["ran", "moved"]) state.folds.set(`${what}:${at.p.key}/${at.ref}/${step}`, true);
+  state.open.add(`sum:${at.p.key}/${at.ref}/${step}`);
+  saveFolds();
+}
+/** To a session of the page he is on: no page changes, so it is brought into view here, and again by a draw, until he scrolls or taps. */
+function goStep(step) {
+  cameTo(step);
+  place = { step, until: Date.now() + 15_000 };
+  render();
 }
 const stateSpan = (st) => h("span", { class: "a-st", dataset: { tone: st.tone }, title: st.title ?? null }, st.text);
 /** Opens a session card's context panel on an agent: on this page, or on its feature's. */
@@ -603,7 +639,9 @@ function nextOf(p, f, sessions) {
   // A Done feature has no Next: the chain ends on its last session (spec, BOB-4 as built 1).
   if (f.status === "Done") return null;
   const waits = (ov.waits ?? []).filter((w) => w.project === p.key && (w.feature === f.ref || w.holds.items.includes(f.ref) || w.holds.sessions.some((s) => s.feature === f.ref) || w.waiting_sessions.some((s) => s.feature === f.ref)));
-  if (waits.length) return { wait: waits[0], more: waits.length - 1, you: true };
+  if (waits.length) return { wait: waits[0], waits, more: waits.length - 1, you: true };
+  // Not read yet: what follows the last isn't known.
+  if (!sessions) return null;
   if (f.status === "Draft") return { text: `${poOf(p)} makes it Ready` };
   const last = sessions.at(-1);
   if (!last) return { text: "a design session" };
@@ -614,81 +652,105 @@ function nextOf(p, f, sessions) {
   return { text: after };
 }
 
+/** Of a session's tokens, what is known, and whether any of it isn't: a run that was lost, or one going on that its laptop says nothing of. A session with no run has none to know. */
+function sessionTokens(key, ss, weights) {
+  const runs = withLive(key, ss, ss.runs);
+  if (ss.close || ss.ended_at) {
+    const sum = usageFigure({ raw: ss.tokens, weighted: ss.weighted ?? totalTokens(ss.tokens) });
+    return { sum: sum || null, gaps: runs.filter((r) => r.outcome === "lost").length || (!sum && runs.length ? runs.length : 0) };
+  }
+  const byId = new Map(workers().map((w) => [w.id, w])), each = runs.map((r) => runFigure(r, byId.get(r.id), weights));
+  return { sum: each.reduce((n, v) => n + (v ?? 0), 0) || null, gaps: each.filter((v) => v === null).length };
+}
+
 function viewServiceFeature(p, ref) {
   const data = roadmapOf(p.key);
-  const id = `${p.key}/${ref}`, fd = feats.get(id);
+  const id = `${p.key}/${ref}`, fd = feats.get(id), retry = () => { loadFeature(p.key, ref); render(); };
   if (!fd && !featLoading.has(id)) loadFeature(p.key, ref);
   if (!ov.waits && !ov.loading && !ov.error) loadOverview();
-  if (!data || (!fd?.item && !fd?.error)) return early(p, ref, ui.reading());
+  if (!data) return early(p, ref, ui.reading(), "Reading…");
   const f = data.features.find((x) => x.ref === ref || x.ref === fd?.item?.ref);
   // There is no such feature only when the board's list is fresh and read without error (Toad, review E minor 2).
   if (!f && data.error) return early(p, ref, roadmapDown(p.key, data));
-  if (!f && (data.stale || svc.loading.has(p.key))) return early(p, ref, ui.reading());
+  if (!f && (data.stale || svc.loading.has(p.key) || (!fd?.item && !fd?.error))) return early(p, ref, ui.reading(), "Reading…");
   if (!f) return early(p, ref, ui.empty(`No feature ${ref} in ${p.name}.`));
-  if (!fd.item) return early(p, ref, boardDown(fd.error));
-  const r = data.releases.find((x) => x.ref === f.release);
-  const st = featureState(f), on = onFeature(p.key, f.ref);
-  const sessions = fd.sessions;
-  const criteria = fd.item.criteria ?? [], open = criteria.filter((c) => c.state === "open" && !c.dropped);
-  const tasks = fd.tasks;
-  const nx = nextOf(p, f, sessions);
-  // A task some session moved, or a running agent is on, is in a session; the rest are in none yet.
-  const touched = new Set([...sessions.flatMap((ss) => ss.tasks_moved.map((m) => m.task)), ...on.flatMap(refsOf)]);
-  const loose = tasks.filter((t) => !touched.has(t.ref));
-  const runOf = (w) => sessions.flatMap(waitingRuns).find((c) => c.worker === w.id) ?? null;
+  const r = data.releases.find((x) => x.ref === f.release), st = pages.featureState(p.key, f);
   const head = {
-    at: "card", up: [tabHref(p.key, "features"), `${p.name}'s features`], title: f.title, open: st === "open",
-    over: [h("span", { class: "id" }, f.ref), h("a", { href: projectHref(p.key) }, p.name), h("span", { class: "muted" }, r ? releaseName(r) : "Not in a release"), ui.standing("feature", st)],
-    facts: [
-      h("span", { class: "stands" }, whereStands(f)),
-      f.status === "Done" && f.tasks?.total ? h("span", null, `${f.tasks.done} of ${plural(f.tasks.total, "task")} done`) : null,
-      h("span", null, plural(sessions.length, "session")),
-      on.length ? h("span", { class: "now" }, "● ", whoNames(on), " on it now") : st === "open" ? h("span", { class: "muted" }, "nobody on it now") : null],
+    at: "card", up: [tabHref(p.key, "features"), `${p.name}'s features`], title: f.title, open: featureState(f) === "open",
+    line: h("span", null, h("span", { class: "id" }, f.ref), r ? ` in ${releaseName(r)}, ` : ", not in a release, ", h("a", { href: projectHref(p.key) }, p.name)), aside: ui.stands(st),
   };
+  const item = fd?.item ?? null;
+  if (!item && fd?.error) return ui.screen(head, { banners: cutBanner(), body: [ui.failed(`${f.ref} couldn't be read`, fd.error, { retry })] });
+  const on = onFeature(p.key, f.ref), sessions = item ? fd.sessions : null, tasks = item ? fd.tasks : null, criteria = item && (item.criteria ?? []);
+  const open = (criteria ?? []).filter((c) => c.state === "open" && !c.dropped);
+  const nx = nextOf(p, f, sessions);
+  // A task some session moved, or a running agent is on, is in a session; the rest are in none yet: known once the sessions are read.
+  const touched = sessions?.length ? new Set([...sessions.flatMap((ss) => ss.tasks_moved.map((m) => m.task)), ...on.flatMap(refsOf)]) : null;
+  const runOf = (w) => (sessions ?? []).flatMap(waitingRuns).find((c) => c.worker === w.id) ?? null;
+  const weights = state.weigh && sessions?.some((ss) => !ss.ended_at) ? weightsNow(p.key) : null;
+  const live = (criteria ?? []).filter((c) => !c.dropped), met = live.filter((c) => c.state === "checked").length;
   return ui.screen(head, {
-    banners: cutBanner(),
-    body: [
-      itemDetails(p.key, fd.item, "feature-details"),
-      f.status === "Done" && open.length ? unticked(p, id, f, open) : null,
-      fd.error ? boardDown(`Showing what it last said. ${fd.error}`) : null,
-      nx ? nextBanner(nx) : null,
-      on.length ? ui.section("On it now", { cls: "on-now", id: "on-now", card: true, level: 2 },
-        h("ul", { class: "lines" }, on.map((w) => {
-          const ss = sessions.find((x) => sessionKey(x) === w.session), run = runOf(w);
-          const refs = taskRefs(w, f, tasks);
-          // The › only before the tasks it is on: an agent on none has its step alone (Daisy, review E minor 5).
-          return agentLine(w, agentWho(w, agentViews.stateOf(w, run)),
-            [h("span", { class: "l-m" }, ss ? `${stepName(ss)}${refs.length ? " › " : ""}` : "", refs), run ? runLine(run) : null],
-            ss ? () => openCtx(p.key, f.ref, sessionKey(ss), w.name) : null);
-        }))) : null,
-      h("div", { class: "two" },
-        ui.section("Sessions, in the order they ran", { cls: "chain" },
-          sessions.length || nx
-            ? h("ol", { class: "steps" }, sessions.map((ss, i) => stepItem(p, f, ss, sessions, tasks, i === sessions.length - 1, runOf)), nx ? nextItem(nx) : null)
-            : ui.empty("No session has run on this feature yet.")),
-        h("aside", null, ui.heading("Criteria"), criteriaCard(p.key, criteria),
-          ui.heading("Tasks", { n: tasks.length || "" }),
-          loose.length ? h("div", { class: "card loose" }, h("div", { class: "muted" }, "In no session yet"), h("ul", { class: "tasks" }, loose.map((t) => taskLi(p.key, t, t.status, true, false, runOf)))) : null,
-          tasks.length
-            ? fold(`all-tasks:${id}`, window.innerWidth >= 1100, { class: "card", id: "all-tasks" }, ui.summary(`All ${tasks.length}, as the board has them now`), h("ul", { class: "tasks" }, tasks.map((t) => taskLi(p.key, t, t.status, true, true, runOf))))
-            : ui.empty("No tasks on this feature.")),
-        historySection(p, f, fd))],
-    after: [h("p", { class: "note" }, h("a", { href: tabHref(p.key, "roadmap") }, `${p.name}'s roadmap`), ". Sessions and their outcomes are read from the board's session closes; who is on what, from what each agent's spawn declared.")],
+    banners: [cutBanner(), item && fd.error ? readAgain({ at: fd.at, error: fd.error }, retry) : null],
+    body: [h("div", { class: "two" },
+      h("div", { class: "ft-m" },
+        nx?.wait ? waitsBanner(p, nx) : null,
+        standsCard(p, f, item, live.length ? { met, total: live.length } : null, sessions, weights),
+        nx && !nx.wait ? nextBanner(p, f, nx) : null,
+        f.status === "Done" && open.length ? unticked(p, id, f, open) : null,
+        on.length ? ui.section("On it now", { cls: "on-now", id: "on-now", card: true, level: 2, n: on.length },
+          h("ul", { class: "lines" }, on.map((w) => {
+            const ss = sessions?.find((x) => sessionKey(x) === w.session), run = runOf(w);
+            const refs = taskRefs(w, f, tasks ?? []);
+            // The arrow only before the tasks it is on: an agent on none has its step alone (Daisy, review E minor 5).
+            return agentLine(w, agentWho(w, agentViews.stateOf(w, run)),
+              [h("span", { class: "l-m" }, ss ? [stepName(ss), refs.length ? [ui.icon("right"), " "] : ""] : "", refs), run ? runLine(run) : null],
+              ss ? () => openCtx(p.key, f.ref, sessionKey(ss), w.name) : null);
+          }))) : null,
+        ui.section("Sessions", { cls: "chain", n: sessions?.length || undefined },
+          !sessions ? h("div", { class: "card" }, fd?.error ? ui.failed("Its sessions couldn't be read.", fd.error, { at: "card" }) : ui.reading(item ? "Reading its sessions…" : "Reading the board…", "card", 4))
+            : sessions.length || nx
+              ? h("ol", { class: "steps" }, sessions.map((ss) => stepItem(p, f, id, ss, sessions, tasks, runOf, weights)), nx ? nextItem(nx) : null)
+              : ui.empty("No session has run on this yet", `${live.length || f.status !== "Draft" ? "Its first one shows here when it opens." : "It needs criteria first."}`, { ic: "clock" }))),
+      h("div", { class: "ft-s" },
+        ui.section("Criteria", { cls: "crits", n: live.length ? `${met} of ${live.length} met` : undefined },
+          !item ? h("div", { class: "card" }, ui.reading("Reading its criteria…", "card", 3)) : criteria.length ? criteriaCard(p.key, criteria, f.ref, false) : ui.empty("No criteria yet", `${poOf(p)} writes them before a session starts.`, { ic: "action" })),
+        ui.section("Tasks", { cls: "ft-tasks", n: tasks?.length || undefined },
+          !item ? h("div", { class: "card" }, ui.reading("Reading its tasks…", "card", 3)) : tasks.length ? tasksCard(p, id, tasks, touched, runOf) : ui.empty("No tasks yet", "Its tasks show here once they are written.", { ic: "action" })),
+        item && itemDetails(p.key, item, "feature-details", (card) => ui.section("About", { cls: "about" }, card)),
+        item && historySection(p, f, fd)))],
   });
 }
 
+/** Three figures: criteria met, tasks done, its sessions with their tokens; what the read doesn't give is left out, and what isn't known says so. Then its sessions drawn, and where it stands in words. */
+function standsCard(p, f, item, crit, sessions, weights) {
+  const own = f.own ?? f.progress, c = crit ?? (own.total ? { met: own.checked, total: own.total } : null), t = f.tasks;
+  const each = (sessions ?? []).map((ss) => sessionTokens(p.key, ss, weights)), sum = each.reduce((n, x) => n + (x.sum ?? 0), 0), gaps = each.some((x) => x.gaps);
+  const of = (n, total, words) => h("li", null, h("b", null, n, h("i", null, ` of ${total}`)), h("span", null, words));
+  const track = item?.track, done = f.status === "Done", ran = track?.sessions.some((x) => x.state !== "planned");
+  return h("section", { class: "card ft-w" }, ui.heading("Where it stands"),
+    h("ul", { class: "h-f" },
+      c ? of(c.met, c.total, "criteria met") : null,
+      t?.total ? of(t.done, t.total, "tasks done") : null,
+      h("li", null, h("b", null, sessions ? sessions.length : "–"), h("span", null, sessions?.length === 1 ? "session" : "sessions",
+        sessions?.length ? `, ${sum ? `${fmtTokens(sum)}${gaps ? " and some unknown" : ""}` : "tokens unknown"}` : ""))),
+    track && (ran || (!done && (f.open_since || track.sessions.length)))
+      ? drawing.sessions(track, { done, to: (x) => { const step = stepId(x); return !sessions || sessions.some((ss) => stepId(ss) === step) ? { href: featureHref(p.key, f.ref), "data-fk": `stop/${step}`, onclick: (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); goStep(step); } } : null; } }) : null,
+    done || (!f.open_since && !ran && ["Ready", "Draft"].includes(f.status)) ? h("p", { class: "ft-say stands" }, whereStands(f)) : null);
+}
 /**
- * An item's own words (BOB-340): its description, plan and notes as Markdown, Casper's words, and what it depends
- * on, each only when it has one. null when it has none of them.
+ * An item's own words (BOB-340): its description as Markdown, Casper's words, and what it depends on, then its plan and
+ * notes, a fold each; only what it has. null when it has none of them. `around`: what stands round the card.
  */
-function itemDetails(key, item, id = null) {
-  const parts = [["Description", item.description], ["Plan", item.plan], ["Notes", item.notes]].filter(([, t]) => t?.trim());
-  const deps = item.deps ?? [];
-  if (!parts.length && !item.casper_words && !deps.length) return null;
-  return h("section", { class: "card item-details", id },
-    parts.map(([label, t]) => [ui.heading(label, { level: 3 }), library.itemText(t)]),
+function itemDetails(key, item, id = null, around = (card) => card) {
+  const has = (t) => t?.trim(), folds = [["Plan", item.plan], ["Notes", item.notes]].filter(([, t]) => has(t));
+  const deps = item.deps ?? [], at = `${key}/${item.ref}`, words = `words:${at}`, whole = state.open.has(words);
+  if (!has(item.description) && !folds.length && !item.casper_words && !deps.length) return null;
+  return around(h("section", { class: "card item-details", id },
+    has(item.description) ? [ui.heading("Description", { level: 3 }), h("div", { class: `it-d${whole ? "" : " cut"}` }, library.itemText(item.description)),
+      h("button", { type: "button", class: "more-t goal-more", hidden: !whole || null, "aria-expanded": String(whole), "data-fk": words, onclick: () => toggle(words) }, whole ? "Show less" : "Show all", ui.icon("down"))] : null,
     item.casper_words ? [ui.heading("Your words", { level: 3 }), h("blockquote", { class: "words" }, item.casper_words)] : null,
-    deps.length ? [ui.heading("Depends on", { level: 3 }), h("ul", { class: "deps" }, deps.map((r) => h("li", null, depRef(key, r))))] : null);
+    deps.length ? [ui.heading("Depends on", { level: 3 }), h("ul", { class: "deps" }, deps.map((r) => h("li", null, depRef(key, r))))] : null,
+    folds.map(([label, t]) => details(`${label.toLowerCase()}:${at}`, { class: "it-f" }, ui.summary(ui.heading(label, { level: 3 })), library.itemText(t)))));
 }
 /** A dep: a link when it is a feature on the roadmap, else its ref and the title the page knows. */
 function depRef(key, ref) {
@@ -705,7 +767,7 @@ function taskMore(key, t) {
   return h("div", { class: "t-more" },
     got.error ? ui.dated(`Showing what it last said. ${got.error}`, "text") : null,
     itemDetails(key, got.item) ?? ui.empty("No description, plan or notes.", null, { at: "card" }),
-    criteriaCard(key, got.item.criteria ?? []));
+    criteriaCard(key, got.item.criteria ?? [], t.ref));
 }
 
 /** "AC 1", "DoD 2". */
@@ -718,20 +780,35 @@ function unticked(p, id, f, open) {
     h("p", { class: "note" }, `${p.name}'s PO closed it with these open; the board keeps them as they were.`));
 }
 /**
- * The feature's own criteria, beside its sessions: how many are met, and each with ✓ or ○. One dropped or moved
- * away (ADR 0018) is muted after the live ones and counts nowhere; an act on Casper's ruling says his words and who acted.
+ * Criteria: each with its disc or ring, its text, its evidence under it. One dropped or moved away (ADR 0018) is muted
+ * after the live ones and counts nowhere; an act on Casper's ruling says his words and who acted. `said`: how many are
+ * met, where no heading says it. A met one's long text and evidence are cut until it is tapped (`measureCrits`); an open one is whole.
  */
-function criteriaCard(key, criteria) {
+function criteriaCard(key, criteria, ref, said = true) {
   if (!criteria.length) return h("div", { class: "card crit-list" }, ui.empty("No criteria yet.", null, { at: "card" }));
   const live = criteria.filter((c) => !c.dropped), dropped = criteria.filter((c) => c.dropped);
   const met = live.filter((c) => c.state === "checked").length;
   const mark = (c) => ui.criterion(c.dropped ? (c.dropped.moved_to ? "moved" : "dropped") : c.state === "checked" ? "checked" : "open");
-  return h("div", { class: "card crit-list" }, h("p", { class: "muted" }, `${met} of ${plural(live.length, "criterion", "criteria")} met`),
-    h("ul", null, [...live, ...dropped].map((c) => h("li", { dataset: { done: String(c.state === "checked"), ...(c.dropped ? { dropped: "true" } : {}) }, title: c.evidence ?? null },
-      mark(c), h("span", null, h("b", null, critName(c)), ` ${c.text}`,
-        c.moved_from ? h("span", { class: "crit-sub" }, "from ", critRef(key, c.moved_from)) : null,
-        c.dropped ? h("span", { class: "crit-sub" }, c.dropped.moved_to ? ["moved to ", critRef(key, c.dropped.moved_to)] : `dropped: ${c.dropped.reason}`) : null,
-        (c.rulings ?? []).map((r) => rulingLine(r)))))));
+  return h("div", { class: "card crit-list" }, said ? h("p", { class: "muted" }, `${met} of ${plural(live.length, "criterion", "criteria")} met`) : null,
+    h("ul", null, [...live, ...dropped].map((c) => {
+      const id = `crit:${key}/${ref}/${critName(c)}`, whole = state.open.has(id), cut = !whole && (c.state === "checked" || !!c.dropped);
+      return h("li", { class: cut ? "cut" : null, dataset: { done: String(c.state === "checked"), ...(c.dropped ? { dropped: "true" } : {}) },
+        onclick: (e) => { if (e.target.closest("a, button, .crit-said.cut") || String(window.getSelection?.() ?? "")) return; const b = e.currentTarget.querySelector(".cr-more"); if (!b.hidden) toggle(id); } },
+        mark(c), h("div", { class: "cr-b" }, h("span", { class: "cr-t" }, h("b", null, critName(c)), ` ${c.text}`),
+          c.evidence ? h("span", { class: "cr-ev" }, c.evidence) : null,
+          c.moved_from ? h("span", { class: "crit-sub" }, "from ", critRef(key, c.moved_from)) : null,
+          c.dropped ? h("span", { class: "crit-sub" }, c.dropped.moved_to ? ["moved to ", critRef(key, c.dropped.moved_to)] : `dropped: ${c.dropped.reason}`) : null,
+          (c.rulings ?? []).map((r) => rulingLine(r))),
+        h("button", { type: "button", class: "cr-more", hidden: !whole || null, "aria-expanded": String(whole), "aria-label": `All of ${critName(c)}`, "data-fk": id, onclick: () => toggle(id) }, ui.icon("down")));
+    })));
+}
+/** After each draw and on resize: a met criterion's text over four lines is cut at three, its evidence at one; one with either has more to show. */
+function measureCrits() {
+  const cuts = [...document.querySelectorAll(".crit-list li.cut")].map((li) => {
+    const t = li.querySelector(".cr-t"), ev = li.querySelector(".cr-ev"), line = t.clientHeight && parseFloat(getComputedStyle(t).lineHeight);
+    return { li, t, long: line ? t.scrollHeight > line * 4.5 : false, more: ev ? ev.scrollHeight > ev.clientHeight + 1 : false };
+  });
+  for (const { li, t, long, more } of cuts) { t.classList.toggle("all", !long); li.querySelector(".cr-more").hidden = !long && !more; }
 }
 /** "LAND-258 ac #3" as "LAND-258 AC 3", the ref a link when it is a feature the page can open. */
 function critRef(key, named) {
@@ -749,11 +826,9 @@ function rulingLine(r) {
   return h("span", { class: "crit-sub ruling" }, `${RULING_ACT[r.act] ?? r.act} on your words: `,
     r.ref ? [h("b", null, r.ref), " "] : null, said, r.where ? ` (${r.where}, ${r.when})` : null, ` · by ${shortName(r.by)}`);
 }
-/** Who ran a session: each run's agent, model, outcome and tokens, as the switch on Usage shows them. */
-function runsTable(key, ss) {
-  const runs = withLive(key, ss, ss.runs), byId = new Map(workers().map((w) => [w.id, w]));
-  if (!runs.length) return null;
-  const weights = state.weigh && runs.some((r) => !r.ended_at) ? weightsNow(key) : null;
+/** Runs of a session: each one's agent, model, outcome and tokens, as the switch on Usage shows them. */
+function runsTable(key, runs, weights) {
+  const byId = new Map(workers().map((w) => [w.id, w]));
   return h("table", { class: "runs-t" },
     h("thead", null, h("tr", null, h("th", null, "Agent"), h("th", null, "Model"), h("th", null, "Outcome"), h("th", { class: "num" }, state.weigh ? "Sonnet-equivalent" : "Tokens"))),
     h("tbody", null, runs.map((r) => h("tr", { dataset: { run: r.id } },
@@ -762,13 +837,26 @@ function runsTable(key, ss) {
       h("td", null, runOutcome(r)),
       h("td", { class: "num" }, runTokens(r, byId.get(r.id), weights, "unknown"))))));
 }
+/** A run that only answered another's question: a call and some tokens. */
+const isConsult = (r) => r.outcome === "stopped" && r.outcome_reason === "consult answered";
+const RUNS_SHOWN = 10;
+/** Who ran a session, a fold: the first ten and Show all; its consults one line for them all, last (BOB-200 c1). */
+function whoRan(key, at, runs, weights, open) {
+  if (!runs.length) return null;
+  const consults = runs.filter(isConsult), work = runs.filter((r) => !isConsult(r)), id = `runs:${at}`, all = state.open.has(id) || work.length <= RUNS_SHOWN;
+  const used = consults.map((r) => runFigure(r, null, weights));
+  return fold(`ran:${at}`, open, { class: "ran" }, ui.summary("Who ran", work.length ? [" ", h("span", { class: "n" }, work.length)] : null),
+    work.length ? runsTable(key, all ? work : work.slice(0, RUNS_SHOWN), weights) : null,
+    all ? null : h("button", { type: "button", class: "more-t", "data-fk": id, onclick: () => toggle(id) }, `Show all ${work.length}`, ui.icon("down")),
+    consults.length ? details(`consults:${at}`, { class: "consults" }, ui.summary(plural(consults.length, "consult"), h("span", { class: "muted" }, ` · ${used.some((v) => v === null) ? "tokens unknown" : fmtTokens(used.reduce((n, v) => n + v, 0))}`)), runsTable(key, consults, weights)) : null);
+}
 /** A review's evidence, from its close: what it found, and the files its handoff names (its reports and shots). */
 function reviewEvidence(p, c, byRef) {
   const found = [["Blockers", c.blockers], ["Majors", c.majors], ["Sent back", c.sent_back]].filter(([, refs]) => refs.length);
   const files = [...new Set(`${c.summary ?? ""}\n${c.handoff_text ?? ""}`.match(/(?<![\w/.~-])(?:[\w.-]+\/)+(?:[\w.@-]+\.(?:md|png|jpe?g|html)\b|shots[\w.-]*)/g) ?? [])].slice(0, 40);
   const repo = p.repos?.[0];
   // Two folders deep it is a path from the repo's root; less may be a handoff's shorthand.
-  const file = (path) => (repo && c.commit && path.split("/").length > 2 ? h("a", { href: `https://github.com/${repo}/tree/${c.commit}/${path}`, target: "_blank", rel: "noopener" }, `${path} ↗`) : h("code", null, path));
+  const file = (path) => (repo && c.commit && path.split("/").length > 2 ? h("a", { href: `https://github.com/${repo}/tree/${c.commit}/${path}`, target: "_blank", rel: "noopener" }, path, ui.icon("out")) : h("code", null, path));
   return h("div", { class: "evidence" },
     found.length ? found.map(([label, refs]) => h("div", null, h("b", null, label), h("ul", null, refs.map((r) => h("li", null, h("span", { class: "id" }, r), ` ${byRef.get(r)?.title ?? ""}`))))) : h("p", { class: "muted" }, "It found no blocker and no major, and sent nothing back."),
     c.minors_fixed ? h("p", { class: "muted" }, `${plural(c.minors_fixed, "minor")} fixed`) : null,
@@ -779,20 +867,23 @@ const agentWho = (w, st) => h("span", { class: "l-who" }, dotOf(st), whoName(w),
 /** The tasks an agent's spawn named, with their titles; the feature itself is no task. */
 const taskRefs = (w, f, tasks) => refsOf(w).filter((r) => r !== f.ref).map((r, i) => [i ? h("span", { class: "muted tsep" }, " · ") : null, h("span", { class: "tref" }, h("span", { class: "id" }, r), tasks.find((t) => t.ref === r)?.title ?? "")]);
 
-/** Amber means "you" (spec, BOB-4 as built 1): the next step is amber only when it waits on Casper, else accent. */
-function nextBanner(nx) {
+/** What waits on him in this feature: the ask itself, and the way to answer it. */
+function waitsBanner(p, nx) {
+  return ui.banner("next-you", "Waits on you", [[`${nx.wait.ref} · `, ticks(nx.wait.text)], nx.more ? `and ${nx.more} more waiting on you for this feature` : null],
+    { href: needsHref(p.key, nx.wait.ref), act: h("span", { class: "btn primary" }, "Answer") });
+}
+/** What comes next, a row that leads to its place in the list. */
+function nextBanner(p, f, nx) {
   const go = (e) => { e.preventDefault(); $("next")?.scrollIntoView({ block: "center" }); };
-  return nx.wait
-    ? ui.banner(nx.you ? "next-you" : "next", "Next: waits on you", [[`${nx.wait.ref} · `, ticks(nx.wait.text)]], { href: "#", onclick: go })
-    : ui.banner(nx.you ? "next-you" : "next", "Next", [[nx.text, nx.when ? h("span", { class: "muted" }, `, ${nx.when}`) : null, nx.refs?.length ? ` (${nx.refs.join(", ")})` : ""]], { href: "#", onclick: go });
+  return ui.banner(nx.you ? "next-you" : "next", "Next", [[nx.text, nx.when ? h("span", { class: "muted" }, `, ${nx.when}`) : null, nx.refs?.length ? ` (${nx.refs.join(", ")})` : ""]], { href: featureHref(p.key, f.ref), "data-fk": "next", onclick: go });
 }
 
 function nextItem(nx) {
   const w = nx.wait;
-  return h("li", { class: `step next${nx.you ? " you" : ""}`, id: "next" }, h("span", { class: "dot2", "aria-hidden": "true" }),
+  return h("li", { class: `step next${nx.you ? " you" : ""}`, id: "next" }, ui.mark(nx.you ? "waiting" : "planned"),
     h("div", { class: "card" },
       h("div", { class: "top" }, h("span", { class: "kind" }, "Next"), h("b", null, w ? "Waits on you" : nx.text)),
-      w ? [h("div", null, h("span", { class: "id" }, w.ref), " ", h("b", null, ticks(w.text))),
+      w ? [h("div", { class: "nx-q" }, h("span", { class: "id" }, w.ref), " ", h("b", null, ticks(w.text))),
           w.recommended ? h("div", { class: "sub" }, "Recommended: ", ticks(w.recommended.text)) : null,
           w.edits?.length ? h("div", { class: "meta" }, editsOf(w, "item")) : null,
           nx.more ? h("div", { class: "sub muted" }, `and ${nx.more} more waiting on you for this feature`) : null]
@@ -800,53 +891,71 @@ function nextItem(nx) {
 }
 
 /** A task's row: id, title, status, criteria now, and the agents on it now (steps-view 4, 8). */
-function taskLi(key, t, status, withSession, anchor = false, runOf = () => null) {
+function taskLi(key, t, status, withSession, anchor = false, runOf = () => null, loose = false) {
   const ws = running().filter((w) => w.project === key && refsOf(w).includes(t.ref));
   const { checked, total } = t.progress;
   // Tapping the row opens the task: its words and criteria (BOB-340).
   const tk = `task:${key}/${t.ref}`, opened = state.open.has(tk);
   const toggle = (e) => {
     if (e.target.closest(".t-more, a")) return;
-    if (opened) state.open.delete(tk);
-    else {
-      state.open.add(tk);
-      if (!taskItems.has(`${key}/${t.ref}`)) loadTask(key, t.ref);
-    }
-    render();
+    toggleOpen();
   };
-  return h("li", { class: `${ws.length ? "on " : ""}t-row${opened ? " opened" : ""}`, id: anchor ? `task-${t.ref}` : null, onclick: toggle }, h("span", { class: "id" }, t.ref), h("button", { type: "button", class: "tt", title: t.title, "aria-expanded": String(opened) }, t.title),
-    ui.standing("task", status), h("span", { class: "ac" }, total ? `${checked}/${total}` : "–"),
+  const toggleOpen = () => { opened ? state.open.delete(tk) : state.open.add(tk); saveFolds(); render(); };
+  // Open after a reload too: read then.
+  if (opened && !taskItems.has(`${key}/${t.ref}`) && !taskReads.has(tk)) { taskReads.add(tk); loadTask(key, t.ref).finally(() => taskReads.delete(tk)); }
+  return h("li", { class: `${ws.length ? "on " : ""}t-row${opened ? " opened" : ""}`, id: anchor ? `task-${t.ref}` : null, onclick: toggle }, h("span", { class: "id" }, t.ref), h("button", { type: "button", class: "tt", title: t.title, "aria-expanded": String(opened), "data-fk": `${anchor ? "all/" : ""}${tk}` }, t.title), ui.icon("down"),
+    h("span", { class: "t-m" }, ui.standing("task", status), total ? h("span", { class: "ac", title: `${checked} of ${plural(total, "criterion", "criteria")} met` }, `${checked}/${total}`) : null, loose ? h("span", { class: "no-s" }, "in no session yet") : null),
     // One state per agent: the same state, dot and colour as On it now (spec, BOB-4 as built).
     ws.length ? h("span", { class: "on-it" }, ws.map((w) => { const st = agentViews.stateOf(w, runOf(w)); return h("span", { class: "who", dataset: { tone: st.tone } }, dotOf(st), whoName(w), ` ${w.role} · `, stateSpan(st), ` · ${fmtTokens(workerTokens(w))} tokens`, withSession && sessionOf(w) ? ` · ${declaredStep(w)}` : ""); })) : null,
     opened ? taskMore(key, t) : null);
 }
 
-function stepItem(p, f, ss, sessions, tasks, last, runOf) {
+/** A feature's tasks as the board has them now, one list: all of them under a dozen, else the done ones in a fold. `touched`: those some session has been on, null while that isn't known. */
+const TASKS_WHOLE = 12;
+function tasksCard(p, id, tasks, touched, runOf) {
+  const li = (t) => taskLi(p.key, t, t.status, true, true, runOf, !!touched && !touched.has(t.ref));
+  const done = tasks.filter((t) => t.status === "Done"), split = tasks.length >= TASKS_WHOLE && done.length, left = split ? tasks.filter((t) => t.status !== "Done") : tasks;
+  return h("div", { class: "card", id: "all-tasks" },
+    left.length ? h("ul", { class: "tasks" }, left.map(li)) : ui.empty(`All ${tasks.length} are done.`, null, { at: "card", good: true }),
+    split ? fold(`done-tasks:${id}`, false, { class: "t-done" }, ui.summary(ui.mark("done", "s"), h("b", null, done.length), " done"), h("ul", { class: "tasks" }, done.map(li))) : null);
+}
+
+/** One session: what it was, when and what it used; then what it needed and found, its summary, and behind a word each who ran, its tasks, what a review found, its handoff and its context. `id`: the feature's, for what he opened. */
+function stepItem(p, f, id, ss, sessions, tasks, runOf, weights) {
   const agents = inSession(p.key, ss);
-  const c = ss.close;
-  const st = c ? "closed" : agents.some((w) => w.state === "running") ? "running" : "waiting";
+  const c = ss.close, ended = c || ss.ended_at;
+  const st = c ? "closed" : agents.some((w) => w.state === "running") ? "running" : "waiting", disc = { closed: "closed", running: "going", waiting: "nobody" }[st];
   const byRef = new Map(tasks.map((t) => [t.ref, t]));
   const runs = runsOf(p.key, ss);
   const calls = runs.reduce((n, r) => n + r.calls, 0);
   // Running: the tasks its agents' spawns named, then any it moved; closed: those it moved, with the status it left them in.
   const on = st === "running" ? [...new Set([...agents.flatMap(refsOf), ...ss.tasks_moved.map((m) => m.task)])].filter((r) => byRef.has(r)) : [];
   const moved = st === "running" ? on.map((r) => taskLi(p.key, byRef.get(r), byRef.get(r).status, false, false, runOf)) : ss.tasks_moved.filter((m) => byRef.has(m.task)).map((m) => taskLi(p.key, byRef.get(m.task), m.status, false, false, runOf));
-  const closedN = ss.tasks_moved.filter((m) => m.status === "Done").length;
+  const n = ss.tasks_moved.length, closedN = ss.tasks_moved.filter((m) => m.status === "Done").length, allDone = n > 0 && closedN === n;
   const rc = runs.find((r) => r.remote_url)?.remote_url ?? agents.find((w) => w.remote_url)?.remote_url;
-  const panelKey = `${p.key}/${sessionKey(ss)}`;
-  const hand = state.open.has(`handoff:${panelKey}`), evid = state.open.has(`evidence:${panelKey}`);
+  const step = stepId(ss), at = `${id}/${step}`, panelKey = `${p.key}/${sessionKey(ss)}`;
   const repo = svc.projects.find((x) => x.key === p.key)?.repos?.[0];
   const loose = waitingRuns(ss).filter((r) => !agents.some((w) => w.id === r.worker));
-  return h("li", { class: "step", id: stepId(ss), dataset: { kind: ss.kind, state: st } }, h("span", { class: "dot2", "aria-hidden": "true" }),
+  const ran = withLive(p.key, ss, ss.runs), used = sessionTokens(p.key, ss, weights);
+  /** A word that opens what stands under it, drawn only then. */
+  const behind = (word, count, open, flip, title, panel) => [h("button", { type: "button", class: "ctx-btn", "aria-expanded": String(open), title, "data-fk": `${word}/${at}`, onclick: () => { flip(); saveFolds(); render(); } }, word, count ? [" ", h("span", { class: "n" }, count)] : null, ui.icon("down")), open ? panel() : null];
+  const kept = (what, word, title, panel) => { const key = `${what}:${panelKey}`; return behind(word, null, state.open.has(key), () => { if (!state.open.delete(key)) state.open.add(key); }, title, panel); };
+  // Its tokens without those of a lost run aren't all of them.
+  const part = used.sum && used.gaps ? h("span", { class: "tok-x" }, `tokens of ${plural(used.gaps, "run")} unknown`) : null;
+  const found = c ? [c.blockers.length ? plural(c.blockers.length, "blocker") : null, c.majors.length ? plural(c.majors.length, "major") : null].filter(Boolean) : [];
+  return h("li", { class: "step", id: step, dataset: { kind: ss.kind, state: st } }, ui.mark(disc),
     h("div", { class: "card" },
-      h("div", { class: "top" }, ui.work(ss.kind), h("b", null, ss.label), h("span", { class: "when" }, span(ss.started_at, ss.ended_at)), ui.standing("session", st)),
+      h("div", { class: "top" }, ui.heading([ui.work(ss.kind), " ", h("b", null, ss.label)], { level: 3 }), ui.standing("session", st, { closed: "closed", running: "going on now", waiting: "in progress, nobody on it now" }[st]),
+        ended ? h("span", { class: "when", title: span(ss.started_at, ss.ended_at) }, wordDay(localDay(Date.parse(ss.ended_at ?? ss.started_at)))) : h("span", { class: "when", title: `since ${stamp(ss.started_at)}` }, "open for ", lasting(ss.started_at)),
+        used.sum || used.gaps ? h("span", { class: "tok muted" }, used.sum ? `${fmtTokens(used.sum)} ${tokensWord()}${ended ? "" : " so far"}` : "tokens unknown") : null,
+        c ? null : part),
       c ? h("div", { class: "outcome" },
-        h("span", { class: "need", dataset: { need: c.need } }, `need: ${c.need}`, c.waits_on.length ? ` (${c.waits_on.join(", ")})` : ""),
-        h("span", null, `${plural(c.blockers.length, "blocker")} · ${plural(c.majors.length, "major")}`),
+        h("span", { class: "need", dataset: { need: c.need } }, `needed ${{ none: "nothing", answer: "an answer", casper: "an answer from you" }[c.need]}`, c.waits_on.length ? ` (${c.waits_on.join(", ")})` : ""),
+        found.length ? found.map((x) => h("b", { class: "found" }, x)) : ss.kind === "review" ? h("span", null, "no blocker, no major") : null,
         c.minors_fixed ? h("span", null, `${plural(c.minors_fixed, "minor")} fixed`) : null,
         c.sent_back.length ? h("span", null, `${c.sent_back.length} sent back`) : null,
-        h("span", null, closedN ? `closed ${plural(closedN, "task")}` : `moved ${plural(ss.tasks_moved.length, "task")}`),
-        h("span", { class: "muted" }, `${fmtTokens(usageFigure({ raw: ss.tokens, weighted: ss.weighted ?? totalTokens(ss.tokens) }))} ${tokensWord()}`)) : null,
+        h("span", null, !n ? "moved no task" : closedN ? `closed ${plural(closedN, "task")}` : `moved ${plural(n, "task")}`), part) : null,
+      c?.summary ? h("button", { type: "button", class: `sub${state.open.has(`sum:${at}`) ? "" : " cut"}`, "aria-expanded": String(state.open.has(`sum:${at}`)), "data-fk": `sum:${at}`, onclick: () => { if (!String(window.getSelection?.() ?? "")) toggle(`sum:${at}`); } }, c.summary) : null,
       agents.length ? h("ul", { class: "lines s-agents" }, agents.map((w) => {
         const run = runOf(w);
         return agentLine(w, agentWho(w, agentViews.stateOf(w, run)),
@@ -854,19 +963,16 @@ function stepItem(p, f, ss, sessions, tasks, last, runOf) {
           () => openCtx(p.key, f.ref, sessionKey(ss), w.name), "step:");
       })) : null,
       loose.map(runLine),
-      c?.summary ? h("div", { class: "sub" }, c.summary) : null,
-      runsTable(p.key, ss),
       h("div", { class: "links" },
-        c?.handoff_text ? h("button", { type: "button", class: "ctx-btn", "aria-expanded": String(hand), title: c.handoff_path ?? "", onclick: () => { hand ? state.open.delete(`handoff:${panelKey}`) : state.open.add(`handoff:${panelKey}`); render(); } }, "Handoff")
-          : c?.handoff_path ? h("span", { class: "off", title: c.handoff_path }, "Handoff on its laptop") : h("span", { class: "off" }, "No handoff"),
-        c?.commit ? (repo ? h("a", { href: `https://github.com/${repo}/commit/${c.commit}`, target: "_blank", rel: "noopener" }, `Close ${c.commit.slice(0, 7)} ↗`) : h("span", null, `Close ${c.commit.slice(0, 7)}`)) : null,
-        rc ? h("a", { href: rc, target: "_blank", rel: "noopener" }, "Remote Control ↗") : null,
-        h("button", { type: "button", class: "ctx-btn", "aria-expanded": String(state.ctxOpen.has(panelKey)), onclick: () => { state.ctxOpen.has(panelKey) ? state.ctxOpen.delete(panelKey) : state.ctxOpen.set(panelKey, { agent: null }); render(); } }, `Context per call · ${callsSaid(calls)}`),
-        c && ss.kind === "review" ? h("button", { type: "button", class: "ctx-btn", "aria-expanded": String(evid), onclick: () => { evid ? state.open.delete(`evidence:${panelKey}`) : state.open.add(`evidence:${panelKey}`); render(); } }, "Review evidence") : null),
-      evid && c ? reviewEvidence(p, c, byRef) : null,
-      hand ? h("pre", { class: "handoff" }, c.handoff_text) : null,
-      state.ctxOpen.has(panelKey) ? ctxPanel(p.key, ss, sessions, runs, panelKey) : null,
-      moved.length ? fold(`moved:${panelKey}`, last, { class: "moved" }, ui.summary(st === "running" ? `Tasks it is on (${moved.length})` : `Tasks it moved (${moved.length})`), h("ul", { class: "tasks" }, moved)) : null));
+        h("div", { class: "fos" },
+          whoRan(p.key, at, ran, weights, !ended),
+          moved.length ? fold(`moved:${at}`, !ended, { class: "moved" }, ui.summary(st === "running" ? "Tasks it is on" : allDone ? "Tasks closed" : "Tasks moved", " ", h("span", { class: "n" }, moved.length)), h("ul", { class: "tasks" }, moved)) : null,
+          c && ss.kind === "review" ? kept("evidence", "What it found", null, () => reviewEvidence(p, c, byRef)) : null,
+          c?.handoff_text ? kept("handoff", "Handoff", c.handoff_path ?? "", () => h("pre", { class: "handoff", tabindex: "0" }, c.handoff_text))
+            : ended ? h("span", { class: "off", title: c?.handoff_path ?? null }, c?.handoff_path ? "Handoff on its laptop" : "No handoff") : null,
+          behind("Context", callsSaid(calls), state.ctxOpen.has(panelKey), () => { if (!state.ctxOpen.delete(panelKey)) state.ctxOpen.set(panelKey, { agent: null }); }, null, () => ctxPanel(p.key, ss, sessions, runs, panelKey))),
+        c?.commit ? (repo ? h("a", { href: `https://github.com/${repo}/commit/${c.commit}`, target: "_blank", rel: "noopener" }, `Closed at ${c.commit.slice(0, 7)}`, ui.icon("out")) : h("span", null, `Closed at ${c.commit.slice(0, 7)}`)) : null,
+        rc ? h("a", { href: rc, target: "_blank", rel: "noopener" }, "Remote Control", ui.icon("out")) : null)));
 }
 
 /** Context per call inside a session card (notes 36-39): the whole session cumulative, or one agent's runs as one line. */
@@ -920,7 +1026,8 @@ function ctxPanel(key, ss, sessions, runs, panelKey) {
 
 // ---------- History: the board's events for a feature, and its tasks' (BOB-14 #5; spec: Feature, History) ----------
 
-const HISTORY_PAGE = 50;
+/** How many changes show before Show the older. */
+const HISTORY_FEW = 5;
 const CRIT = /^(ac|dod) #(\d+) (state|evidence|text)$/;
 const actorName = (a) => (a.kind === "owner" ? "Casper" : a.kind === "ci" ? "CI" : a.kind === "board" ? "the board" : shortName(a.who));
 /** "Peach, PO"; a role that is only the agent's own name says nothing more. */
@@ -967,28 +1074,22 @@ function showChange(label, c) {
 }
 
 function historySection(p, f, fd) {
-  const id = `${p.key}/${f.ref}`;
-  const hs = state.hist.get(id) ?? { open: false, tasks: false, n: HISTORY_PAGE };
-  const set = (x) => { state.hist.set(id, { ...hs, ...x }); render(); };
-  const own = fd.history.filter((e) => e.record.table !== "items" || e.record.ref === fd.item.ref);
   const all = fd.history;
-  const shown = hs.tasks ? all : own;
-  const lines = [...shown].reverse();
-  // The folded button counts the feature's own, whichever side was open last (spec, BOB-4 as built 2).
-  const head = `History · ${plural(own.length, "change")}${own[0] ? ` since ${day(own[0].at)}` : ""}`;
-  if (!hs.open) return h("section", { class: "hist" }, h("button", { type: "button", class: "hist-btn", "aria-expanded": "false", onclick: () => set({ open: true }) }, head));
+  if (!all.length) return null;
+  const id = `${p.key}/${f.ref}`, older = `history:${id}`, withTasks = state.hist.get(id) ?? false;
+  const pick = (tasks) => () => { state.hist.set(id, tasks); render(); };
+  const own = all.filter((e) => e.record.table !== "items" || e.record.ref === fd.item.ref);
+  const lines = [...(withTasks ? all : own)].reverse(), shown = state.open.has(older) ? lines : lines.slice(0, HISTORY_FEW);
   const bySeq = new Map(all.map((e) => [e.seq, e]));
   const undone = new Set(all.filter((e) => e.op === "undo" && e.undo_of).map((e) => e.undo_of));
   // With its tasks, the task id gets its own column, as wide as the longest, empty on the feature's own lines (as built 5).
   const idw = Math.max(0, ...all.filter((e) => e.record.table === "items" && e.record.ref !== fd.item.ref).map((e) => e.record.ref.length));
-  const toTask = (ref) => (ev) => { ev.preventDefault(); state.folds.set(`all-tasks:${id}`, true); render(); $(`task-${ref}`)?.scrollIntoView({ block: "center" }); };
-  const toStep = (ss) => (ev) => { ev.preventDefault(); $(stepId(ss))?.scrollIntoView({ block: "start" }); };
-  return h("section", { class: "hist open" },
-    h("button", { type: "button", class: "hist-btn", "aria-expanded": "true", onclick: () => set({ open: false }) }, head),
-    h("span", { class: "seg" },
-      h("button", { type: "button", "aria-pressed": String(!hs.tasks), onclick: () => set({ tasks: false, n: HISTORY_PAGE }) }, `This feature (${own.length})`),
-      h("button", { type: "button", "aria-pressed": String(hs.tasks), onclick: () => set({ tasks: true, n: HISTORY_PAGE }) }, `With its tasks (${all.length})`)),
-    h("ol", { class: `events${hs.tasks ? " with-tasks" : ""}`, style: hs.tasks ? `--idw:${idw}ch` : null }, lines.slice(0, hs.n).map((e) => {
+  const toTask = (ref) => (ev) => { ev.preventDefault(); state.folds.set(`done-tasks:${id}`, true); render(); $(`task-${ref}`)?.scrollIntoView({ block: "center" }); };
+  const toStep = (ss) => (ev) => { ev.preventDefault(); goStep(stepId(ss)); };
+  const here = featureHref(p.key, f.ref), side = (tasks, words, n) => h("button", { type: "button", "aria-pressed": String(withTasks === tasks), "data-fk": `hist/${tasks}`, onclick: pick(tasks) }, words, " ", h("span", { class: "count" }, n));
+  return ui.section("History", { cls: "hist" },
+    h("span", { class: "seg", role: "group", "aria-label": "Which changes" }, side(false, "This feature", own.length), side(true, "With its tasks", all.length)),
+    h("div", { class: "card" }, h("ol", { class: `events${withTasks ? " with-tasks" : ""}`, style: withTasks ? `--idw:${idw}ch` : null }, shown.map((e) => {
       if (e.op === "import") {
         const src = /^imported from (.+?) \(/.exec(e.reason ?? "")?.[1] ?? "";
         const sha = /\bat \S+ ([0-9a-f]{7,40})\b/.exec(src)?.[1];
@@ -1000,19 +1101,19 @@ function historySection(p, f, fd) {
       const task = e.record.table === "items" && e.record.ref !== fd.item.ref ? e.record.ref : null;
       return h("li", { class: undone.has(e.seq) ? "undone" : null, dataset: { seq: e.seq } },
         h("div", { class: "ev-h" },
-          hs.tasks ? h("span", { class: "ev-task" }, task ? h("a", { class: "id", href: "#", onclick: toTask(task) }, task) : null) : null,
+          withTasks ? h("span", { class: "ev-task" }, task ? h("a", { class: "id", href: here, onclick: toTask(task) }, task) : null) : null,
           h("span", { class: "ev-at", title: new Date(e.at).toString() }, stamp(e.at)),
-          h("span", { class: "ev-who" }, actorWho(e.actor), ss ? [" · ", ss.feature === fd.item.ref ? h("a", { href: "#", onclick: toStep(ss) }, stepName(ss)) : `${ss.feature} ${stepName(ss)}`] : null)),
+          h("span", { class: "ev-who" }, actorWho(e.actor), ss ? [" · ", ss.feature === fd.item.ref ? h("a", { href: here, onclick: toStep(ss) }, stepName(ss)) : `${ss.feature} ${stepName(ss)}`] : null)),
         h("div", { class: "ev-what" }, changeLines(e, e.undo_of ? bySeq.get(e.undo_of) : null)),
         e.reason ? h("div", { class: "ev-why muted" }, `“${e.reason}”`) : null);
     })),
-    lines.length > hs.n ? h("button", { type: "button", class: "more-btn", onclick: () => set({ n: hs.n + HISTORY_PAGE }) }, `Show older (${lines.length - hs.n})`) : null);
+    lines.length > shown.length ? h("button", { type: "button", class: "more-t more-btn", "data-fk": older, onclick: () => toggle(older) }, `Show the ${lines.length - shown.length} older`, ui.icon("down")) : null));
 }
 
 /** A <details> that stays open or closed across re-renders. */
 function details(key, attrs, ...children) {
   const d = h("details", { ...attrs, open: state.open.has(key) || null }, ...children);
-  d.addEventListener("toggle", () => (d.open ? state.open.add(key) : state.open.delete(key)));
+  d.addEventListener("toggle", () => { d.open ? state.open.add(key) : state.open.delete(key); saveFolds(); });
   return d;
 }
 
@@ -1124,18 +1225,18 @@ function ranges(ns) {
   if (a !== null) out.push(a === b ? `${a}` : `${a} to ${b}`);
   return out.join(", ");
 }
-/** open: a session is on it (the board's open feature) and it isn't Done (notes 15). */
 /** Read once and failed since: what shows is from then. */
 const readAgain = (data, retry) => ui.failed("The board couldn't be read again", `What is shown is from ${stClock(new Date(data.at).toISOString())}. ${data.error}`, { retry });
 /** A roadmap's read failed: what shows is what it last said, if anything, and Retry. */
 const roadmapDown = (key, data) => (!data.error ? null : data.features.length || data.releases.length ? readAgain(data, () => { loadRoadmap(key); render(); }) : boardDown(data.error, () => { loadRoadmap(key); render(); }));
 /** Nothing read yet but an error: no counts and no empty box, which would say the board has none (Daisy, review E minor 18). */
 const nothingRead = (data) => data.error && !data.releases.length && !data.features.length;
+/** open: a session is on it (the board's open feature) and it isn't Done (notes 15). */
 const featureState = (f) => (f.status === "Done" ? "done" : f.open_since ? "open" : f.status.toLowerCase());
 const poOf = (p) => (p?.po ? shortName(p.po) : "the project's PO");
 
 /** What opens and folds again, over a redraw and by its key. */
-const toggle = (id) => { if (!state.open.delete(id)) state.open.add(id); render(); };
+const toggle = (id) => { if (!state.open.delete(id)) state.open.add(id); saveFolds(); render(); };
 /** Into a tab's gates, and out of them again. */
 const gatesButton = (key, tab, edit) => h("button", { type: "button", class: `gates-btn${edit ? " primary" : ""}`, "data-fk": "gates", onclick: () => (location.hash = tabHref(key, tab, !edit)) }, edit ? "Done" : [ui.icon("pencil"), "Edit your gates"]);
 /** A tab while his gates are open, one part: what they are stays under the header while its rest scrolls. */
@@ -3958,6 +4059,7 @@ window.addEventListener("hashchange", (e) => {
   // A toast that stays goes with the tab it was made on.
   if (viewName() !== lastView && $("toast").dataset.keep === "true") $("toast").hidden = true;
   lastView = viewName();
+  if (scrollAfter?.startsWith("step-")) cameTo(scrollAfter);
   render();
   // Back or Forward between two views of one diagram moves the frame, not the page.
   if (!library.inPlace(e.oldURL ?? "", location.href)) window.scrollTo(0, history.state?.y ?? 0);
