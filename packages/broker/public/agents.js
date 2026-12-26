@@ -196,10 +196,12 @@ export function agentPages(app) {
 
   // ---------- the Agents screen ----------
 
-  /** The band's line: how many run, and how many runs wait for a laptop's run slot, as their supervisors say it. Nothing while that isn't known, or isn't now. */
+  /** The band's line: how many run, and how many runs wait for a laptop's run slot, as their supervisors say it. While that isn't known, why, and never how many. */
   function runningSay(ws) {
     if (state.refreshed === null) return document.getElementById("conn").dataset.state !== "down" ? "Reading…" : null;
-    if (cutOff() || ws.some(isQuiet) || (!ws.length && quietLaptops().length)) return null;
+    if (cutOff()) return `This is from ${heardWhen()}.`;
+    const quiet = quietLaptops();
+    if (ws.some(isQuiet) || (!ws.length && quiet.length)) return `${quiet.length > 1 ? `${quiet.length} laptops are` : `${quiet[0].laptop} is`} quiet, so not all is known`;
     const slot = [...state.laptops.values()].filter((l) => !staleReport(l)).reduce((n, l) => n + (l.snapshot.supervisor.slots?.queued ?? 0), 0);
     return `${ws.length || "None"} running${slot ? `, ${slot} waiting for the run slot` : ""}`;
   }

@@ -13,7 +13,7 @@ const LOOK = { answered: "done", allowed: "done", settled: "done", denied: "fail
 const STANDING = {
   feature: { done: ["done"], open: ["going"], "in progress": ["nobody"], "in review": ["review"], ready: ["ready"], draft: ["draft"] },
   task: { Done: ["done"], "In Progress": ["nobody", "running"], "In Review": ["review"], Ready: ["ready"], Draft: ["draft"] },
-  session: { running: ["going", "running"], waiting: ["nobody", "waiting"], closed: ["closed"] },
+  session: { running: ["going", "running"], waiting: ["going", "waiting"], closed: ["closed"] },
   release: { "all done": ["unclosed", "done"], open: ["open"], planned: ["planned"], closed: ["closed"] },
 };
 const CRITERION = { checked: ["done", "check", "met"], open: ["plan", null, "open"], dropped: ["idle", "minus", "dropped"], moved: ["idle", "minus", "moved"] };
@@ -32,7 +32,7 @@ const BANNER = {
 const AT = {
   page: ["div", "empty-card"], named: ["div", "empty-card"], library: ["div", "empty-card lib-empty nw-card"], viewer: ["div", "empty-card lib-empty nw-card vf-empty"], cards: ["div", "empty"],
   card: ["p", "muted", "st-empty ok"], box: ["p", "ov-say muted", "ov-say st-empty ok"], group: ["p", "st-empty", "st-empty ok"], feed: ["li", "empty"],
-  health: ["p", "h-ready muted"], figure: ["p", "dt-n"], task: ["div", "t-more muted"], "task-failed": ["div", "t-more warn-t"], text: ["p", "warn-t"], frame: ["p", null], form: ["p", "muted", null, "margin:0"],
+  health: ["p", "h-ready muted"], figure: ["p", "dt-n"], task: ["div", "t-more muted"], "task-failed": ["div", "t-more warn-t"], text: ["p", "muted"], "lib-text": ["p", "warn-t"], frame: ["p", null], form: ["p", "muted", null, "margin:0"],
 };
 
 /** On the dashboard's own `h`, `s` and `button`. */
@@ -99,7 +99,7 @@ export function piecesOn({ h, s, button }) {
    */
   const empty = (title, say = null, { at = "page", good = false, act = null, ic = "minus" } = {}) => said(at, good, [good ? "done" : "idle", good ? "check" : ic], title, say, act);
   /** Where reading is only its words: a line in a graph's or a form's place. */
-  const BARE = ["figure", "task", "task-failed", "text", "frame", "form", "health", "viewer", "library"];
+  const BARE = ["figure", "task", "task-failed", "text", "lib-text", "frame", "form", "health", "viewer", "library"];
   /** Where the words are seen beside the shape: what can take seconds. */
   const SEEN = ["card"];
   /** It is being read; never how many, or none. `rows`: how many rows of its shape stand there; `blocks`: the heights of whole cards, where those are what comes. */
@@ -140,8 +140,8 @@ export function piecesOn({ h, s, button }) {
     const [state, look = is.toLowerCase()] = STANDING[what][is] ?? ["unknown"], [tone, name] = STATE[state];
     return what === "release" ? chip(tone, name, words, "badge", { state: look }) : h("span", { class: "badge st", dataset: { state: look, t: tone } }, mark(state, "s"), words);
   }
-  /** A state on the band, beside a screen's name. */
-  const stands = (state) => h("span", { class: "badge st", dataset: { state: LOOK[state] ?? state, t: STATE[state][0] } }, mark(state), STATE[state][2]);
+  /** A state on the band, beside a screen's name; `size` s: small, in a list. */
+  const stands = (state, size = "m") => h("span", { class: "badge st", dataset: { state: LOOK[state] ?? state, t: STATE[state][0] } }, mark(state, size), STATE[state][2]);
   /** What kind of thing waits: a permission, a question, a bug. Not a state: its icon in a square, its word beside it. A bug is red; else its colour is how much it matters, by the row (style.css). */
   const kind = (is, words = is) => h("span", { class: "badge kd", dataset: { state: is } }, tile(is === "bug" ? "bad" : "idle", KIND[is] ?? "action"), h("span", { class: "kd-w" }, words));
   /** That it is a bug, in words, where its tile stands elsewhere. */

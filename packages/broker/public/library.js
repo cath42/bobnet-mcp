@@ -142,7 +142,7 @@ export function libraryPages(app) {
     const doc = h("div", { class: "doc" });
     const mdit = markdown();
     if (!mdit) {
-      doc.append(md.error ? ui.failed(`The text couldn't be shown: ${md.error}`, null, { at: "text" }) : reading());
+      doc.append(md.error ? ui.failed(`The text couldn't be shown: ${md.error}`, null, { at: "lib-text" }) : reading());
       return { doc, toc: [], diagrams: 0 };
     }
     // markdown-it escapes everything (html off); an aligned cell's style becomes a class, which the CSP allows.
@@ -191,7 +191,7 @@ export function libraryPages(app) {
   function itemText(text) {
     const doc = h("div", { class: "doc" });
     const mdit = markdown();
-    if (!mdit) return doc.append(md.error ? ui.failed(`The text couldn't be shown: ${md.error}`, null, { at: "text" }) : reading()), doc;
+    if (!mdit) return doc.append(md.error ? ui.failed(`The text couldn't be shown: ${md.error}`, null, { at: "lib-text" }) : reading()), doc;
     const parsed = new DOMParser().parseFromString(`<body>${mdit.render(text).replace(/ style="text-align:(left|right|center)"/g, ' class="al-$1"')}</body>`, "text/html").body;
     for (const a of parsed.querySelectorAll("a[href]")) {
       if (/^https?:\/\//i.test(a.getAttribute("href"))) {
@@ -1064,7 +1064,7 @@ export function libraryPages(app) {
     const wrap = h("div", { class: "doc-page" }, article);
     if (c.too_large) return article.append(tooLarge(lib, c)), wrap;
     const text = textOf(page, c.path);
-    if (text === null) return article.append(page?.error ? ui.failed(`The card couldn't be read: ${page.error}`, null, { at: "text" }) : reading()), wrap;
+    if (text === null) return article.append(page?.error ? ui.failed(`The card couldn't be read: ${page.error}`, null, { at: "lib-text" }) : reading()), wrap;
     let body = bodyOf(text);
     // Use cases: Given, when and then stand out in the acceptance (spec §9.2).
     if (sec.id === "usecases") body = body.replace(/(\n## Acceptance\s*\n)([\s\S]*?)(?=\n## |$)/, (_, hd, s) => hd + s.replace(/\b(Given|when|then)\b/g, "**$1**"));

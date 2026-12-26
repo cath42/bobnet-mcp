@@ -17,7 +17,7 @@ export function projectPages(app) {
     unread, noProjects, boardError, staleBanners, cutOff, cutBanner, knownProjects, shortName, poOf, plural, releaseName, whereStands, onFeature,
     whoNames, ranName, featureHref, featLink, runningOf, needsItems, needItem, ciRow, cutLine, whole, settledOf, sessionKey, stepName, span, lasting,
     clock, stClock, details, localDay, dayStart, brokerNow, wordDay, fmtTokens, tokensWord, usageSoFar, usageFigures, weighSwitch,
-    runOutcome, runFigure, runTokens, workerTokens, withLive, toSession, upTo2,
+    runOutcome, runFigure, runTokens, workerTokens, withLive, toSession, upTo2, nobodyOn,
   } = app;
 
   // ---------- the address ----------
@@ -69,7 +69,7 @@ export function projectPages(app) {
     const head = { at: "bar", up: ["#overview", "Overview"], title: name, sub: leads(p), aside: p ? h("a", { class: "btn p-lib", href: libHref(key) }, ui.icon("book"), "Library") : null };
     if (!p) return ui.screen(head, { body: [unknown(key)] });
     // Casper's gates read the list of projects; without it nothing on these three is drawn.
-    const body = tab === "progress" ? progress(key, p) : svc.projects ? tabs[tab](p, edit, tab === "triage" ? ready(key) : null) : [unread()];
+    const body = tab === "progress" ? progress(key, p) : svc.projects ? tabs[tab](p, edit, tab === "triage" ? { line: ready(key), known: !!pageRead(key).reply, again: () => pageRead(key, true) } : null) : [unread()];
     return ui.screen({ ...head, tabs: tabBar(key, name, tab) }, { over: staleBanners(), banners: cutBanner(), body });
   }
 
@@ -215,7 +215,7 @@ export function projectPages(app) {
     const ss = x.session, runs = withLive(key, ss, x.runs), open = !x.ended_at, c = x.close, who = whoRan(runs), tokens = sessionTokens(x, runs, weights);
     const found = c ? [c.blockers ? plural(c.blockers, "blocker") : null, c.majors ? plural(c.majors, "major") : null, c.sent_back ? `${c.sent_back} sent back` : null].filter(Boolean).join(" · ") : "";
     // Each piece stands by itself (style.css); the space is for what reads the row out.
-    const said = [ui.word(open ? "going" : "closed"), open ? h("span", { class: "lt-at" }, "open for ", lasting(x.started_at)) : null, who ? h("span", { class: "lt-who" }, who) : null,
+    const said = [ui.word(open ? "going" : "closed"), open ? h("span", { class: "lt-at" }, "open for ", lasting(x.started_at)) : null, open && nobodyOn(key, ss) ? h("span", { class: "lt-at" }, "nobody on it now") : null, who ? h("span", { class: "lt-who" }, who) : null,
       found ? h("span", { class: "outcome" }, found) : null, tokens ? h("span", { class: "lt-tok" }, tokens) : null].filter(Boolean);
     return h("li", { class: open ? "is-open" : null, dataset: { session: sessionKey(ss) } },
       h("a", { class: "lt", href: featureHref(key, ss.feature), onclick: () => toSession(ss) }, ui.mark(open ? "going" : "closed", "s"),
