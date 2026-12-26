@@ -4,7 +4,9 @@ Daisy, 2026-12-25, on v2 6a9e343, live as broker ad93a116. Measured against the 
 
 **Step 4: yes.** Six minors.
 
-**Step 5: not yet. Three majors, no blocker.** It can stay live while they are mended: M2 was there before the restyle, and in M1 the item under the question still offers "Show all of it". Mend them before step 6, M1 first. I then need to see only those three.
+**Step 5: yes, since the second look on 2026-12-26 (at the end).** What follows is the first look, as it was.
+
+**Step 5 at the first look: not yet. Three majors, no blocker.** It can stay live while they are mended: M2 was there before the restyle, and in M1 the item under the question still offers "Show all of it". Mend them before step 6, M1 first. I then need to see only those three.
 
 **Is it the one he approved? Yes, both.** Side by side with 00 to 09 and 13, at every width, light and dark, the layout, the type, the discs and the colours are the prototype's. The majors are about what is said and what moves, not the look.
 
@@ -91,3 +93,32 @@ Not by waiting: a request that holds an agent must show at once. In `render()`, 
 - The whole `--check` and the tests: not run, the Mac was helix's tonight.
 - Dark: an agent and Efficiency at 768 and 1024; Capture and the question before Allow at 768 and 1024 in any theme; Reset. Undo in "Answered from here today".
 - Agents with nothing or reading; an agent reading, cut off or not running; the Overview hot, on a quiet day, and calm above 390.
+
+## Second look, 2026-12-26: M1, M2, M3 and minor 1
+
+**Step 5: yes.** All four are mended. Looked at in Luigi's three commits (live as v2 f19eaca), in Chromium, on made-up data.
+
+**Can he reach Allow anywhere without having been told that the command is cut? On what waits on him: no. On what waits on a lead: yes, and that is a major of its own (L1).** It isn't step 5's: both buttons are older than the restyle, and nothing there says anything false.
+
+| | Seen |
+|---|---|
+| **M1** | Ten commands: 12 lines, 13, 40, one line of about 4,000 characters, 40 blank lines before the last word, cut at the laptop, without an `ask` (long and flat), short, withheld. All at 390 × 667 and 844 × 390; two also at 390 × 844, 320 × 568, 768 × 1024 and 1440 × 900. Whatever is cut is said over the block, in sight, with both buttons in sight; 12 lines say nothing, 13 do. The focus is on Cancel, and stays on Show all of it after a press. Escape sent nothing, ten of ten |
+| **M2** | Opened by its address, with its form open, while a note is written and left, and scrolled: 0 px at 390 × 667, 844 × 390 and 1440 × 900 as 17 items came in above it. The note stayed. At the top with nothing open it goes down, as asked |
+| **M3** | Not read: one card, the reason, one Retry, no number in a heading. Behind: "This is from 11:00." in the band and under the list. "Last updated" is gone. At 390, 1024, 1440 |
+| **Minor 1** | 122 stops of the focus on five pages at 1440, each over a redraw: none lost |
+
+### L1, major, not step 5's: Allow on a request that a lead answers sends at once
+
+`agents.js` 262 (an agent's page) and `app.js` 504 (an agent's line opened, on a feature and in the lists that use it). One tap on Allow sent `allow`; no question came. It can't be taken back. Cut at two lines on a phone there is "Show all" under it; without an `ask` the only sign that it is cut is "…" at its end.
+
+**Exact change:** both go through the same question as on Needs you, with the same command, the same two sentences and the same looks again before it sends. Under the command, one line more: "‹Piet› usually answers this." (the name `whoAnswers` has). Deny stays one tap, as on Needs you's form. Without an `ask`, a preview that ends with "…" has "Cut at the laptop: too long to send whole." under it, as one with `cut` has. When: before step 6 if a slot is free, else first in 406.
+
+### Luigi's decisions
+
+- **"Cut at the laptop…" over the block: yes.** Better than under it: nothing can hide it, and it stands beside the other sentence. My "under it" meant that sentence. 2.3 has it right.
+- **Read once and then failed, neither the reason nor Retry on Needs you: yes.** The page reads again by itself every minute, and the band says from when it is before he answers. 2.4 now says so, since its row for this said otherwise.
+- The rest (what is held when it is scrolled away from, where the page stands as the sign that he scrolled, the next one when the held one is gone): yes.
+
+### Not looked at
+
+A real phone, Safari, a screen reader, the real board, the tests. The question in dark. M2 with an item that leaves instead of coming. A question that is open while its request goes: not tried again.
