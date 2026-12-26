@@ -12,7 +12,8 @@
 //                                              has "roadmap" ("#needs cut" is a screen in a state), not on what their links
 //                                              lead to; an address that is only led to is named whole. One that names nothing fails
 //   node test-ui/shots-bob363.mjs --check --at v2~3   the same checks on the page as it was at a commit
-//   node test-ui/shots-bob363.mjs --check --older     writes what it finds of taps and contrast to bob363-older.json
+//   node test-ui/shots-bob363.mjs --check --older     writes what it finds of taps and contrast to bob363-older.json,
+//                                              and fails as without it on what that list did not have
 //   node test-ui/shots-bob363.mjs --same f875092      draws every address, state and shot as the page was at a commit and as it
 //                                              is here, at every width, light and dark, and compares them by pixel; no checks.
 //                                              Each that differs is named, with both pictures in bob363-shots. With --only, of those
@@ -81,7 +82,7 @@ const KEY = "helix", FEATURE = "#feature/helix/HLX-57";
 /** Every screen, by its address; what their links lead to is found from them. */
 const ADDRESSES = [
   "#overview", "#agents", "#agent/Marvin@ubu1", "#agent/Rosa@ubu1", "#agent/Ines@ubu1", "#agent/Finn@mini-1", "#agent/Nils@ubu1", "#efficiency", "#efficiency/all", "#needs", "#needs/Q-12", "#needs/Q-8?project=helix", "#usage", `#usage/${KEY}`, "#laptops",
-  ...["progress", "roadmap", "roadmap/edit", "features", "triage", "triage/edit"].map((t) => `#project/${KEY}/${t}`), "#project/fieldnotes/progress", "#project/fieldnotes/roadmap", FEATURE, "#feature/helix/HLX-38", "#feature/helix/HLX-61",
+  ...["progress", "roadmap", "roadmap/edit", "features", "triage", "triage/edit"].map((t) => `#project/${KEY}/${t}`), "#project/fieldnotes/progress", "#project/harbor/roadmap", "#project/harbor/roadmap/edit", "#project/harbor/triage", "#project/fieldnotes/roadmap", FEATURE, "#feature/helix/HLX-38", "#feature/helix/HLX-61",
   "#library/toolshed", ...["overview", "architecture", "data", "decisions", "usecases", "ux", "glossary"].map((s) => `#library/toolshed/${s}`), "#library/helix",
 ];
 const STATES = ["calm", "nothing", "reading", "failed", "again", "cut", "mute"];
@@ -91,6 +92,8 @@ const tap = (sel) => async (page) => { await page.locator(sel).first().click(); 
 /** Everything of the first ask open: its text, its edits, its context with the block, its form with the options. */
 const openAsk = async (page) => { await tap('[data-ref="Q-12"] .l-t')(page); await tap('[data-ref="Q-12"] .edits summary')(page); await tap('[data-ref="Q-12"] .ctx-row button')(page); await tap('[data-ref="Q-12"] .answer-btn')(page); await page.waitForTimeout(300); };
 const capture = async (page) => { await tap("#capture-open")(page); await page.locator("#cap-text").fill("The legend covers the chart on a phone"); await tap("#capture button[type=submit], #capture button.primary")(page); await page.waitForTimeout(300); };
+/** Scrolled well into the roadmap: his gates' banner is under the header. */
+const down = async (page) => { await page.evaluate(() => scrollTo(0, 2400)); await page.waitForTimeout(300); };
 const chooseDone = async (page) => { await page.locator(".seg.filters button", { hasText: "Done" }).click(); await page.evaluate(() => window.__ws.frame({ t: "board_changed", project: "helix", seq: 2, refs: [] })); await page.waitForTimeout(1600); };
 /** Agents once Efficiency was read: its share stands on the band. */
 const readShare = async (page) => { await page.evaluate(() => { location.hash = "#efficiency"; }); await page.locator(".ef-top").waitFor(); await page.evaluate(() => { location.hash = "#agents"; }); await page.waitForTimeout(400); };
@@ -98,6 +101,8 @@ const readShare = async (page) => { await page.evaluate(() => { location.hash = 
 const answer = tap('[data-ref="Q-12"] .answer-btn');
 /** A capture the board refuses comes back with his words. */
 const refusedCapture = async (page) => { await page.evaluate(() => { const ask = window.__ask; window.__ask = async (d) => { const f = JSON.parse(d); return f.op?.op === "capture" ? { t: "error", rid: f.rid, code: "secret_detected", message: "it looks like it has a password or a key in it; take that out and send it again" } : ask(d); }; }); await capture(page); };
+/** One captured just now, in the list. */
+const captured = async (page) => { await page.evaluate(() => { const ask = window.__ask; window.__ask = async (d) => { const f = JSON.parse(d); return f.op?.op === "capture" ? { t: "ok", rid: f.rid, result: { ref: "HLX-300", seq: 9 } } : ask(d); }; }); await capture(page); await page.locator(".triage li.is-open").waitFor(); await page.waitForTimeout(200); };
 /** Capture on a feature, for a bug: everything it can hold. */
 const captureBug = async (page) => { await tap("#capture-open")(page); await page.locator("#capture button", { hasText: "Bug" }).click(); await page.locator("#cap-blocks").check(); await page.waitForTimeout(200); };
 /** A command past its fold: before he allows it, the question says so in sight, whatever the screen's height (step 5's review, M1). */
@@ -133,11 +138,17 @@ const SHOTS = [
   ["4-no-plan-overview", "#overview", "no-plan", null, ".ov-proj .pj"], ["6-progress-no-plan", `#project/${KEY}/progress`, "no-plan", null, ".prel"],
   // Step 3: every other screen in the new look, its states, what opens over it.
   ...["usage", "laptops"].map((x) => [`3-${x}`, `#${x}`]),
-  ["6-progress", `#project/${KEY}/progress`], ["6-progress-all", `#project/${KEY}/progress`, "", async (page) => { for (const x of [".pwaits .all", ".pdone", ".others > summary"]) await tap(x)(page); }], ...["roadmap", "features", "triage"].map((x) => [`3-${x}`, `#project/${KEY}/${x}`]), ["3-roadmap-gates", `#project/${KEY}/roadmap/edit`], ["3-triage-gates", `#project/${KEY}/triage/edit`],
+  ["6-progress", `#project/${KEY}/progress`], ["6-progress-all", `#project/${KEY}/progress`, "", async (page) => { for (const x of [".pwaits .all", ".pdone", ".others > summary"]) await tap(x)(page); }], 
+  // Step 7: Roadmap, Features and Triage, his gates, what closes a release; their states.
+  ...["roadmap", "features", "triage"].flatMap((x) => [[`7-${x}`, `#project/${KEY}/${x}`], ...["nothing", "reading", "failed"].map((y) => [`7-${x}-${y}`, `#project/${KEY}/${x}`, y])]),
+  ["7-roadmap-open", `#project/${KEY}/roadmap`, "", async (page) => { for (const x of ["#rel-R12 .fold button", "#rel-R13 .fold button", "#rel-R13 .goal-more"]) await tap(x)(page); }], ["7-roadmap-again", `#project/${KEY}/roadmap`, "again", null, "screen"], ["7-roadmap-all-done", "#project/harbor/roadmap"],
+  ["7-roadmap-gates", `#project/${KEY}/roadmap/edit`], ["7-roadmap-gates-down", `#project/${KEY}/roadmap/edit`, "", down, "screen"], ["7-triage-gates", `#project/${KEY}/triage/edit`],
+  ["7-close-release", `#project/${KEY}/roadmap/edit`, "", tap("#rel-R13 .gate button.danger"), "screen"], ["7-close-all-done", "#project/harbor/roadmap", "", tap(".gate button.primary"), "screen"],
+  ["7-features-none", `#project/${KEY}/features`, "", async (page) => { await page.locator("#find").fill("zeppelin"); await page.waitForTimeout(200); }, "screen"], ["7-triage-captured", `#project/${KEY}/triage`, "", captured, ".triage li.is-open"],
   // Where each opens, the chosen one in view; the board drawn anew after the tap.
-  ["3-features-done", `#project/${KEY}/features`, "", chooseDone, "screen"], ["3-laptops-top", "#laptops", "", null, "screen"],
+  ["7-features-done", `#project/${KEY}/features`, "", chooseDone, "screen"], ["3-laptops-top", "#laptops", "", null, "screen"],
   ["3-feature-top", FEATURE, "", null, "screen"], ["3-feature-criteria", FEATURE, "", null, ".crit-list"], ["3-feature-done", "#feature/helix/HLX-38"], ["3-library", "#library/toolshed", "calm"], ...["overview", "architecture", "data", "decisions", "usecases", "ux", "glossary"].map((x) => [`3-library-${x}`, `#library/toolshed/${x}`]),
-  ...[["progress", `#project/${KEY}/progress`], ["roadmap", `#project/${KEY}/roadmap`], ["feature", FEATURE], ["laptops", "#laptops"], ["usage", "#usage"]].flatMap(([name, hash]) => ["nothing", "reading", "failed"].map((x) => [`${name === "progress" ? 6 : 3}-${name}-${x}`, hash, x])),
+  ...[["progress", `#project/${KEY}/progress`], ["feature", FEATURE], ["laptops", "#laptops"], ["usage", "#usage"]].flatMap(([name, hash]) => ["nothing", "reading", "failed"].map((x) => [`${name === "progress" ? 6 : 3}-${name}-${x}`, hash, x])),
   ...[["progress", `#project/${KEY}/progress`], ["laptops", "#laptops"]].map(([name, hash]) => [`${name === "progress" ? 6 : 3}-${name}-cut`, hash, "cut", null, "screen"]),
 ];
 /** What opens on a tap, and states no other look has: gone through as the shots' are, and kept as no picture. */
@@ -146,7 +157,7 @@ const SIZE = { 360: 800, 390: 844, 768: 1024, 1024: 768, 1440: 900 };
 
 // ---------- opening one ----------
 
-const older = new Set(commit || list ? [] : JSON.parse(await readFile(olderFile, "utf8").catch(() => "[]")).map((x) => x.what));
+const older = new Set(commit ? [] : JSON.parse(await readFile(olderFile, "utf8").catch(() => "[]")).map((x) => x.what));
 const found = new Map();
 let bad = 0;
 const fail = (...x) => { bad++; console.log("FAIL", ...x); };
@@ -254,7 +265,7 @@ function note(kind, name, what, where) {
   const id = `${kind}: ${name}`;
   if (found.has(id)) return void found.get(id).screens.add(where.split(" ")[0].replace(/^(#[^/]+(\/[^/]+)?).*/, "$1"));
   found.set(id, { what: id, example: what, screens: new Set([where.split(" ")[0].replace(/^(#[^/]+(\/[^/]+)?).*/, "$1")]) });
-  if (!older.has(id) && !commit && !list) fail(kind, where, name, what);
+  if (!older.has(id) && !commit) fail(kind, where, name, what);
 }
 async function look(page, where, width, scheme) {
   await page.evaluate(NAMING);
@@ -338,7 +349,7 @@ if ((check || !only) && !same) {
   if (list) await writeFile(olderFile, `${JSON.stringify(all, null, 1)}\n`);
   const count = (kind) => all.filter((x) => x.what.startsWith(kind)).length, gone = only ? [] : [...older].filter((x) => !found.has(x));
   console.log(`${addresses} addresses, ${only ? `${states.length} screens in a state, ${opened.length} that open` : `${STATED.length} screens in ${STATES.length} states`}; lengths ${JSON.stringify(LENGTHS)}`);
-  console.log(`taps under 44 px: ${count("tap")}, lists too narrow for their words: ${count("list")}, contrasts under AA: ${count("contrast")}${commit || list ? "" : `; ${all.filter((x) => older.has(x.what)).length} of them older than step 1`}`);
+  console.log(`taps under 44 px: ${count("tap")}, lists too narrow for their words: ${count("list")}, contrasts under AA: ${count("contrast")}${commit ? "" : `; ${all.filter((x) => older.has(x.what)).length} of them older than step 1`}`);
   if (commit) for (const x of all) console.log(x.what);
   if (gone.length) console.log(`in bob363-older.json and no longer found: ${gone.join("; ")}`);
 }

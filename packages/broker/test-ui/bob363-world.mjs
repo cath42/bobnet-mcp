@@ -34,11 +34,18 @@ const FEATURES = [
   feat(80, "Draft", "Share a report by link", { release: "R14" }),
 ];
 const by = (n) => FEATURES.find((f) => f.ref === `HLX-${n}`);
-const release = (n, title, status, over = {}) => ({ ref: `R${n}`, title: `R${n} ${title}`, goal: status === "closed" ? null : prose(n === 13 ? 652 : 90), status, ord: n, spec_url: null, closed_at: status === "closed" ? iso((60 - n) * D) : null, closed_by: null, features: { done: 9, total: 9 }, backlog: { items: 0, bugs: 0, oldest: null }, ...over });
+const inRelease = (n) => FEATURES.filter((f) => f.release === `R${n}`).length;
+const release = (n, title, status, over = {}) => ({ ref: `R${n}`, title: `R${n} ${title}`, goal: prose(n === 13 ? 652 : 90), status, ord: n, spec_url: null, closed_at: status === "closed" ? iso((60 - n) * D) : null, closed_by: null, features: { done: 9, total: 9 }, backlog: { items: 0, bugs: 0, oldest: null }, ...over });
 const RELEASES = [
-  ...many(12, (i) => release(i + 1, ["Reports people trust", "One place for every account a household has"][i % 2], "closed")),
+  ...many(12, (i) => release(i + 1, ["Reports people trust", "One place for every account a household has"][i % 2], "closed", { features: { done: inRelease(i + 1), total: inRelease(i + 1) } })),
   release(13, "One model for every report", "open", { features: { done: 19, total: 28 }, backlog: { items: 2, bugs: 1, oldest: iso(6 * D) } }), release(14, "Sharing", "planned", { features: { done: 0, total: 1 } }),
 ];
+/** Harbor's: a closed release with nothing in it, one all done that waits for his close, one planned, and what the board has no order for. */
+const berth = (n, status, title, over = {}) => feat(n, status, title, { ref: `HRB-${n}`, ...over });
+const HARBOR = {
+  releases: [release(3, "A map of the harbour", "closed", { features: { done: 0, total: 0 } }), release(4, "A berth for a night", "open", { features: { done: 6, total: 6 } }), release(5, "Winter storage", "planned", { features: { done: 0, total: 3 }, backlog: { items: 1, bugs: 0, oldest: iso(D) } })],
+  features: [...many(6, (i) => berth(10 + i, "Done", TITLES[i % 4], { release: "R4", done_at: iso((9 - i) * D) })), berth(20, "Ready", "Tides", { release: "R5" }), berth(21, "In Review", "Book a crane", { release: "R5" }), berth(22, "Draft", "A list for the yard", { release: "R5", ord: null }), berth(30, "Draft", "Tell owners when to come", { release: null, ord: null })],
+};
 const ITEMS = many(237, (i) => ({ ...feat(300 + i, "Draft", i % 5 ? TITLES[i % 4] : prose(120, i)), kind: "backlog", type: i % 11 ? (i % 3 ? "task" : "chore") : "bug", release: i % 4 ? null : "R13", created_at: iso(i * 210), casper_words: i % 6 ? null : prose(i ? 90 : 528), parent_hint: i % 9 ? null : "HLX-57", blocks_use: i === 11, bug_where: i % 11 ? null : "production" }));
 
 // ---------- what waits on the owner ----------
@@ -227,7 +234,7 @@ const WEEKS = {
 export function world(state = "") {
   let failing = state === "failed";
   const bare = state === "nothing", problems = PROBLEMS[state] ?? PROBLEMS[""];
-  const list = (op) => (bare || op.project !== "helix" ? { items: [], releases: [], total: 0, cursor: null } : op.of === "releases" ? { releases: RELEASES, total: RELEASES.length, cursor: null } : { items: op.of === "backlog" ? ITEMS : op.of === "tasks" ? TASKS : FEATURES, total: 0, cursor: null });
+  const list = (op) => (!bare && op.project === "harbor" && op.of !== "backlog" ? { items: op.of === "features" ? HARBOR.features : [], releases: HARBOR.releases, total: 0, cursor: null } : bare || op.project !== "helix" ? { items: [], releases: [], total: 0, cursor: null } : op.of === "releases" ? { releases: RELEASES, total: RELEASES.length, cursor: null } : { items: op.of === "backlog" ? ITEMS : op.of === "tasks" ? TASKS : FEATURES, total: 0, cursor: null });
   const tracksIn = (p) => (state === "no-plan" && p.key === "helix" ? { tracks: UNPLANNED } : {});
   function answer(op) {
     const p = PROJECTS.find((x) => x.key === op.project), these = p ? [p] : PROJECTS;
