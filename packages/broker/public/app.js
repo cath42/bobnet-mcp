@@ -3791,7 +3791,7 @@ function placeScroll() {
   underHeader($("view").querySelector(`.prog .${place.cls}`));
 }
 const overview = overviewPage({
-  h, ui, button, state, svc, ov, boardOp, boardDown, boardError, loadOverview, scheduleRender, render, brokerNow, cutOff, heardWhen, pageLate, lateSince, freshLine, projectName, knownProjects, plural, clock, stClock, WD,
+  h, ui, button, state, svc, ov, boardOp, boardDown, boardError, loadOverview, scheduleRender, render, brokerNow, cutOff, staleReport, pageLate, lateSince, freshLine, projectName, knownProjects, plural, clock, stClock, WD,
   running, agentsPart: agentViews.part, agentHref: agentViews.agentHref, projectRow, quietLaptops, livePending, laptopsOf, needsItems, tierOf, needsHref, permText, permId, waitId, waitKindName: (w) => WAIT_NAME[w.kind], sessionOf, declaredStep, heldBy, inSession, andList, ago, age, ticks, sessName, stepId,
   stuckRun, stuckCi, featureHref, humanPerms, saveWhole, goPlace, scrollTo: (id) => (scrollAfter = id), couldntWaits: COULDNT_WAITS, viewName: () => viewName(),
 });
@@ -3987,7 +3987,8 @@ setInterval(() => {
   // An answer's Undo goes once the board no longer takes it back.
   if ([...undoable].filter(([id, u]) => Date.now() >= u.until && undoable.delete(id)).length) scheduleRender();
   // The page itself gone late, with no frame to say so (a phone that slept): every screen says it.
-  if (renderTimer === null && drawnLate !== lateNow()) scheduleRender();
+  // So has the week's reading grown old, by the clock alone.
+  if (renderTimer === null && (drawnLate !== lateNow() || overview.weekTurned())) scheduleRender();
 }, 1000);
 
 // ---------- Socket ----------

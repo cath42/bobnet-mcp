@@ -108,10 +108,95 @@ describe("the week (BOB-374 c1; AC 1, 6, 17)", () => {
     expect([text(".ov-agents h2"), text(".ov-agents .box")]).toEqual(["Agents running", "Reading who runs…"]);
   });
 
-  it("goes by when it was read, so an old reading doesn't look better, and never says it ran out before now", () => {
-    const start = NOW - 100 * 3_600_000, reading = { used: 0.9, read_at: new Date(start + 50 * 3_600_000).toISOString(), resets_at: new Date(start + 168 * 3_600_000).toISOString() };
-    expect(weekOf([reading], NOW)).toMatchObject({ state: "hot", out: NOW });
+  it("the forecast goes by when it was read, and never says it runs out before now", () => {
+    const read = NOW - 20 * 60_000, start = read - 50 * 3_600_000, reading = { used: 0.999, read_at: new Date(read).toISOString(), resets_at: new Date(start + 168 * 3_600_000).toISOString() };
+    expect(weekOf([reading], NOW)).toMatchObject({ state: "hot", old: false, out: NOW });
     expect(weekOf([undefined, null], NOW)).toBeNull();
+  });
+
+  describe("an old reading (BOB-422)", () => {
+    const wk = () => view().querySelector<HTMLElement>(".wk")!;
+    /** The bar's parts as they are given to the browser: the simulated one doesn't know min(). */
+    const bar = async (...laptops: unknown[]) => {
+      const set = vi.spyOn(CSSStyleDeclaration.prototype, "cssText", "set");
+      await says(...laptops);
+      const all = set.mock.calls.map(([v]) => v), kinds = [...view().querySelectorAll(".wk-bar > *")].map((x) => x.className || x.tagName.toLowerCase());
+      set.mockRestore();
+      return kinds.map((k, n) => `${k} ${all[all.length - kinds.length + n]}`);
+    };
+
+    it("is old after 30 minutes, not at 30: at least so much, from when, no verdict, no forecast, no age or figure beside it", async () => {
+      expect(weekOf([weekly(0.15, 41, 30)], NOW)).toMatchObject({ state: "pace", old: false });
+      expect(weekOf([weekly(0.15, 41, 30.1)], NOW)).toMatchObject({ state: "old", old: true });
+      expect(await says(laptop("ubu1", { weekly: weekly(0.15, 41, 9 * H) }))).toBe("This week At least 15% used read 9 h ago, it may be higher now 30% of the week gone");
+      expect([wk().dataset["state"], wk().dataset["tone"], "old" in wk().dataset, view().querySelector(".wk-age")]).toEqual(["old", "", false, null]);
+      // Rounded as a fresh one is: 0.29 × 100 is 28.99….
+      expect(await says(laptop("ubu1", { weekly: weekly(0.29, 60, 9 * H) }))).toMatch(/^This week At least 29% used/);
+      expect(await says(laptop("ubu1", { weekly: weekly(0.004, 41, 9 * H) }))).toBe("This week Not known now under 1% used when last read, 9 h ago 30% of the week gone");
+      expect(wk().dataset["state"]).toBe("old");
+    });
+
+    it("is hot when even that is over how much of the week is gone now, from its 12 hours on: no time it runs out", async () => {
+      expect(await says(laptop("ubu1", { weekly: weekly(0.65, 58, 9 * H) }))).toBe("This week Running hot at least 65% used, read 9 h ago: runs out before the reset 40% of the week gone");
+      expect([wk().dataset["state"], wk().dataset["tone"], wk().dataset["old"], view().querySelector(".wk-age")]).toEqual(["hot", "warn", "", null]);
+      // 20% was hot when it was read, 30 hours in, and isn't 9 hours later; in the first 12 hours nothing is said of it.
+      const at = (used: number, elapsed: number, ago: number) => weekOf([weekly(used, elapsed, ago)], NOW)!.state;
+      expect([at(0.2, 30, 9 * H), at(0.2, 8, 3 * H), at(0.2, 10, 3 * H)]).toEqual(["old", "old", "hot"]);
+    });
+
+    it("used up stays used up, with its age", async () => {
+      expect(await says(laptop("ubu1", { weekly: weekly(1, 122.667, 9 * H) }))).toMatch(/^This week Used up until .* 100% used 78% of the week gone read 9 h ago$/);
+      expect([wk().dataset["old"], view().querySelector(".wk-bar .fade")]).toEqual([undefined, null]);
+    });
+
+    it("the bar's end fades from the figure, under the mark", async () => {
+      expect(await bar(laptop("ubu1", { weekly: weekly(0.15, 41, 9 * H) }))).toEqual(["i width:15.0%", "fade left:15.0%;width:min(24px, 100% - 15.0%)", "u left:29.8%"]);
+      expect(await bar(laptop("ubu1", { weekly: weekly(0.65, 58, 9 * H) }))).toEqual(["i width:39.9%", "past left:39.9%;width:25.1%", "fade left:65.0%;width:min(24px, 100% - 65.0%)", "u left:39.9%"]);
+      // At 0% it is all there is, and has the bar's round end.
+      expect(await bar(laptop("ubu1", { weekly: weekly(0.004, 41, 9 * H) }))).toEqual(["i width:0.0%", "fade first left:0.0%;width:min(24px, 100% - 0.0%)", "u left:29.8%"]);
+      // Without a verdict it is one colour past the mark too.
+      expect(await bar(laptop("ubu1", { weekly: weekly(0.2, 8, 3 * H) }))).toEqual(["i width:20.0%", "fade left:20.0%;width:min(24px, 100% - 20.0%)", "u left:6.5%"]);
+    });
+
+    it.each(["#overview", "#usage"])("turns old on an open page by the broker's clock, with nothing new come: %s", async (hash) => {
+      const real = world.dashboard;
+      // This device is an hour ahead: by its own clock the reading is old at once.
+      vi.setSystemTime(NOW + H * 60_000);
+      world.dashboard = () => ({ ...real(), now: new Date(Date.now() - H * 60_000).toISOString() });
+      try {
+        world.laptops = [laptop("ubu1", { weekly: weekly(0.62, 121.667, H + 29) }, [], H)] as typeof world.laptops;
+        await open(hash);
+        expect(text(".wk")).toMatch(/On pace.*read 29 min ago$/);
+        const came = FakeSocket.last.sent.filter((f) => f.t === "dashboard").length;
+        vi.setSystemTime(NOW + (H + 2) * 60_000);
+        await settle(1600);
+        expect(text(".wk")).toMatch(/^This week At least 62% used read 31 min ago, it may be higher now/);
+        expect(FakeSocket.last.sent.filter((f) => f.t === "dashboard")).toHaveLength(came);
+      } finally { world.dashboard = real; }
+    }, 10_000);
+
+    it("says which laptop doesn't send it: one that reports, has agents running and has no reading in its report at all", async () => {
+      const old = laptop("ubu1", { weekly: weekly(0.15, 41, 9 * H) }), busy = () => [worker({ id: "w_9", name: "Ada" })];
+      expect(await says(old, laptop("mbp-1", {}, busy()))).toBe("This week At least 15% used read 9 h ago, it may be higher now. mbp-1 doesn’t send its reading yet: older release 30% of the week gone");
+      expect(await says(laptop("ubu1", { weekly: weekly(0.65, 58, 9 * H) }), laptop("mbp-1", {}, busy()), laptop("mini-1", {}, busy()))).toBe("This week Running hot at least 65% used, read 9 h ago: runs out before the reset. mbp-1 and mini-1 don’t send their readings yet: older release 40% of the week gone");
+      // None that runs nobody, is quiet, or sends that it has none.
+      expect(await says(old, laptop("mbp-1"), laptop("mini-1", {}, busy(), 38), laptop("mbp-2", { weekly: null }, busy()))).not.toContain("older release");
+      // With no reading, in place of when it comes; with a fresh one, or used up, nothing.
+      expect(await says(laptop("ubu1", { weekly: null }), laptop("mbp-1", {}, busy()))).toBe("This week No reading yet mbp-1 doesn’t send its reading yet: older release");
+      expect(await says(laptop("ubu1", { weekly: weekly(0.62, 122.667) }), laptop("mbp-1", {}, busy()))).not.toContain("older release");
+      expect(await says(laptop("ubu1", { weekly: weekly(1, 122.667, 9 * H) }), laptop("mbp-1", {}, busy()))).not.toContain("older release");
+      // Cut off, no laptop is to blame.
+      await says(old, laptop("mbp-1", {}, busy()));
+      $("conn").dataset["state"] = "down";
+      await go("#overview");
+      expect(text(".wk")).toBe("This week At least 15% used read 9 h ago, it may be higher now 30% of the week gone");
+    }, 15_000);
+
+    it("says the same on Usage", async () => {
+      world.laptops = [laptop("ubu1", { weekly: weekly(0.15, 41, 9 * H) }), laptop("mbp-1", {}, [worker({ id: "w_9", name: "Ada" })])] as typeof world.laptops;
+      await open("#usage");
+      expect([wk().tagName, wk().dataset["state"], text(".wk")]).toEqual(["DIV", "old", "This week At least 15% used read 9 h ago, it may be higher now. mbp-1 doesn’t send its reading yet: older release 30% of the week gone"]);
+    });
   });
 
   it("stands on top of Usage, where it leads nowhere, whatever Usage's own read says", async () => {

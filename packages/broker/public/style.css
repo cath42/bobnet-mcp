@@ -189,12 +189,15 @@ dialog .note.refused { display: flex; gap: var(--s2); align-items: flex-start; p
 .wk-say, .wk-more { min-width: 0; } .wk-d { display: grid; gap: var(--s2); min-width: 0; }
 .wk-bar { position: relative; display: block; height: 14px; border-radius: 7px; background: var(--rest); transition: filter var(--fast); }
 .wk-bar i { position: absolute; inset: 0 auto 0 0; background: var(--bar); border-radius: 7px; } .wk-bar i:has(+ .past) { border-radius: 7px 0 0 7px; } .wk-bar i.past { background: var(--past, var(--c)); border-radius: 0 7px 7px 0; }
+/* An old reading: at least so much, so its end fades instead of standing */
+.wk-bar i:has(+ .fade) { border-radius: 7px 0 0 7px; } .wk-bar i.past:has(+ .fade) { border-radius: 0; }
+.wk-bar i.fade { background: linear-gradient(90deg, var(--bar), transparent); border-radius: 0; opacity: .5; } .wk-bar i.fade.first { border-radius: 7px 0 0 7px; } .wk-bar .past + i.fade { background: linear-gradient(90deg, var(--past), transparent); }
 .wk-bar u { position: absolute; top: -5px; bottom: -5px; width: 4px; margin-left: -2px; background: var(--mark); border-radius: 2px; box-shadow: 0 0 0 2.5px var(--ring); }
 .wk-l { display: flex; flex-wrap: wrap; gap: 4px var(--s5); font: var(--t-small); color: var(--soft); } .wk-l b { color: var(--mark); }
 .wk-g i { display: inline-block; width: 4px; height: 13px; border-radius: 2px; background: var(--mark); margin-right: 6px; vertical-align: -2px; }
 .wk-age { font: var(--t-small); color: var(--soft); white-space: nowrap; }
 .band > .wk { --c: var(--on-band-2); --bar: var(--signal); --mark: #fff; --ring: var(--band-2); --rest: rgb(255 255 255 / .14); --soft: var(--on-band-2); grid-template: "t age" auto "v v" auto "m m" auto "d d" auto / auto minmax(0, 1fr); column-gap: var(--s3); padding: 0 0 var(--s2); border-radius: var(--r-m); }
-.band > .wk:is([data-tone="ok"]) { --c: var(--signal); } .band > .wk[data-tone="warn"] { --c: var(--wk-hot); --past: var(--wk-past); } .band > .wk[data-tone="bad"] { --c: var(--ob-bad); } .band > .wk[data-state="early"] { --c: var(--on-band); --bar: var(--on-band); }
+.band > .wk:is([data-tone="ok"]) { --c: var(--signal); } .band > .wk[data-tone="warn"] { --c: var(--wk-hot); --past: var(--wk-past); } .band > .wk[data-tone="bad"] { --c: var(--ob-bad); } .band > .wk:is([data-state="early"], [data-state="old"]) { --c: var(--on-band); --bar: var(--on-band); }
 .band .wk-say { display: contents; } .band .wk-t { grid-area: t; font: 600 14px/1.4 var(--font); color: var(--soft); } .band .wk-age { grid-area: age; justify-self: end; font-size: 14px; }
 .band .wk-say > b { grid-area: v; margin-top: 4px; font: var(--t-hero); letter-spacing: -.03em; color: var(--c); } .band .wk-more { grid-area: m; margin-top: 6px; color: var(--on-band); } .band .wk-d { grid-area: d; margin-top: var(--s4); } a.wk:hover .wk-bar { filter: brightness(1.1); }
 @media (min-width: 760px) {
@@ -204,7 +207,7 @@ dialog .note.refused { display: flex; gap: var(--s2); align-items: flex-start; p
 main > .wk { gap: 10px 32px; align-items: center; padding: 14px 16px; background: var(--surface); border-radius: var(--r-l); box-shadow: var(--e2); }
 main > .wk[data-tone="ok"] { --c: var(--done); } main > .wk[data-tone="warn"] { --c: var(--you); --past: var(--you-fill); } main > .wk[data-tone="bad"] { --c: var(--bad); --past: var(--bad-fill); }
 main > .wk .wk-say { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; } main > .wk .wk-t { font-size: var(--z-small); color: var(--muted); } main > .wk .wk-say > b { font-size: var(--z-head); color: var(--c); }
-@media (min-width: 960px) { main > .wk:not(.none) { grid-template-columns: auto minmax(240px, 1fr) auto; padding: 14px 18px; } }
+@media (min-width: 960px) { main > .wk:not(.none) { grid-template-columns: auto minmax(240px, 1fr) auto; padding: 14px 18px; } main > .wk:is([data-state="old"], [data-old]) { grid-template-columns: minmax(0, 1fr) minmax(240px, 1fr); } }
 @media (max-width: 959px) { main > .wk { position: relative; } main > .wk .wk-age { position: absolute; right: 16px; top: 18px; } main > .wk .wk-more { flex: 1 0 100%; } }
 /* Needs you: a tile, red for what holds work, amber for what is urgent; what was done has the same rows */
 .nd { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 3px var(--s3); min-height: 56px; padding: var(--s3) var(--s4); color: var(--text); text-decoration: none; transition: background var(--fast); }

@@ -200,10 +200,21 @@ const LARGEST = { Rosa: 999.9, Ines: 9430 };
 const PROBLEMS = { "": { runs: 18, checks: true }, none: { runs: 0, checks: false }, two: { runs: 0, checks: false }, four: { runs: 0, checks: true }, five: { runs: 1, checks: true } };
 
 /**
+ * The week in a state (BOB-422): ubu1's reading, `used` and read 9 h ago with `gone` of the week gone now; the laptops in
+ * `without` run a supervisor that sends none. "week-first", old in its first 12 hours; "week-unread" has none at all.
+ */
+const week = (used, gone, min = 9 * H) => ({ used, read_at: iso(min), resets_at: iso(-(1 - gone) * 7 * D) });
+const WEEKS = {
+  "week-old": { reading: week(0.15, 0.3), without: [] }, "week-old-one": { reading: week(0.15, 0.3), without: ["mbp-1"] }, "week-old-hot": { reading: week(0.65, 0.4), without: [] },
+  "week-old-hot-two": { reading: week(0.65, 0.4), without: ["mbp-1", "mini-1"] }, "week-old-zero": { reading: week(0.002, 0.08), without: [] }, "week-first": { reading: week(0.2, 0.06), without: [] },
+  "week-used": { reading: week(1, 0.8), without: ["mbp-1"] }, "week-none": { reading: null, without: [] }, "week-unread": { reading: null, without: ["mbp-1", "mini-1"] },
+};
+
+/**
  * A broker in `state`: "" as on a busy day; "two", "four" and "five" with that many problems; "nothing" on a new account;
  * "hot", the week as it runs out before its reset; "none", a day with no problem at all;
  * "patch", as on a busy day with a permission for a long command too; "long", for one of sixty lines; "led" and "led-older",
- * that one asked of the agent's lead;
+ * that one asked of the agent's lead; "week-…", the week's line as WEEKS has it, with no laptop quiet;
  * "calm", as on a busy day with no laptop quiet, so no banner stands under the band;
  * "reading", which never answers but for the projects; "failed", which refuses every other read, as any does after
  * `fail()`. `ask(frame)` is the frame that answers one of the page's, or null.
@@ -236,7 +247,8 @@ export function world(state = "") {
     }
   }
   /** A laptop's report in `hot`, the week 73% gone, in `none`, where nobody is stalled, and in `calm`. */
-  const asIn = (l) => ({ ...l, snapshot: { ...l.snapshot, pending: ASKED[state] && l.laptop === "ubu1" ? [...PENDING, ASKED[state]] : l.snapshot.pending, weekly: l.snapshot.weekly && state === "hot" ? { ...l.snapshot.weekly, resets_at: iso(-0.27 * 7 * D) } : l.snapshot.weekly, workers: l.snapshot.workers.map((w) => ({ ...w, stalled: w.stalled && state !== "none", tokens: state === "calm" && LARGEST[w.name] ? tok(LARGEST[w.name] * M) : w.tokens })) } });
+  const weekIn = (l) => (!WEEKS[state] ? {} : { at: iso(0), snapshot: { ...l.snapshot, weekly: WEEKS[state].without.includes(l.laptop) ? undefined : l.laptop === "ubu1" ? WEEKS[state].reading : null } });
+  const asIn = (x) => { const l = { ...x, ...weekIn(x) }; return ({ ...l, snapshot: { ...l.snapshot, pending: ASKED[state] && l.laptop === "ubu1" ? [...PENDING, ASKED[state]] : l.snapshot.pending, weekly: l.snapshot.weekly && state === "hot" ? { ...l.snapshot.weekly, resets_at: iso(-0.27 * 7 * D) } : l.snapshot.weekly, workers: l.snapshot.workers.map((w) => ({ ...w, stalled: w.stalled && state !== "none", tokens: state === "calm" && LARGEST[w.name] ? tok(LARGEST[w.name] * M) : w.tokens })) } }); };
   const dashboard = { now: iso(0), peers: bare ? [] : PEERS, laptops: bare ? [] : LAPTOPS.filter((l) => !["calm", "none"].includes(state) || l.laptop !== "mini-1").map(asIn), boards: [], updates: [], traffic: bare ? [] : TRAFFIC };
   return {
     fail: () => { failing = true; },
