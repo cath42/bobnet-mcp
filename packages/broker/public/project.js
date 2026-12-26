@@ -195,21 +195,22 @@ export function projectPages(app) {
     const names = [...new Set((work.length ? work : runs).map((r) => r.agent))], more = names.length - 2;
     return names.length > 3 ? `${names[0]}, ${names[1]} and ${more} more` : names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0] ?? null;
   }
-  /** A session's tokens. What isn't known is never 0; a running run the switch can't weigh yet is said raw. */
+  /** A session's tokens; null with no run, as none is known then. What isn't known is never 0; a running run the switch can't weigh yet is said raw. */
   function sessionTokens(x, runs, weights) {
+    if (!runs.length) return null;
     const byId = new Map(workers().map((w) => [w.id, w])), figures = runs.map((r) => runFigure(r, byId.get(r.id), weights));
     const raw = runs.reduce((n, r, i) => n + (figures[i] === null && !r.ended_at && byId.has(r.id) ? workerTokens(byId.get(r.id)) : 0), 0), known = figures.some((v) => v !== null);
-    if (!known && !raw && runs.length) return "tokens unknown";
+    if (!known && !raw) return "tokens unknown";
     const sum = known || !raw ? fmtTokens(figures.reduce((n, v) => n + (v ?? 0), 0)) : null;
     return `${[sum, raw ? `${fmtTokens(raw)} raw` : null].filter(Boolean).join(" and ")}${x.ended_at ? "" : " so far"}`;
   }
   /** One session, folded: a link to it on its feature's page, where its runs, its summary and its consults are. */
   function latelyLi(key, x, weights) {
-    const ss = x.session, runs = withLive(key, ss, x.runs), open = !x.ended_at, c = x.close, who = whoRan(runs);
+    const ss = x.session, runs = withLive(key, ss, x.runs), open = !x.ended_at, c = x.close, who = whoRan(runs), tokens = sessionTokens(x, runs, weights);
     const found = c ? [c.blockers ? plural(c.blockers, "blocker") : null, c.majors ? plural(c.majors, "major") : null, c.sent_back ? `${c.sent_back} sent back` : null].filter(Boolean).join(" · ") : "";
     // Each piece stands by itself (style.css); the space is for what reads the row out.
     const said = [ui.word(open ? "going" : "closed"), open ? h("span", { class: "lt-at" }, "open for ", lasting(x.started_at)) : null, who ? h("span", { class: "lt-who" }, who) : null,
-      found ? h("span", { class: "outcome" }, found) : null, h("span", { class: "lt-tok" }, sessionTokens(x, runs, weights))].filter(Boolean);
+      found ? h("span", { class: "outcome" }, found) : null, tokens ? h("span", { class: "lt-tok" }, tokens) : null].filter(Boolean);
     return h("li", { class: open ? "is-open" : null, dataset: { session: sessionKey(ss) } },
       h("a", { class: "lt", href: featureHref(key, ss.feature), onclick: () => toSession(ss) }, ui.mark(open ? "going" : "closed", "s"),
         h("span", { class: "lt-h", title: `${ss.feature} ${x.feature_title}` }, h("b", null, stepName(ss)), " ", h("span", { class: "id" }, ss.feature), " ", h("span", { class: "ft-t" }, x.feature_title)),

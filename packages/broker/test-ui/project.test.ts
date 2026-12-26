@@ -124,6 +124,12 @@ describe("a project's page (BOB-182)", () => {
     const b = session("BOB-48 build B");
     expect([text(".lt-tok", b), b.querySelector(".lt-tok")!.classList.contains("warn-t"), text(".outcome", b)]).toEqual(["tokens unknown", false, "2 majors · 2 sent back"]);
     expect(text(".others summary")).toBe("1 run outside any session · 300k");
+    // With no run at all its tokens aren't known: closed, and no 0.
+    page["bobnet"]!["sessions"] = (page["bobnet"]!["sessions"] as { session: { label: string } }[]).map((x) => (x.session.label === "B" ? { ...x, runs: [] } : x));
+    changed("bobnet");
+    await settle();
+    const bare = session("BOB-48 build B");
+    expect([bare.querySelector(".lt-tok"), bare.querySelector(".lt-who"), bare.textContent!.includes("closed"), /closed\s*0/.test(bare.textContent!)]).toEqual([null, null, true, false]);
     page["bobnet"]!["sessions"] = [];
     page["bobnet"]!["other_runs"] = [];
     changed("bobnet");
