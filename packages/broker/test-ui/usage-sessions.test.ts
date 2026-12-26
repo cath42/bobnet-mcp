@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { changed, click, go, iso, key, open, project, refuse, reply, report, sent, settle, snapshot, text, texts, tok, view, worker, world, type Op } from "./page.ts";
 
 // Usage, from a session's bar to its agents (BOB-211, design/BOB-211/spec.md), on a fake broker's `usage` and `get`.
+// The clock is held (BOB-381): between 00:00 and 00:30 a session half an hour old began yesterday (BOB-425).
 
+const NOW = new Date(2026, 11, 24, 11, 0).getTime();
 const BOBNET = project("bobnet", "BobNet", "BOB"), HELIX = project("helix", "Helix", "LAND");
 const pad = (n: number) => String(n).padStart(2, "0");
 const dayOf = (back: number) => {
@@ -105,6 +107,7 @@ beforeAll(() => {
   });
 });
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   localStorage.clear();
   sessionStorage.clear();
   world.laptops = [];
@@ -119,6 +122,7 @@ beforeEach(() => {
   world.reads["get"] = feature;
   world.reads["list"] = () => ({ items: [], total: 0, cursor: null });
 });
+afterEach(() => { vi.useRealTimers(); });
 
 describe("a day's bar in its sessions (BOB-215)", () => {
   it("stacks the 3 biggest by the figure shown and the rest, which add up to the bar under both switches; the switch re-ranks them (AC1)", async () => {
