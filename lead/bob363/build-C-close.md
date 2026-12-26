@@ -27,7 +27,7 @@ to 7), 520b28ba (steps 1 to 6), 9fdb02f9 (the old look).
   helix's.
 - **Test changes** beyond spec 2.7 were ruled one by one: bob407.md, bob408.md, bob413-mend.md in the handoffs folder.
 - **Not looked at by anyone:** a real phone, Safari, a screen reader, 200% zoom.
-- **Captured on the way:** BOB-430 to BOB-434.
+- **Captured on the way:** BOB-430 to BOB-436.
 - **Still to do:** the board backup's first-night check, after 03:00 CST on 27 Dec; then BOB-384, 379 and 387 can close (OPEN).
 
 ## Casper's question: why can't he see the tokens and context of supervisors like poe?
@@ -39,4 +39,4 @@ Related, with another cause: BOB-360, `list_workers` shows zeros for a running w
 
 ## Next
 
-Build D is step 9 (BOB-409, 428, 429) and ends R10's build. After R10 BobNet stops until Casper says otherwise (26 Dec, via poe).
+Build D is step 9 (BOB-409, 428, 429) and BOB-436 (our tests leave their folders in the temp folder; poe, 26 Dec), and ends R10's build. After R10 BobNet stops until Casper says otherwise (26 Dec, via poe).
