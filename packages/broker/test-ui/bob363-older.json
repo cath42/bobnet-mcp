@@ -28,13 +28,6 @@
   ]
  },
  {
-  "what": "tap: div.lt-h a.id",
-  "example": "\"HLX-57\" 52×22",
-  "screens": [
-   "#project/helix"
-  ]
- },
- {
   "what": "tap: div.secs-nav a",
   "example": "\"Home\" 220×34",
   "screens": [
@@ -69,7 +62,7 @@
  },
  {
   "what": "tap: div.vf-title a",
-  "example": "\"The flow of use case 0001: Res\" 272×16",
+  "example": "\"The flow of use case 0002: Bor\" 340×16",
   "screens": [
    "#library/toolshed"
   ]
@@ -89,43 +82,38 @@
   ]
  },
  {
-  "what": "tap: li.ci-row a.ci-wf",
-  "example": "\"Deploy to staging on helix/imp\" 657×22",
-  "screens": [
-   "#project/helix"
-  ]
- },
- {
   "what": "tap: li.done a.ft",
   "example": "\"Read a year of statements\" 577×22",
   "screens": [
-   "#project/helix"
+   "#project/helix",
+   "3-features-done"
   ]
  },
  {
   "what": "tap: li.done a.id",
   "example": "\"HLX-100\" 99×22",
   "screens": [
-   "#project/helix"
+   "#project/helix",
+   "3-features-done"
   ]
  },
  {
   "what": "tap: li.is-open a.ft",
-  "example": "\"Say what a file held before it\" 588×22",
+  "example": "\"Say what a file held before it\" 577×22",
   "screens": [
    "#project/helix"
   ]
  },
  {
   "what": "tap: li.is-open a.id",
-  "example": "\"HLX-57\" 84×22",
+  "example": "\"HLX-57\" 99×22",
   "screens": [
    "#project/helix"
   ]
  },
  {
   "what": "tap: li.on.t-row button.tt",
-  "example": "\"Read a year of statements\" 486×20",
+  "example": "\"Read a year of statements\" 460×20",
   "screens": [
    "#feature/helix"
   ]
@@ -135,13 +123,6 @@
   "example": "\"Read a year of statements\" 506×20",
   "screens": [
    "#feature/helix"
-  ]
- },
- {
-  "what": "tap: span.e-m.muted a.id",
-  "example": "\"HLX-57\" 47×16",
-  "screens": [
-   "#project/helix"
   ]
  },
  {
@@ -156,20 +137,6 @@
   "example": "\"HLX-61 Compare two periods sid\" 295×19",
   "screens": [
    "#feature/helix"
-  ]
- },
- {
-  "what": "tap: ul.flist a.ft",
-  "example": "\"Compare two periods side by si\" 588×22",
-  "screens": [
-   "#project/helix"
-  ]
- },
- {
-  "what": "tap: ul.flist a.id",
-  "example": "\"HLX-61\" 84×22",
-  "screens": [
-   "#project/helix"
   ]
  },
  {
