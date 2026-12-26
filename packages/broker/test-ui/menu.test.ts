@@ -346,4 +346,21 @@ describe("Triage's backlog health (c4; AC 17)", () => {
     await settle();
     expect(text(".empty-card")).toBe("Nothing to triage in Helix. Capture something with + Capture; it lands here.");
   });
+
+  it("says once that the board can't be read, and one Retry reads both; what is ready stands when that was read (BOB-413, 11)", async () => {
+    const list = world.reads["list"]!, ready = world.reads["project"]!;
+    world.reads["list"] = () => refuse("The board can't be reached");
+    await open("#project/helix/triage");
+    expect([text(".banner.down b"), text(".health .h-ready span")]).toEqual(["Board unavailable", expect.stringMatching(/ready to start|Nothing is ready/)]);
+    world.reads["project"] = () => refuse("The board can't be reached");
+    await open("#project/helix/triage");
+    expect(view().querySelector(".health")).toBeNull();
+    expect([...view().querySelectorAll("button")].filter((b) => b.textContent === "Retry")).toHaveLength(1);
+    Object.assign(world.reads, { list, project: ready });
+    await click(view().querySelector(".banner.down button"));
+    await settle();
+    expect(view().querySelector(".banner.down")).toBeNull();
+    expect(view().querySelectorAll("ul.triage > li")).toHaveLength(3);
+    expect(text(".h-ready span")).toMatch(/ready to start|Nothing is ready/);
+  });
 });

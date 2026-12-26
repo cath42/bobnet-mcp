@@ -186,4 +186,15 @@ describe("Features (BOB-185)", () => {
     await go("#feature/bobnet");
     expect(location.hash).toBe("#project/bobnet/features");
   });
+
+  it("with none at all says who writes the first one, and not when a choice or his words find none (BOB-413, 12)", async () => {
+    await open("#features/bobnet");
+    await find("zeppelin");
+    expect(text("#features-list .empty-card")).not.toContain("writes the first one");
+    features["bobnet"] = [];
+    await open("#features/bobnet");
+    expect(text("#features-list .empty-card")).toBe("BobNet has no feature yet. PoBOB writes the first one.");
+    await filter("Draft");
+    expect(text("#features-list .empty-card")).not.toContain("writes the first one");
+  });
 });

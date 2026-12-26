@@ -2147,12 +2147,14 @@ describe("the steps view: a feature's sessions, outcomes and tasks (BOB-4)", () 
     expect(view().textContent).not.toMatch(/\$\s?\d/);
   });
 
-  it("lists under each session the tasks it moved, with the status it left and criteria now; the rest in no session yet; all as the board has them (#3)", () => {
+  it("lists under each session the tasks it moved, with the status and criteria they have now, and the status it left where that is another; the rest in no session yet; all as the board has them (#3)", () => {
     const steps = [...view().querySelectorAll(".steps > li.step")];
     const moved = steps[1]!.querySelector("details.moved")!;
     expect(moved.querySelector("summary")!.textContent).toBe("Tasks moved 2");
     expect(moved.hasAttribute("open")).toBe(false);
-    expect([...moved.querySelectorAll(".tasks li")].map((li) => `${li.querySelector(".id")!.textContent} ${li.querySelector(".badge")!.textContent} ${li.querySelector(".ac")!.textContent}`)).toEqual(["BOB-41 Done 2/2", "BOB-42 In Review 0/3"]);
+    expect([...moved.querySelectorAll(".tasks li")].map((li) => `${li.querySelector(".id")!.textContent} ${li.querySelector(".badge")!.textContent} ${li.querySelector(".ac")!.textContent}`)).toEqual(["BOB-41 Done 2/2", "BOB-42 In Progress 0/3"]);
+    expect([...moved.querySelectorAll(".tasks li")].map((li) => li.querySelector(".t-left")?.textContent ?? null)).toEqual([null, "left in review here"]);
+    expect(moved.querySelector(".tasks li")!.textContent).not.toContain("left");
     // One that left every task Done says it closed them.
     expect(steps[2]!.querySelector("details.moved > summary")!.textContent).toBe("Tasks moved 1");
     // A session going on has its list open; it has the tasks it is on.

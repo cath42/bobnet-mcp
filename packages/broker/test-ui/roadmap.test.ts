@@ -231,3 +231,26 @@ describe("a Roadmap whose first read failed (Daisy, review E minor 18)", () => {
     expect(view().querySelector(".banner.down")).toBeNull();
   });
 });
+
+describe("a Roadmap with little on it, and what closing says (BOB-413)", () => {
+  it("counts no release and no feature where there is none, also outside a release (12)", async () => {
+    await open("#roadmap/helix");
+    expect(text(".empty-card")).toContain("Helix has no releases yet.");
+    expect(view().querySelector(".bar-row")).toBeNull();
+    expect(view().textContent).not.toMatch(/0 releases|0 features/);
+    const all = world.reads.overview!;
+    world.reads.overview = (op: Op) => { const r = all(op) as { projects: object[] }; return { projects: r.projects.map((p) => ({ ...p, no_release: { items: 3, bugs: 0, oldest: iso(9000) } })) }; };
+    await open("#roadmap/bobnet");
+    expect(text("#rel-none .rel-n")).toMatch(/^3 items in triage/);
+    expect(text("#rel-none")).toContain("No features out of a release.");
+  });
+
+  it("names each feature not done in the state its row has (13)", async () => {
+    world.reads.waits = () => ({ waits: [{ project: "bobnet", kind: "question", ref: "Q-6", feature: "BOB-51", text: "Which?", recommended: null, context: null, blocking: true, holds: { items: ["BOB-51"], sessions: [], releases: [] }, waiting_sessions: [], needed_before: null, since: iso(60), asked_by: "Mario@mbp-1", edits: [] }], answered: [] });
+    await open("#roadmap/bobnet/edit");
+    expect(text('#rel-R2 li[data-ref="BOB-51"] > .warn-t')).toBe("waits on you");
+    await click(view().querySelector("#rel-R2 .gate button.danger"));
+    expect([...$("confirm").querySelectorAll(".dest li")].map((li) => [text(".id", li), text(".badge", li), li.querySelector<HTMLElement>(".badge .mk")!.dataset["t"]])).toEqual([
+      ["BOB-51", "waits on you", "you"], ["BOB-49", "ready", "plan"], ["BOB-33", "going on now", "work"], ["BOB-52", "draft", "plan"], ["BOB-53", "draft", "plan"], ["BOB-54", "ready", "plan"]]);
+  });
+});

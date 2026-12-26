@@ -163,10 +163,16 @@ describe("the Agents screen (BOB-375 c2; AC 16, 17)", () => {
     await shows("#agents", laptop("mbp-1"));
     expect(say()).toBe("None running");
     await shows("#agents", laptop("mbp-1"), laptop("mini-1", [agent()], slots(3), 38));
-    expect(view().querySelector(".band .band-s")).toBeNull();
+    expect(say()).toBe("mini-1 is quiet, so not all is known");
+    expect(say()).not.toMatch(/running|waiting/);
   });
 
-  it("and says nothing of it cut off, and that it is reading before the laptops are read", async () => {
+  it("and with two laptops quiet says how many are, not how many run (BOB-413, 15)", async () => {
+    await shows("#agents", laptop("mbp-1", [agent()]), laptop("mini-1", [agent({ id: "w_2" })], {}, 38), laptop("ubu1", [], {}, 40));
+    expect(text(".band .band-s")).toBe("2 laptops are quiet, so not all is known");
+  });
+
+  it("and says from when it is cut off, never how many, and that it is reading before the laptops are read", async () => {
     await shows("#agents", laptop("mbp-1", [agent()]));
     expect(text(".band .band-s")).toBe("1 running");
     FakeSocket.last.dispatchEvent(new Event("close"));
@@ -174,7 +180,8 @@ describe("the Agents screen (BOB-375 c2; AC 16, 17)", () => {
     await settle(1100);
     $("conn").dataset["state"] = "down";
     await settle(100);
-    expect(view().querySelector(".band .band-s")).toBeNull();
+    expect(text(".band .band-s")).toMatch(/^This is from \d\d:\d\d\.$/);
+    expect(text(".band .band-s")).not.toMatch(/running|waiting/);
     await unread("#agents");
     expect(text(".band .band-s")).toBe("Reading…");
   });

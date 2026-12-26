@@ -510,6 +510,48 @@ describe("the page in the restyle's layout (BOB-408)", () => {
     expect(text("#feature-head .badge")).toBe("in progress, nobody on it now");
   });
 
+  it("an open session with nobody on it is going on now, and says that nobody is, but not while a laptop is quiet or the page is cut off (BOB-413, 1)", async () => {
+    sessions.push(session("build", "B", 90, null, [run("w_9", "Luigi", { ended_at: iso(80) })], { tasks_moved: [{ task: "BOB-51.1", status: "In Progress" }] }));
+    const on = { laptop: "mbp-1", at: iso(0), snapshot: snapshot([]) }, head = () => texts(".top :is(.badge, .when)", step(2));
+    world.laptops = [on];
+    await open("#feature/bobnet/BOB-51");
+    expect(head()).toEqual(["going on now", "open for 1 h 30 min", "nobody on it now"]);
+    expect(step(2).getAttribute("data-state")).toBe("waiting");
+    // Both of its folds are shut, as nobody is on it.
+    expect([ran(2).open, (step(2).querySelector("details.moved") as HTMLDetailsElement).open]).toEqual([false, false]);
+    expect(step(0).textContent).not.toContain("nobody on it");
+    world.laptops = [on, { laptop: "mini-1", at: iso(38), snapshot: snapshot([]) }];
+    await open("#feature/bobnet/BOB-51");
+    expect(head()).toEqual(["going on now", "open for 1 h 30 min"]);
+    world.laptops = [on];
+    await open("#feature/bobnet/BOB-51");
+    document.getElementById("conn")!.dataset["state"] = "down";
+    await go("#overview");
+    await go("#feature/bobnet/BOB-51");
+    expect(head()).toEqual(["going on now", "open for 1 h 30 min"]);
+  });
+
+  it("a session somebody is on names them in its card, with its tasks open and who ran shut; one come to by its stop has both open (BOB-413, 2)", async () => {
+    features[0] = feat("BOB-51", "In Progress", "A permission shown whole", { open_since: iso(90) });
+    sessions.push(session("build", "B", 90, null, [run("w_9", "Luigi", { ended_at: null, outcome: null })], { tasks_moved: [{ task: "BOB-51.1", status: "In Progress" }] }));
+    world.laptops = [{ laptop: "mbp-1", at: iso(0), snapshot: snapshot([worker({ id: "w_9", name: "Luigi", session: "BOB-51 build B" })]) }];
+    more({ track: track([["build", "A", "done"], ["review", "A", "done"], ["build", "B", "current"]]) });
+    await open("#feature/bobnet/BOB-51");
+    const moved = () => step(2).querySelector("details.moved") as HTMLDetailsElement;
+    expect(text(".s-agents .l-who", step(2))).toContain("Luigi");
+    expect([ran(2).open, moved().open]).toEqual([false, true]);
+    expect(step(2).textContent).not.toContain("nobody on it");
+    await click(view().querySelectorAll(".ft-w .ss a")[2]!);
+    expect([ran(2).open, moved().open]).toEqual([true, true]);
+  });
+
+  it("Who ran begins with when the session was, as a phone shows no title; an open one since when (BOB-413, 7)", async () => {
+    sessions.push(session("build", "B", 90, null, [run("w_9", "Luigi")]));
+    await open("#feature/bobnet/BOB-51");
+    expect(text("summary + *", ran(0))).toMatch(/^\d+ \w{3} \d\d:\d\d to (\d+ \w{3} )?\d\d:\d\d, 4 h$/);
+    expect(text("summary + *", ran(2))).toMatch(/^since \d+ \w{3} \d\d:\d\d$/);
+  });
+
   it("lists eleven tasks whole; of twelve the done ones are in a fold; all done is good news", async () => {
     const eleven = Array.from({ length: 11 }, (_, i) => task(i + 1, i < 9 ? "Done" : "Ready"));
     more({}, eleven);

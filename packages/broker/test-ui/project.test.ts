@@ -99,6 +99,19 @@ describe("a project's page (BOB-182)", () => {
     expect(view().querySelector('.seg.filters [aria-pressed="true"]')!.textContent).toBe("Helix 2");
   });
 
+  it("an open session with nobody on it says so beside how long it is open, but not while a laptop is quiet (BOB-413, 1)", async () => {
+    const at = () => texts(".lt-m > .lt-at", session("LAND-50 build Fixes")), quiet = { laptop: "mini-1", at: iso(38), snapshot: snapshot([]) };
+    world.laptops = [{ laptop: "mbp-1", at: iso(0), snapshot: snapshot([]) }];
+    await open("#project/helix");
+    expect(at()).toEqual(["open for 5 h", "nobody on it now"]);
+    world.laptops = [...world.laptops, quiet];
+    await open("#project/helix");
+    expect(at()).toEqual(["open for 5 h"]);
+    world.laptops = helixRuns();
+    await open("#project/helix");
+    expect(at()).toEqual(["open for 5 h"]);
+  });
+
   it("who ran lately: tokens unknown for a lost run and never 0, so far from the laptop for one that runs, a failed run's reason, its close (c2)", async () => {
     world.laptops = helixRuns();
     await open("#project/helix");
