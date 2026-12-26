@@ -35,37 +35,6 @@
   ]
  },
  {
-  "what": "tap: div.of.held a.of-t",
-  "example": "\"21stHLX-58 Say what a file hel\" 686×31",
-  "screens": [
-   "#overview",
-   "#project/helix",
-   "1-capture-refused",
-   "1-problems-all",
-   "3-toast"
-  ]
- },
- {
-  "what": "tap: div.pj-h a.pj-ask",
-  "example": "\"Waits on you\" 83×20",
-  "screens": [
-   "#overview",
-   "1-capture-refused",
-   "1-problems-all",
-   "3-toast"
-  ]
- },
- {
-  "what": "tap: div.pj-h a.pj-r",
-  "example": "\"R13 One model for every report\" 205×25",
-  "screens": [
-   "#overview",
-   "1-capture-refused",
-   "1-problems-all",
-   "3-toast"
-  ]
- },
- {
   "what": "tap: div.secs-nav a",
   "example": "\"Home\" 220×34",
   "screens": [

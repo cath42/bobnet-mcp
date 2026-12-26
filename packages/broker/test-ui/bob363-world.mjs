@@ -96,7 +96,7 @@ const NEXT = "Compare two periods side by side, with what changed between them i
 function rowOf(p, bare) {
   const base = { project: p, release: null, release_number: 1, done_unclosed: [], open: [], tracks: [], next_ready: null, waits_on_you: null, backlog: { items: 9, bugs: 0, oldest: iso(D) }, no_release: null, ci: [], usual: [], spent: [] };
   if (bare) return { ...base, backlog: { items: 0, bugs: 0, oldest: null } };
-  if (p.key === "helix") return { ...base, release: RELEASES[12], release_number: 13, open: [by(57), by(58)], tracks: TRACKS, next_ready: { ...by(61), title: NEXT }, backlog: { items: 237, bugs: 22, oldest: iso(35 * D) }, no_release: { items: 177, bugs: 16, oldest: iso(35 * D) }, ci: CI };
+  if (p.key === "helix") return { ...base, usual: [{ role: "rosa", kind: "build", tokens: 388 * M, sessions: 9 }, { role: "ines", kind: "build", tokens: 4920 * M, sessions: 3 }, { role: "marvin", kind: "build", tokens: 1.9 * M, sessions: 12 }], release: RELEASES[12], release_number: 13, open: [by(57), by(58)], tracks: TRACKS, next_ready: { ...by(61), title: NEXT }, backlog: { items: 237, bugs: 22, oldest: iso(35 * D) }, no_release: { items: 177, bugs: 16, oldest: iso(35 * D) }, ci: CI };
   if (p.key === "harbor") return { ...base, release: { ...release(4, "A berth for a night", "open"), features: { done: 6, total: 6 } }, next_ready: { ref: "HRB-20", title: "Tides", release: "R5" } };
   return p.key === "toolshed" ? { ...base, release: { ...release(1, "Lend to a neighbour", "open"), features: { done: 1, total: 5 } }, next_ready: { ref: "TSH-15", title: "Remind who has what", release: "R1" } } : base;
 }
@@ -134,15 +134,17 @@ const usage = (op, bare) => ({ weights: { read_at: "2026-12-01", rows: [{ model:
   projects: PROJECTS.filter((p) => !op.project || p.key === op.project).map((p, n) => ({ project: p.key, name: p.name, lost: n || bare ? 0 : 2, points: many(op.days, (i) => point(bare ? 0 : SPENT[(i + n * 5) % 14] * (n === 1 ? 7 : 1))) })) });
 const usageDay = (op) => ({ project: op.project, day: op.day, days: [], lost: 0, runs: many(6, (i) => ({ id: `u_${i}`, agent: AGENTS[i % 5], role: i % 2 ? "builder" : "architect", session: ss("HLX-57", "build", "C"), model: "claude-opus-5-5", started_at: iso(900 - i * 60), ended_at: iso(800 - i * 60), resumed: false, first: 1, ctx: { calls: 60, pts: many(60, (k) => 30_000 + k * 1500) } })),
   baseline: { total: { days: 14, calls: 300, p50: { calls: 300, pts: many(300, (i) => 60_000 + i * 300) } }, roles: [] } });
-const count = (runs, used, fixes, found = [0, 0, 0, 0]) => ({ runs, built: (used - fixes) * M, fixes: fixes * M, blockers: found[0], majors: found[1], sent_back: found[2], fix_sessions: found[3] });
+/** As much as the real board's largest: "9.43B". */
+const BIG = 34.55 * M;
+const count = (runs, used, fixes, found = [0, 0, 0, 0]) => ({ runs, built: (used - fixes) * BIG, fixes: fixes * BIG, blockers: found[0], majors: found[1], sent_back: found[2], fix_sessions: found[3] });
 const OPUS = "claude-opus-5-5", SONNET = "claude-sonnet-5-5";
 const NO_EFFICIENCY = { since: iso(30 * D), reviews: 0, total: count(0, 0, 0), by_role: [], by_model: [], by_effort: [], by_setup: [], unattributed: { blockers: 0, majors: 0, sent_back: 0, fixes: 0 } };
 const EFFICIENCY = {
   since: iso(30 * D), reviews: 41, total: count(140, 273, 44.1, [18, 74, 30, 48]), unattributed: { blockers: 1, majors: 6, sent_back: 2, fixes: 3.2 * M },
-  by_role: [{ project: "harbor", role: "architect", ...count(14, 24, 1.3, [0, 3, 1, 2]) }, { project: "helix", role: "builder", ...count(103, 211, 38.7, [17, 62, 25, 40]) }],
+  by_role: [{ project: "harbor", role: "architect", ...count(14, 24, 1.3, [0, 3, 1, 2]) }, { project: "toolshed", role: "designer", ...count(23, 38, 0) }, { project: "helix", role: "designer", ...count(31, 12, 0) }, { project: "helix", role: "ines", ...count(4, 2, 0) }, { project: "fieldnotes", role: "qa", ...count(2, 0, 0) }, { project: "harbor", role: "builder", ...count(3, 1.1, 1.1, [0, 1, 0, 1]) }, { project: "helix", role: "builder", ...count(103, 211, 38.7, [17, 62, 25, 40]) }],
   by_model: [{ model: OPUS, ...count(69, 151, 14.7, [3, 22, 8, 14]) }, { model: SONNET, ...count(71, 122, 29.4, [15, 52, 22, 34]) }],
   by_effort: [{ effort: "high", ...count(90, 192, 20.8, [6, 33, 12, 21]) }, { effort: "medium", ...count(50, 81, 23.3, [12, 41, 18, 27]) }],
-  by_setup: [{ project: "helix", role: "builder", model: OPUS, effort: "high", ...count(38, 96, 11.2, [3, 14, 5, 9]) }, { project: "helix", role: "builder", model: SONNET, effort: "medium", ...count(9, 7, 1.9, [1, 4, 2, 3]) }],
+  by_setup: [...[["designer", OPUS], ["designer", SONNET]].map(([role, model]) => ({ project: "toolshed", role, model, effort: "high", ...count(12, 19, 0) })), ...["low", "medium", "xhigh"].map((effort) => ({ project: "helix", role: "qa", model: SONNET, effort, ...count(2, 1, 0) })), { project: "helix", role: "builder", model: OPUS, effort: "high", ...count(38, 96, 11.2, [3, 14, 5, 9]) }, { project: "helix", role: "builder", model: SONNET, effort: "medium", ...count(9, 7, 1.9, [1, 4, 2, 3]) }],
 };
 // The library standard's own sample (architecture/spikes/bob212/sample), a made-up product.
 const SAMPLE = join(dirname(fileURLToPath(import.meta.url)), "../../../architecture/spikes/bob212/sample");
@@ -168,7 +170,7 @@ const PENDING = [
 const host = (over = {}) => ({ started_at: iso(3 * D), concurrency: 6, active: 3, queued: 1, load_per_core: 0.84, cpus: 8, platform: "linux", slots: { size: 1, busy: 1, queued: 2, holders: [{ label: "land helix for Rosa", since: iso(3) }] }, ...over });
 const report = (workers, over = {}) => ({ supervisor: host(), weekly: null, pending: [], usage: [], decided: [], workers, ...over });
 const LAPTOPS = [
-  { laptop: "ubu1", at: iso(0), snapshot: report([worker("w_m", "Marvin", { state: "waiting-answer" }), worker("w_r", "Rosa", { state: "waiting-approval", context: 214_000, ctx: [30_000, 60_000, 100_000, 150_000, 190_000, 214_000], grew_10m: 52_000 }), worker("w_h", "Howard", { session: "HLX-58 build A", stalled: true, last_event_at: iso(42) }), worker("w_q", "Toad", { state: "queued", started_at: null })], {
+  { laptop: "ubu1", at: iso(0), snapshot: report([worker("w_m", "Marvin", { state: "waiting-answer" }), worker("w_r", "Rosa", { state: "waiting-approval", context: 214_000, ctx: [30_000, 60_000, 100_000, 150_000, 190_000, 214_000], grew_10m: 52_000 }), worker("w_i", "Ines", { context: 164_000, ctx: [22_000, 60_000, 80_000, 100_000, 130_000, 164_000] }), worker("w_h", "Howard", { session: "HLX-58 build A", stalled: true, last_event_at: iso(42) }), worker("w_q", "Toad", { state: "queued", started_at: null })], {
     weekly: { used: 0.84, read_at: iso(4), resets_at: new Date(2026, 11, 26, 9).toISOString() }, pending: PENDING, board_outbox: { count: 14, oldest_at: iso(42), code: "unavailable" },
     decided: [{ id: "r_0", project: "helix", name: "Howard", kind: "question", tool: "AskUserQuestion", decision: "deny", decided_at: iso(50), preview: "Drop `v1`?", note: "Not yet" }],
     cleanup: { at: iso(90), trigger: "floor", freed_bytes: 3.4e9, skipped: null, projects: [{ project: "helix", freed_bytes: 3.4e9, steps: [{ step: "store", ok: false, error: "it was busy", freed_bytes: null }] }], steps: [] },
@@ -180,11 +182,15 @@ const PEERS = [["Piet", "ubu1", true], ["Marvin", "ubu1", true], ["Rosa", "ubu1"
   address: `${name}@${laptop}`, name, laptop, team: i % 2 ? "harbor" : "helix", purpose: null, expertise: [], status: i ? null : "reads the importer’s report", online, last_seen: iso(online ? 0 : 190 + (i % 2 ? 0 : 33 * D)), connected_at: online ? iso(117 * (i + 1)) : null, client: null, stats: { sent_24h: 2, received_24h: 5, inbox: i % 3 } }));
 const TRAFFIC = many(9, (i) => ({ id: `m_${i}`, type: "message", from: "Piet@ubu1", to: ["Marvin@ubu1"], urgent: !i, at: iso(i * 40) }));
 
+/** What two of them have used in `calm`, the widest a figure gets; not on a busy day, as Usage would draw nothing beside it. */
+const LARGEST = { Rosa: 999.9, Ines: 9430 };
+
 /** The problems of a state, beside Howard who stalled and mini-1 that is quiet: the grid of n2. */
-const PROBLEMS = { "": { runs: 18, checks: true }, two: { runs: 0, checks: false }, four: { runs: 0, checks: true }, five: { runs: 1, checks: true } };
+const PROBLEMS = { "": { runs: 18, checks: true }, none: { runs: 0, checks: false }, two: { runs: 0, checks: false }, four: { runs: 0, checks: true }, five: { runs: 1, checks: true } };
 
 /**
  * A broker in `state`: "" as on a busy day; "two", "four" and "five" with that many problems; "nothing" on a new account;
+ * "hot", the week as it runs out before its reset; "none", a day with no problem at all;
  * "calm", as on a busy day with no laptop quiet, so no banner stands under the band;
  * "reading", which never answers but for the projects; "failed", which refuses every other read, as any does after
  * `fail()`. `ask(frame)` is the frame that answers one of the page's, or null.
@@ -216,7 +222,9 @@ export function world(state = "") {
       default: return { ref: null, seq: 1 };
     }
   }
-  const dashboard = { now: iso(0), peers: bare ? [] : PEERS, laptops: bare ? [] : state === "calm" ? LAPTOPS.filter((l) => l.laptop !== "mini-1") : LAPTOPS, boards: [], updates: [], traffic: bare ? [] : TRAFFIC };
+  /** A laptop's report in `hot`, the week 73% gone, in `none`, where nobody is stalled, and in `calm`. */
+  const asIn = (l) => ({ ...l, snapshot: { ...l.snapshot, weekly: l.snapshot.weekly && state === "hot" ? { ...l.snapshot.weekly, resets_at: iso(-0.27 * 7 * D) } : l.snapshot.weekly, workers: l.snapshot.workers.map((w) => ({ ...w, stalled: w.stalled && state !== "none", tokens: state === "calm" && LARGEST[w.name] ? tok(LARGEST[w.name] * M) : w.tokens })) } });
+  const dashboard = { now: iso(0), peers: bare ? [] : PEERS, laptops: bare ? [] : LAPTOPS.filter((l) => !["calm", "none"].includes(state) || l.laptop !== "mini-1").map(asIn), boards: [], updates: [], traffic: bare ? [] : TRAFFIC };
   return {
     fail: () => { failing = true; },
     ask(f) {

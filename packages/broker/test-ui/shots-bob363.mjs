@@ -75,7 +75,7 @@ function socket() {
 const KEY = "helix", FEATURE = "#feature/helix/HLX-57";
 /** Every screen, by its address; what their links lead to is found from them. */
 const ADDRESSES = [
-  "#overview", "#agents", "#agent/Marvin@ubu1", "#agent/Rosa@ubu1", "#agent/Finn@mini-1", "#agent/Nils@ubu1", "#efficiency", "#needs", "#needs/Q-12", "#needs/Q-8?project=helix", "#usage", `#usage/${KEY}`, "#laptops",
+  "#overview", "#agents", "#agent/Marvin@ubu1", "#agent/Rosa@ubu1", "#agent/Ines@ubu1", "#agent/Finn@mini-1", "#agent/Nils@ubu1", "#efficiency", "#efficiency/all", "#needs", "#needs/Q-12", "#needs/Q-8?project=helix", "#usage", `#usage/${KEY}`, "#laptops",
   ...["progress", "roadmap", "roadmap/edit", "features", "triage", "triage/edit"].map((t) => `#project/${KEY}/${t}`), "#project/fieldnotes/progress", "#project/fieldnotes/roadmap", FEATURE, "#feature/helix/HLX-38", "#feature/helix/HLX-61",
   "#library/toolshed", ...["overview", "architecture", "data", "decisions", "usecases", "ux", "glossary"].map((s) => `#library/toolshed/${s}`), "#library/helix",
 ];
@@ -87,20 +87,26 @@ const tap = (sel) => async (page) => { await page.locator(sel).first().click(); 
 const openAsk = async (page) => { await tap('[data-ref="Q-12"] .l-t')(page); await tap('[data-ref="Q-12"] .edits summary')(page); await tap('[data-ref="Q-12"] .ctx-row button')(page); await tap('[data-ref="Q-12"] .answer-btn')(page); await page.waitForTimeout(300); };
 const capture = async (page) => { await tap("#capture-open")(page); await page.locator("#cap-text").fill("The legend covers the chart on a phone"); await tap("#capture button[type=submit], #capture button.primary")(page); await page.waitForTimeout(300); };
 const chooseDone = async (page) => { await page.locator(".seg.filters button", { hasText: "Done" }).click(); await page.evaluate(() => window.__ws.frame({ t: "board_changed", project: "helix", seq: 2, refs: [] })); await page.waitForTimeout(1600); };
+/** Agents once Efficiency was read: its share stands on the band. */
+const readShare = async (page) => { await page.evaluate(() => { location.hash = "#efficiency"; }); await page.locator(".ef-top").waitFor(); await page.evaluate(() => { location.hash = "#agents"; }); await page.waitForTimeout(400); };
 /** The steps' shots: name, address, state, what is done first, and the part of it that is kept when not the page. Four widths, light and dark. */
 const SHOTS = [
-  // Step 3: every screen in the new look, its states, what opens over it.
-  ...["overview", "agents", "efficiency", "needs", "usage", "laptops"].map((x) => [`3-${x}`, `#${x}`]), ["3-overview-calm", "#overview", "calm"], ["3-agent", "#agent/Marvin@ubu1"], ["3-agent-waits-on-you", "#agent/Rosa@ubu1"],
+  // Step 4: the Overview with the week on its band, Agents, an agent and Efficiency, their states.
+  ...["overview", "agents", "efficiency"].map((x) => [`4-${x}`, `#${x}`]), ["4-overview-calm", "#overview", "calm"], ["4-overview-hot", "#overview", "hot"], ["4-overview-quiet-day", "#overview", "none"], ["4-problems-all", "#overview", "", tap(".ov-prob .ov-all"), ".ov-prob"],
+  ["4-agents-calm", "#agents", "calm", readShare], ["4-agent", "#agent/Ines@ubu1", "calm"], ["4-agent-waits-on-you", "#agent/Rosa@ubu1", "calm"], ["4-agent-waits-on-lead", "#agent/Marvin@ubu1"], ["4-agent-off", "#agent/Nils@ubu1"], ["4-efficiency-all", "#efficiency/all", "", tap(".ef-l button")],
+  ...[["overview", "#overview"], ["agents", "#agents"], ["efficiency", "#efficiency"]].flatMap(([name, hash]) => ["nothing", "reading", "failed", "cut"].map((x) => [`4-${name}-${x}`, hash, x])), ["4-agent-reading", "#agent/Ines@ubu1", "reading"], ["4-agent-cut", "#agent/Ines@ubu1", "cut"],
+  // Step 3: every other screen in the new look, its states, what opens over it.
+  ...["needs", "usage", "laptops"].map((x) => [`3-${x}`, `#${x}`]),
   ...["progress", "roadmap", "features", "triage"].map((x) => [`3-${x}`, `#project/${KEY}/${x}`]), ["3-roadmap-gates", `#project/${KEY}/roadmap/edit`], ["3-triage-gates", `#project/${KEY}/triage/edit`],
   // Where each opens, the chosen one in view; the board drawn anew after the tap.
   ["3-features-done", `#project/${KEY}/features`, "", chooseDone, "screen"], ["3-laptops-top", "#laptops", "", null, "screen"],
   ["3-feature-top", FEATURE, "", null, "screen"], ["3-feature-criteria", FEATURE, "", null, ".crit-list"], ["3-feature-done", "#feature/helix/HLX-38"], ["3-library", "#library/toolshed", "calm"], ...["overview", "architecture", "data", "decisions", "usecases", "ux", "glossary"].map((x) => [`3-library-${x}`, `#library/toolshed/${x}`]),
   ["3-capture", "#overview", "", tap("#capture-open"), "screen"], ["3-toast", "#overview", "", capture, "screen"], ["3-needs-permission", "#needs", "", tap('[data-ref="r_1"] .answer-btn'), '[data-ref="r_1"]'], ["3-needs-answering", "#needs", "", tap('[data-ref="Q-4"] .answer-btn'), '[data-ref="Q-4"]'],
-  ...[["overview", "#overview"], ["agents", "#agents"], ["needs", "#needs"], ["progress", `#project/${KEY}/progress`], ["roadmap", `#project/${KEY}/roadmap`], ["feature", FEATURE], ["laptops", "#laptops"], ["usage", "#usage"]].flatMap(([name, hash]) => ["nothing", "reading", "failed"].map((x) => [`3-${name}-${x}`, hash, x])),
+  ...[["needs", "#needs"], ["progress", `#project/${KEY}/progress`], ["roadmap", `#project/${KEY}/roadmap`], ["feature", FEATURE], ["laptops", "#laptops"], ["usage", "#usage"]].flatMap(([name, hash]) => ["nothing", "reading", "failed"].map((x) => [`3-${name}-${x}`, hash, x])),
   ...[["needs", "#needs"], ["progress", `#project/${KEY}/progress`], ["laptops", "#laptops"]].map(([name, hash]) => [`3-${name}-cut`, hash, "cut", null, "screen"]),
 ];
 /** What opens on a tap, and states no other look has: gone through as the shots' are, and kept as no picture. */
-const LOOKED = [["needs-open", "#needs", "", openAsk], ["problems-all", "#overview", "", tap(".ov-prob .ov-all")], ...["two", "four", "five"].map((n) => [`problems-${n}`, "#overview", n])];
+const LOOKED = [["needs-open", "#needs", "", openAsk], ...["two", "four", "five"].map((n) => [`problems-${n}`, "#overview", n])];
 const SIZE = { 360: 800, 390: 844, 768: 1024, 1024: 768, 1440: 900 };
 
 // ---------- opening one ----------
