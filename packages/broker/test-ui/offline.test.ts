@@ -50,7 +50,7 @@ const sleep = async (min: number) => { vi.setSystemTime(NOW + min * 60_000); awa
 describe("an agent's page (c1)", () => {
   it("live, says now, its growth, and has Stop and Reset; a quiet laptop is named only then", async () => {
     await open("#agent/Luigi@mbp-1");
-    expect([cut(), text(".o-st"), text(".dt-c .dt-f")]).toEqual([[], "working", "24kat the start → 212know +188k in 1 h, 52k of it in the last 10 min"]);
+    expect([cut(), text(".o-st"), text(".dt-c .dt-f")]).toEqual([[], "working", "24kat the start 212know +188k in 1 h, 52k of it in the last 10 min"]);
     expect(texts(".lc .ax").at(-1)).toBe("now");
     expect(texts(".dt .actions button")).toEqual(["Stop", "Reset"]);
   });
@@ -60,7 +60,7 @@ describe("an agent's page (c1)", () => {
     await away();
     expect(texts(".pg .banner")).toEqual([THEN]);
     expect(view().querySelector('.pg .banner a[href="#laptops"]')).toBeNull();
-    expect([text(".o-st"), text(".dt-c .dt-f"), texts(".lc .ax").at(-1), facts()["Waiting request"]]).toEqual(["not known", "24kat the start → 212kat 11:00 +188k in 1 h", "11:00", "Not known"]);
+    expect([text(".o-st"), text(".dt-c .dt-f"), texts(".lc .ax").at(-1), facts()["Waiting request"]]).toEqual(["not known", "24kat the start 212kat 11:00 +188k in 1 h", "11:00", "Not known"]);
     expect([...view().querySelectorAll<HTMLElement>(".fl")].map((x) => x.dataset["flag"])).toEqual(["context"]);
     expect(view().querySelectorAll(".pg button").length).toBe(0);
     expect(view().querySelector(".lc svg")!.getAttribute("aria-label")).not.toContain("now");

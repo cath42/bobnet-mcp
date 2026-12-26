@@ -183,6 +183,10 @@ describe("the session track (BOB-373 c2; AC 10)", () => {
     const css = readFileSync(join(import.meta.dirname, "../public/style.css"), "utf8");
     expect(css).toMatch(/^\.ss \[data-st="now"\] \.ss-m \{[^}]*background: var\(--work-fill\);/m);
     const tokens = readFileSync(join(import.meta.dirname, "../public/tokens.css"), "utf8");
+    // 30 px, a ring of the same blue around it (BOB-404).
+    const now = css.match(/^\.ss \[data-st="now"\] \.ss-m \{([^}]*)\}/m)![1]!;
+    expect(now).toMatch(/width: 30px; height: 30px;/);
+    expect(now).toMatch(/box-shadow: 0 0 0 2px var\(--in\), 0 0 0 4px var\(--work-fill\);/);
     expect(tokens.match(/--work-fill: #[0-9a-f]+/g)).toHaveLength(2);
   });
 

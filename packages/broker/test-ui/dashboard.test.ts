@@ -1755,7 +1755,7 @@ describe("the overview: needs you, working now, projects (BOB-3 #7)", () => {
         await answerWith([bob27, bob28, land9, q14, a30, gate6, q15]);
         expect([...$("needs").querySelectorAll("li")].map((l) => l.getAttribute("data-id"))).toEqual(["bobnet/Q-14", "bobnet/BOB-6"]);
         expect($("needs").querySelector("li .nd-m")!.textContent).toBe("Holds Luigi, on BOB-6 build AQuestion · BobNet");
-        expect(view().querySelector(".ov-foot")!.textContent).toBe("5 more can wait→");
+        expect(view().querySelector(".ov-foot")!.textContent).toBe("5 more can wait");
         await go("#needs");
         expect(item("Q-14").querySelector(".m-row")!.textContent).toBe("BobNet › BOB-6 · holds up Luigi (build A) · from MarioUnchanged for 2\u00a0d, Mario asked to check it 40\u00a0min\u00a0agoAnswer");
         expect(refs("needs-rest")).toEqual(["Q-15", "A-30", "LAND-9", "BOB-28", "BOB-27"]);
@@ -2875,7 +2875,7 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
     // The Overview: the same items, the same count.
     await go("#overview");
     expect($("needs-n").textContent).toBe("6");
-    expect([view().querySelectorAll("#needs > li").length, view().querySelector(".ov-foot")!.textContent]).toEqual([4, "2 more can wait→"]);
+    expect([view().querySelectorAll("#needs > li").length, view().querySelector(".ov-foot")!.textContent]).toEqual([4, "2 more can wait"]);
     expect(view().querySelector('#problems [data-kind="quiet"] .pb-t')!.textContent).toBe("ubu1 stopped reporting; 1 request for you waits until it does");
     // Two minutes on, the one at 23 h 59 min is over a day old.
     vi.setSystemTime(now.getTime() + 2 * 60_000);
@@ -3587,7 +3587,10 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
       expect(d.querySelectorAll(".opts, .pick")).toHaveLength(0);
       const more = d.querySelector(".ask-more") as HTMLButtonElement;
       expect([more.textContent, more.hidden, more.getAttribute("aria-expanded")]).toEqual(["Show all", false, "false"]);
-      expect([".rc", ".dt dd a"].map((q) => view().querySelector(q)!).map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Open in Remote Control ↗", "https://claude.ai/code/x"], ["LAND-50 build 2", "#feature/helix/LAND-50"]]);
+      expect([".rc", ".dt dd a"].map((q) => view().querySelector(q)!).map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Open in Remote Control", "https://claude.ai/code/x"], ["LAND-50 build 2", "#feature/helix/LAND-50"]]);
+      // What says that it opens elsewhere is its icon, which isn't read out.
+      const out = view().querySelector<HTMLAnchorElement>(".rc")!;
+      expect([out.querySelector("svg")?.getAttribute("aria-hidden"), out.target, out.rel]).toEqual(["true", "_blank", "noopener"]);
       expect([d.querySelector(".grp")!.textContent, view().querySelector(".dt-i .actions")!.textContent]).toEqual(["Deny", "StopReset"]);
       // It lives here, not on Needs you: its lead answers it.
       expect($("needs-n").textContent).toBe("1");
@@ -3625,7 +3628,7 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
     it("points to Needs you for his own request, first on the page, with no Allow or Deny there", async () => {
       await go("#agent/Howard@mbp-1");
       const first = view().querySelector(".dt")!.firstElementChild!;
-      expect(first.textContent).toMatch(/^Waits on you for 14\smin Howard wants Bash: .* Answer →$/);
+      expect(first.textContent).toMatch(/^Waits on you for 14\smin Howard wants Bash: .* Answer$/);
       expect(first.getAttribute("href")).toBe("#needs/r_h");
       expect([...view().querySelectorAll(".pg button")].map((b) => b.textContent)).toEqual(["Stop", "Reset"]);
       await go("#agent/Marvin@mbp-1");

@@ -31,7 +31,7 @@ export function agentPages(app) {
   const {
     h, s, ui, button, state, ov, boardOp, scheduleRender, render, act, brokerNow, staleReport, cutOff, heardAt, heardWhen, cutBanner, running, workers, workerTokens, pendingAll, knownProjects, projectName, projectHref,
     whoOnly, waitsOnName, sessionOf, declaredStep, sessionLink, refsOf, spawnedLine, queuedLine, askOf, permId, permText, quietLaptops, usageTz, liveLine, callAt, modelLabel,
-    fmtTokens, plural, clock, stClock, ago, age, lasting,
+    fmtTokens, plural, clock, stClock, ago, age, lasting, efficiencyShare,
   } = app;
   /** What it waits on an answer to, his own first. */
   const asksFor = (w) => pendingAll().filter((x) => x.worker_id === w.id).sort((a, b) => (b.tier === "human") - (a.tier === "human"));
@@ -196,13 +196,24 @@ export function agentPages(app) {
 
   // ---------- the Agents screen ----------
 
+  /** The band's line: how many run, and how many runs wait for a laptop's run slot, as their supervisors say it. Nothing while that isn't known, or isn't now. */
+  function runningSay(ws) {
+    if (state.refreshed === null || cutOff() || ws.some(isQuiet) || (!ws.length && quietLaptops().length)) return null;
+    const slot = [...state.laptops.values()].filter((l) => !staleReport(l)).reduce((n, l) => n + (l.snapshot.supervisor.slots?.queued ?? 0), 0);
+    return `${ws.length || "None"} running${slot ? `, ${slot} waiting for the run slot` : ""}`;
+  }
+  /** Efficiency's panel on the band; its share only when it is read already, as this screen doesn't read it. */
+  function efficiency() {
+    const share = efficiencyShare();
+    return h("a", { class: "h-link eff", href: EFFICIENCY[0], "data-fk": EFFICIENCY[2] }, share && h("b", null, share), share && " ", h("span", null, h("span", { class: "eff-t" }, EFFICIENCY[1]), " ", share ? "of tokens went to fixes, 30 days" : "How much work came back"), ui.icon("right"));
+  }
   function viewAgents() {
     readPast();
     const every = onNow(), rest = others(every);
     const keys = knownProjects().filter((p) => [...every, ...rest].some((a) => a.project === p.key)), pick = keys.some((p) => p.key === state.agentsProject) ? state.agentsProject : "all";
     const mine = (a) => pick === "all" || a.project === pick, on = every.filter(mine), off = rest.filter(mine);
     const seg = (v, label) => h("button", { type: "button", "aria-pressed": String(pick === v), "data-fk": `agents/${v}`, onclick: () => { state.agentsProject = v; render(); } }, label);
-    return ui.screen({ at: "bar", title: "Agents", aside: ui.more(EFFICIENCY) }, { body: [
+    return ui.screen({ at: "bar", title: "Agents", sub: runningSay(every), aside: efficiency() }, { body: [
       keys.length > 1 ? h("div", { class: "seg projects", role: "group", "aria-label": "Project" }, seg("all", "All"), keys.map((p) => seg(p.key, p.name))) : null,
       ui.section("Running", { cls: "ag-on-now", n: count(on) }, box(on, true, pick === "all" ? "" : ` on ${projectName(pick)}`), queuedLine(pick === "all" ? null : pick)),
       state.refreshed === null ? null : ui.section("Everyone else", { cls: "ag-off", n: off.length || "" }, h("div", { class: "box" }, off.length
@@ -227,7 +238,7 @@ export function agentPages(app) {
     return ui.screen({ at: "page", up: UP, title: w.name, aside: h("span", { class: "o-st", dataset: { tone: st.tone, t: st.t } }, ui.dot(st), st.text), sub: [
         h("p", null, knownProjects().some((p) => p.key === w.project) ? h("a", { href: projectHref(w.project) }, projectName(w.project)) : w.project, w.role.toLowerCase() === w.name.toLowerCase() ? "" : ` · ${w.role}`, " · on ", lapLink(w.laptop)), flagsOf(w)] }, {
       attrs: { dataset: { worker: w.id } },
-      banners: [cutBanner(), quiet ? ui.banner("quiet", `${w.laptop} stopped reporting`, [["This is its last report, from ", ago(state.laptops.get(w.laptop).at), "."]], { act: h("a", { href: "#laptops" }, "Laptops →") }) : null],
+      banners: [cutBanner(), quiet ? ui.banner("quiet", `${w.laptop} stopped reporting`, [["This is its last report, from ", ago(state.laptops.get(w.laptop).at), "."]], { act: h("a", { href: "#laptops" }, "Laptops", ui.icon("arrow")) }) : null],
       body: [h("div", { class: "dt" }, cut ? null : asksOf(w), context(w), spent(w), doing(w, cut || quiet))],
     });
   }
@@ -245,7 +256,7 @@ export function agentPages(app) {
   /** What waits on an answer, first: his own leads to Needs you, its lead's is whole here with Allow and Deny. */
   function asksOf(w) {
     return asksFor(w).map((p) => (p.tier === "human"
-      ? h("a", { class: "dt-ask", href: `#needs/${p.id}`, onclick: () => state.whole.add(permId(p)) }, ui.mark("waiting", "l"), h("span", { class: "dt-w" }, h("b", null, "Waits on you"), " for ", lasting(p.created_at)), " ", h("span", { class: "dt-q" }, permText(p)), " ", h("span", { class: "btn go" }, "Answer →"))
+      ? h("a", { class: "dt-ask", href: `#needs/${p.id}`, onclick: () => state.whole.add(permId(p)) }, ui.mark("waiting", "l"), h("span", { class: "dt-w" }, h("b", null, "Waits on you"), " for ", lasting(p.created_at)), " ", h("span", { class: "dt-q" }, permText(p)), " ", h("span", { class: "btn go" }, "Answer"))
       : h("section", { class: "dt-lead a-detail" }, askOf(w, p), h("div", { class: "actions groups" }, h("span", { class: "grp" },
         // A question can be answered or denied, never allowed: the router refuses it.
         p.kind === "question" ? null : button("Allow", "primary", (b) => act(p.laptop, { kind: "answer", request: p.id, decision: "allow" }, b)),
@@ -272,7 +283,7 @@ export function agentPages(app) {
     const k = (n) => Math.round(n / 1000), grew = start === null ? 0 : k(now) - k(start), end = saidAt(w), cut = cutOff();
     const took = lengthOf(end - (p?.timed ? p.pts[0].x : Date.parse(w.started_at)));
     return ui.section("Context", { cls: "dt-c", level: 3 },
-      h("div", { class: "dt-f" }, start === null ? h("span", null, "where it started isn’t known") : fig(fmtTokens(start), "at the start"), " ", h("span", { "aria-hidden": "true" }, "→"), " ", fig(fmtTokens(now), cut ? `at ${stClock(new Date(end).toISOString())}` : isQuiet(w) ? "at its last report" : "now", toneOf(now)), " ",
+      h("div", { class: "dt-f" }, start === null ? h("span", null, "where it started isn’t known") : fig(fmtTokens(start), "at the start"), " ", ui.icon("arrow"), " ", fig(fmtTokens(now), cut ? `at ${stClock(new Date(end).toISOString())}` : isQuiet(w) ? "at its last report" : "now", toneOf(now)), " ",
         h("span", { class: "dt-g" }, start === null ? null : `${grew < 0 ? "−" : "+"}${Math.abs(grew)}k in ${took}`,
           cut || isQuiet(w) || w.grew_10m === undefined ? null : w.grew_10m === null ? ", too early to say if it grows fast" : isFast(w) ? [start === null ? "" : ", ", h("em", null, `${fmtTokens(w.grew_10m)} of it in the last 10 min`)] : null)),
       h("div", { class: "lc", dataset: { worker: w.id } }),
@@ -306,7 +317,7 @@ export function agentPages(app) {
       fact("Started", w.started_at ? stClock(w.started_at) : "not known", w.calls ? `, ${plural(w.calls, "call")} so far` : null),
       fact("Waiting request", past ? "Not known" : asks.length ? asks.map((p, i) => [i ? "; " : null, p.tier === "human" ? h("a", { href: `#needs/${p.id}` }, "On you") : `On ${waitsOnName(w)}`, ", ", age(p.created_at)]) : "None")),
     spawnedLine(w),
-    w.remote_url ? h("a", { class: "btn rc", href: w.remote_url, target: "_blank", rel: "noopener" }, "Open in Remote Control ↗") : h("p", { class: "dt-n" }, "It has no Remote Control link."),
+    w.remote_url ? h("a", { class: "btn rc", href: w.remote_url, target: "_blank", rel: "noopener" }, "Open in Remote Control", ui.icon("out")) : h("p", { class: "dt-n" }, "It has no Remote Control link."),
     // Only by his own hand, and never beside Deny (spec, BOB-4 as built).
     past ? null : h("div", { class: "actions" },
       button("Stop", "danger", (b) => act(w.laptop, { kind: "stop", worker: w.id }, b, `Stop ${w.name} (${w.id})? It is interrupted, then ended.`)),

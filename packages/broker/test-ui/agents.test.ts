@@ -154,6 +154,31 @@ describe("a line per running agent on the Overview (BOB-375 c1; AC 4, 17)", () =
 });
 
 describe("the Agents screen (BOB-375 c2; AC 16, 17)", () => {
+  it("its band says how many run and how many runs wait for the run slot, only while that is known (BOB-404)", async () => {
+    const say = () => text(".band .band-s"), slots = (queued: number) => ({ supervisor: { ...(snapshot([]) as { supervisor: object }).supervisor, slots: { size: 1, busy: 1, queued, holders: [] } } });
+    await shows("#agents", laptop("mbp-1", [agent(), agent({ id: "w_2", name: "Toad" })], slots(1)));
+    expect(say()).toBe("2 running, 1 waiting for the run slot");
+    await shows("#agents", laptop("mbp-1", [agent()], slots(0)));
+    expect(say()).toBe("1 running");
+    await shows("#agents", laptop("mbp-1"));
+    expect(say()).toBe("None running");
+    await shows("#agents", laptop("mbp-1"), laptop("mini-1", [agent()], slots(3), 38));
+    expect(view().querySelector(".band .band-s")).toBeNull();
+  });
+
+  it("and says nothing of it cut off, or before the laptops are read", async () => {
+    await shows("#agents", laptop("mbp-1", [agent()]));
+    expect(text(".band .band-s")).toBe("1 running");
+    FakeSocket.last.dispatchEvent(new Event("close"));
+    vi.setSystemTime(NOW + 20 * 60_000);
+    await settle(1100);
+    $("conn").dataset["state"] = "down";
+    await settle(100);
+    expect(view().querySelector(".band .band-s")).toBeNull();
+    await unread("#agents");
+    expect(view().querySelector(".band .band-s")).toBeNull();
+  });
+
   const run = (name: string, min: number, over: Record<string, unknown> = {}) => ({ id: `w_${name}`, agent: name, role: name.toLowerCase(), laptop: "mbp-1", model: "opus", effort: "high", started_at: iso(min + 30), ended_at: iso(min), outcome: "done", outcome_reason: null, tokens: tok(M), ...over });
 
   it("lists those running first, with tokens against the usual, then every other agent by when it was last on", async () => {
@@ -176,7 +201,7 @@ describe("the Agents screen (BOB-375 c2; AC 16, 17)", () => {
       ["Peach", "BobNet", "mbp-1", "last on 3 d ago BOB-188 design 1"], ["Toad", "BobNet", "mbp-1", "last on 9 d ago outside a session"], ["Kamek", "Helix", "ubu1", "not on in the last 14 days"],
     ]);
     // Laptops and rules from the foot, Efficiency from the head.
-    expect([view().lastElementChild!.getAttribute("href"), text(".lap-l b"), text('.p-top a[href="#efficiency"]')]).toEqual(["#laptops", "Laptops and rules", "Efficiency"]);
+    expect([view().lastElementChild!.getAttribute("href"), text(".lap-l b"), text('.p-top a[href="#efficiency"]')]).toEqual(["#laptops", "Laptops and rules", "Efficiency How much work came back"]);
     // One project's.
     await click([...view().querySelectorAll(".seg.projects button")].find((b) => b.textContent === "Helix"));
     expect([text("#running"), texts("#others b")]).toEqual(["No agent is running on Helix. One shows here as soon as it starts.", ["Piet", "Kamek"]]);
@@ -221,12 +246,12 @@ describe("an agent's page (BOB-375 c3; AC 6, 7)", () => {
     expect([text(".pg .back"), text(".p-h"), text(".o-st"), text(".pg-h p")]).toEqual(["Agents", "Luigi", "waits on you", "BobNet · engineer · on mbp-1"]);
     expect(flags()).toEqual([["context", "warn", "context over 150k"], ["growth", "warn", "growing fast, +46k in 10 min"]]);
     expect([...view().querySelectorAll(".dt > *")].map((x) => x.className.split(" ")[0])).toEqual(["dt-ask", "dt-lead", "dt-c", "dt-t", "dt-i"]);
-    expect([text(".dt-ask"), view().querySelector(".dt-ask")!.getAttribute("href")]).toEqual(["Waits on you for 6 min Luigi wants Bash: git push Answer →", "#needs/r_1"]);
+    expect([text(".dt-ask"), view().querySelector(".dt-ask")!.getAttribute("href")]).toEqual(["Waits on you for 6 min Luigi wants Bash: git push Answer", "#needs/r_1"]);
     expect(texts(".dt-lead button")).toEqual(["Allow", "Deny"]);
-    expect(text(".dt-c .dt-f")).toBe("24k at the start → 164k now +140k in 1 h, 46k of it in the last 10 min".replace("24k at", "24kat").replace("164k now", "164know"));
+    expect(text(".dt-c .dt-f")).toBe("24k at the start 164k now +140k in 1 h, 46k of it in the last 10 min".replace("24k at", "24kat").replace("164k now", "164know"));
     // No usual for an engineer: the board's rows are by role.
     expect(facts()).toEqual({ Task: "BOB-359 build B, BOB-375: The Agents part of the Overview", "Last checkpoint": "B · story 3 of 4 · tests green 14 min ago", "Model, effort": "Opus 5.5, high", Started: "09:59, 214 calls so far", "Waiting request": "On you, 6 min; On Mario, 6 min" });
-    expect([view().querySelector(".rc")!.getAttribute("href"), text(".rc")]).toEqual(["https://claude.ai/code/x", "Open in Remote Control ↗"]);
+    expect([view().querySelector(".rc")!.getAttribute("href"), text(".rc")]).toEqual(["https://claude.ai/code/x", "Open in Remote Control"]);
     expect(view().querySelector(".dt dd a")!.getAttribute("href")).toBe("#feature/bobnet/BOB-359");
     expect(view().textContent).not.toContain("$");
   });
@@ -276,7 +301,7 @@ describe("an agent's page (BOB-375 c3; AC 6, 7)", () => {
     expect([text(".dt-g"), text(".dt-c .dt-n"), text(".o-st")]).toEqual(["+47k in 7 min", "Call by call: mbp-1’s supervisor doesn’t send the times yet.", "working"]);
     report("mbp-1", snapshot([worker({ ctx: [60_000, 71_000], context: 71_000, calls: 900 })]));
     await settle();
-    expect([text(".dt-c .dt-f"), texts(".lc .ax").slice(-2)]).toEqual(["where it started isn’t known → 71know", ["call 899", "call 900"]]);
+    expect([text(".dt-c .dt-f"), texts(".lc .ax").slice(-2)]).toEqual(["where it started isn’t known 71know", ["call 899", "call 900"]]);
   });
 
   it("says when it is too early to tell its growth, and draws a context past 200k whole", async () => {
@@ -338,8 +363,8 @@ describe("an agent's page (BOB-375 c3; AC 6, 7)", () => {
 
   it("on a quiet laptop shows its last report as that, with nothing to press that wouldn't arrive", async () => {
     await shows("#agent/Luigi@mini-1", laptop("mbp-1"), laptop("mini-1", [agent({ started_at: iso(110) })], {}, 38));
-    expect([text(".o-st"), text(".pg .banner"), facts()["Waiting request"], view().querySelectorAll(".pg button").length]).toEqual(["not known", "mini-1 stopped reportingThis is its last report, from 38 min ago.Laptops →", "Not known", 0]);
-    expect([text(".dt-c .dt-f"), ...texts(".lc .ax").slice(-1)]).toEqual(["24kat the start → 90kat its last report +66k in 1 h 11 min", "10:22"]);
+    expect([text(".o-st"), text(".pg .banner"), facts()["Waiting request"], view().querySelectorAll(".pg button").length]).toEqual(["not known", "mini-1 stopped reportingThis is its last report, from 38 min ago.Laptops", "Not known", 0]);
+    expect([text(".dt-c .dt-f"), ...texts(".lc .ax").slice(-1)]).toEqual(["24kat the start 90kat its last report +66k in 1 h 11 min", "10:22"]);
   });
 
   it("one that isn't running says so and when it was last on, a link to that session; before the laptops are read, that they are being read", async () => {

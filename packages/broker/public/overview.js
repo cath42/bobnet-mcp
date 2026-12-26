@@ -151,7 +151,7 @@ export function overviewPage(app) {
     const items = needsItems(), top = items.filter((x) => tierOf(x) !== "rest"), rest = items.length - top.length;
     // Behind or not read, what there is shows; how many, or that there is none, isn't said.
     const sure = ov.waits && !pageLate();
-    const foot = (...text) => h("a", { class: "ov-foot", href: "#needs" }, h("span", null, ...text), h("span", { "aria-hidden": "true" }, "→"));
+    const foot = (...text) => h("a", { class: "ov-foot", href: "#needs" }, h("span", null, ...text), ui.icon("right"));
     return ui.section("Needs you", { cls: "ov-needs" }, h("div", { class: "box" },
       top.length ? h("ul", { class: "ov-rows", id: "needs" }, top.map(askRow)) : null,
       !ov.waits ? (boardError() ? ui.failed(couldntWaits, null, { at: "box" }) : ui.reading(undefined, "box", 3))
@@ -234,9 +234,9 @@ export function overviewPage(app) {
     // Read again on the draw each minute's refresh brings.
     if (live() && (svc.projects || ov.rows) && !day.loading && Date.now() - day.last > 55_000) load();
     const down = boardError();
-    return ui.screen({ title: "Overview" }, { banners: down ? boardDown(down) : null, body: [
+    return ui.screen({ title: "Overview", face: week("#usage") }, { banners: down ? boardDown(down) : null, body: [
       h("div", { class: "ov" },
-        week("#usage"), needs(), problems(),
+        needs(), problems(),
         agentsPart(),
         ui.section("Projects", { cls: "ov-proj" },
           h("div", { class: "plist", id: "plist" }, ov.rows?.length ? ov.rows.map(projectRow)

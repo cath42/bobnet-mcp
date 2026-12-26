@@ -131,7 +131,7 @@ describe("Needs you (BOB-374 c2; AC 2)", () => {
     waits = [wait("Q-3", { since: iso(26 * D) }), wait("Q-9", { project: "bobnet", blocking: true, since: iso(5), holds: { sessions: [], items: ["BOB-9"], releases: [] } })];
     await open("#overview");
     expect(asks()).toEqual([["Q-9", "hold"]]);
-    expect(text(".ov-needs .ov-foot")).toBe("1 more can wait→");
+    expect(text(".ov-needs .ov-foot")).toBe("1 more can wait");
     expect(view().querySelector(".ov-needs .ov-foot")!.getAttribute("href")).toBe("#needs");
     expect(text(".ov-needs")).not.toContain("Q-3 text");
   });
@@ -181,7 +181,7 @@ describe("Needs you (BOB-374 c2; AC 2)", () => {
   it("says nothing holds work up, or that nothing needs him; and neither, nor how many, when that isn't known", async () => {
     waits = [wait("Q-3")];
     await open("#overview");
-    expect(text(".ov-needs .box")).toBe("Nothing holds work up.1 can wait→");
+    expect(text(".ov-needs .box")).toBe("Nothing holds work up.1 can wait");
     waits = [];
     changed("helix");
     await settle();
@@ -193,7 +193,7 @@ describe("Needs you (BOB-374 c2; AC 2)", () => {
     changed("helix");
     await settle();
     expect(asks()).toEqual([["Q-9", "hold"]]);
-    expect(text(".ov-needs .box")).toMatch(/Last updated (just now|\d+ min ago)Everything that needs you→$/);
+    expect(text(".ov-needs .box")).toMatch(/Last updated (just now|\d+ min ago)Everything that needs you$/);
     expect(text(".ov-needs")).not.toMatch(/can wait|Nothing/);
     await open("#overview");
     expect(text(".ov-needs .box")).toBe("What waits on you couldn't be read.");
@@ -380,7 +380,9 @@ describe("the page (BOB-374 c6; AC 9, 12, 14)", () => {
     stuck = [status("bobnet", { ci: [ci("test", 5)] })];
     world.laptops = [laptop("mbp-1", { weekly: weekly(0.62, 122.667) }, [worker({ name: "Luigi", session: "BOB-374 build B" }), worker({ id: "w_q", name: "Yoshi", state: "queued", started_at: null })])];
     await open("#overview");
-    expect(parts()).toEqual(["wk", "ov-needs", "ov-prob", "ov-agents", "ov-proj", "ov-done"]);
+    // The week is on the band, once, and the screen's name there is only read out.
+    expect([view().querySelectorAll(".wk").length, view().querySelectorAll(".band > .wk").length, texts(".band h2"), view().querySelector(".band h2")!.classList.contains("vh")]).toEqual([1, 1, ["Overview"], true]);
+    expect(parts()).toEqual(["ov-needs", "ov-prob", "ov-agents", "ov-proj", "ov-done"]);
     expect(texts(".ov h2")).toEqual(["Needs you", "Problems", "Agents running 1", "Projects", "Done in the last 24 hours"]);
     const all = view().textContent!;
     for (const gone of ["Since your last visit", "caught up", "Status →", "LeadBOB", "PoBOB", "Library", "13", "backlog", "triage"]) expect([gone, all.includes(gone)]).toEqual([gone, false]);
@@ -397,7 +399,7 @@ describe("the page (BOB-374 c6; AC 9, 12, 14)", () => {
     FakeSocket.last.dispatchEvent(new Event("close"));
     vi.setSystemTime(NOW + 10 * 60_000);
     await settle(1100);
-    expect(text(".ov-needs .box")).toBe("Last updated 10 min agoEverything that needs you→");
+    expect(text(".ov-needs .box")).toBe("Last updated 10 min agoEverything that needs you");
     expect(text(".ov-prob")).toBe("ProblemsThis is from 11:00.");
     expect(text(".ov-done")).toBe("Done in the last 24 hoursThis is from 11:00.");
     expect($("problems")).toBeNull();

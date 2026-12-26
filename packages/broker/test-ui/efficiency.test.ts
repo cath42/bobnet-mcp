@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { percent, shareOf } from "../public/efficiency.js";
-import { changed, click, go, open, project, refuse, sent, settle, text, texts, view, world } from "./page.ts";
+import { changed, click, go, iso, open, project, refuse, sent, settle, snapshot, text, texts, view, worker, world } from "./page.ts";
 
 // The Efficiency page (BOB-376; design/BOB-359/spec.md, "Efficiency" and "Efficiency (24)"; ADR 0022 §5), on a fake broker.
 // The clock is held (BOB-381).
@@ -54,15 +54,28 @@ describe("where it opens from (BOB-376 c1)", () => {
     // It is read only when it opens.
     expect(sent("efficiency")).toHaveLength(0);
     await go("#agents");
-    expect([view().querySelector(".p-top > .h-link")!.getAttribute("href"), text(".p-top")]).toEqual(["#efficiency", "AgentsEfficiency"]);
+    expect([view().querySelector(".p-top > .h-link")!.getAttribute("href"), text(".p-top")]).toEqual(["#efficiency", "AgentsNone runningEfficiency How much work came back"]);
+    expect(sent("efficiency")).toHaveLength(0);
     await go("#efficiency");
     expect([text("h2"), text(".pg-h p"), text(".back"), view().querySelector(".back")!.getAttribute("href")]).toEqual(["Efficiency", "How much work came back, by how the agent was set up. Last 30 days, every project.", "Agents", "#agents"]);
     expect([document.querySelector('#tabs [aria-current="page"]')!.textContent, view().classList.contains("wide")]).toEqual(["Agents", true]);
     expect(sent("efficiency").map((f) => f.op)).toEqual([{ op: "efficiency", days: 30 }]);
+    // Read once, its share stands on Agents' band, and isn't asked for again there.
+    await go("#agents");
+    expect([text(".p-top > .h-link"), sent("efficiency").length]).toEqual(["16% Efficiency of tokens went to fixes, 30 days", 1]);
   });
 });
 
 describe("what went to fixes, and the splits (c1, c4)", () => {
+  it("writes a role that is an agent's as the Agents screen writes the agent, in All three too; any other with its capital", async () => {
+    world.laptops = [{ laptop: "mbp-1", at: iso(0), snapshot: snapshot([worker({ id: "w_h", name: "HoWard", role: "howard" })]) }] as typeof world.laptops;
+    reply.by_role[1]!.role = reply.by_setup[0]!.role = "howard";
+    await open("#efficiency");
+    expect(texts(".ef-r b")).toEqual(["HoWard", "Designer", "Architect"]);
+    await pick("All three");
+    expect(texts(".ef-r b")).toContain("HoWard, Opus 5.5, high");
+  });
+
   it("says about how much went to fixes, then a row per role: its runs, share, tokens and the four counts per 10 runs", async () => {
     await open("#efficiency");
     expect(text(".ef-big")).toBe("about 16% of tokens went to fixing what a review sent back: about 44.1M of 273.0M, over 140 runs");
