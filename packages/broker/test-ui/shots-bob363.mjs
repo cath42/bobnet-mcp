@@ -90,20 +90,31 @@ const chooseDone = async (page) => { await page.locator(".seg.filters button", {
 /** Agents once Efficiency was read: its share stands on the band. */
 const readShare = async (page) => { await page.evaluate(() => { location.hash = "#efficiency"; }); await page.locator(".ef-top").waitFor(); await page.evaluate(() => { location.hash = "#agents"; }); await page.waitForTimeout(400); };
 /** The steps' shots: name, address, state, what is done first, and the part of it that is kept when not the page. Four widths, light and dark. */
+const answer = tap('[data-ref="Q-12"] .answer-btn');
+/** A capture the board refuses comes back with his words. */
+const refusedCapture = async (page) => { await page.evaluate(() => { const ask = window.__ask; window.__ask = async (d) => { const f = JSON.parse(d); return f.op?.op === "capture" ? { t: "error", rid: f.rid, code: "secret_detected", message: "it looks like it has a password or a key in it; take that out and send it again" } : ask(d); }; }); await capture(page); };
+/** Capture on a feature, for a bug: everything it can hold. */
+const captureBug = async (page) => { await tap("#capture-open")(page); await page.locator("#capture button", { hasText: "Bug" }).click(); await page.locator("#cap-blocks").check(); await page.waitForTimeout(200); };
 const SHOTS = [
+  // Step 5: Needs you, its states, its forms, what the page asks before it sends, Capture, the toast.
+  ["5-needs", "#needs"], ...["nothing", "reading", "failed", "cut"].map((x) => [`5-needs-${x}`, "#needs", x]), ["5-needs-open", "#needs", "", async (page) => { for (const x of [".l-t", ".edits summary", ".ctx-row button"]) await tap(`[data-ref="Q-12"] ${x}`)(page); }, '[data-ref="Q-12"]'],
+  ["5-needs-answering", "#needs", "", async (page) => { await answer(page); await page.waitForTimeout(300); await page.locator(".opt-row").nth(1).click(); await page.waitForTimeout(250); }, '[data-ref="Q-12"]'], ["5-needs-permission", "#needs", "", tap('[data-ref="r_1"] .answer-btn')],
+  ["5-needs-patch", "#needs", "patch", tap('[data-ref="r_3"] .answer-btn'), '[data-ref="r_3"]'], ["5-needs-patch-all", "#needs", "patch", async (page) => { await tap('[data-ref="r_3"] .answer-btn')(page); await tap('[data-ref="r_3"] .cmd-more')(page); }, '[data-ref="r_3"]'],
+  ["5-asks-allow", "#needs", "", async (page) => { await tap('[data-ref="r_1"] .answer-btn')(page); await page.locator("form.answer textarea").fill("Fine, but not on the live file"); await tap('form.answer button:text-is("Allow")')(page); }, "screen"], ["5-asks-allow-long", "#needs", "patch", async (page) => { await tap('[data-ref="r_3"] .answer-btn')(page); await tap('form.answer button:text-is("Allow")')(page); }, "screen"],
+  ["5-asks-stop", "#agent/Ines@ubu1", "calm", tap('.dt-i button:text-is("Stop")'), "screen"],
+  ["5-capture", "#overview", "", tap("#capture-open"), "screen"], ["5-capture-bug", FEATURE, "", captureBug, "screen"], ["5-capture-refused", "#overview", "", refusedCapture, "screen"], ["5-toast", "#overview", "", capture, "screen"],
   // Step 4: the Overview with the week on its band, Agents, an agent and Efficiency, their states.
   ...["overview", "agents", "efficiency"].map((x) => [`4-${x}`, `#${x}`]), ["4-overview-calm", "#overview", "calm"], ["4-overview-hot", "#overview", "hot"], ["4-overview-quiet-day", "#overview", "none"], ["4-problems-all", "#overview", "", tap(".ov-prob .ov-all"), ".ov-prob"],
   ["4-agents-calm", "#agents", "calm", readShare], ["4-agent", "#agent/Ines@ubu1", "calm"], ["4-agent-waits-on-you", "#agent/Rosa@ubu1", "calm"], ["4-agent-waits-on-lead", "#agent/Marvin@ubu1"], ["4-agent-off", "#agent/Nils@ubu1"], ["4-efficiency-all", "#efficiency/all", "", tap(".ef-l button")],
   ...[["overview", "#overview"], ["agents", "#agents"], ["efficiency", "#efficiency"]].flatMap(([name, hash]) => ["nothing", "reading", "failed", "cut"].map((x) => [`4-${name}-${x}`, hash, x])), ["4-agent-reading", "#agent/Ines@ubu1", "reading"], ["4-agent-cut", "#agent/Ines@ubu1", "cut"],
   // Step 3: every other screen in the new look, its states, what opens over it.
-  ...["needs", "usage", "laptops"].map((x) => [`3-${x}`, `#${x}`]),
+  ...["usage", "laptops"].map((x) => [`3-${x}`, `#${x}`]),
   ...["progress", "roadmap", "features", "triage"].map((x) => [`3-${x}`, `#project/${KEY}/${x}`]), ["3-roadmap-gates", `#project/${KEY}/roadmap/edit`], ["3-triage-gates", `#project/${KEY}/triage/edit`],
   // Where each opens, the chosen one in view; the board drawn anew after the tap.
   ["3-features-done", `#project/${KEY}/features`, "", chooseDone, "screen"], ["3-laptops-top", "#laptops", "", null, "screen"],
   ["3-feature-top", FEATURE, "", null, "screen"], ["3-feature-criteria", FEATURE, "", null, ".crit-list"], ["3-feature-done", "#feature/helix/HLX-38"], ["3-library", "#library/toolshed", "calm"], ...["overview", "architecture", "data", "decisions", "usecases", "ux", "glossary"].map((x) => [`3-library-${x}`, `#library/toolshed/${x}`]),
-  ["3-capture", "#overview", "", tap("#capture-open"), "screen"], ["3-toast", "#overview", "", capture, "screen"], ["3-needs-permission", "#needs", "", tap('[data-ref="r_1"] .answer-btn'), '[data-ref="r_1"]'], ["3-needs-answering", "#needs", "", tap('[data-ref="Q-4"] .answer-btn'), '[data-ref="Q-4"]'],
-  ...[["needs", "#needs"], ["progress", `#project/${KEY}/progress`], ["roadmap", `#project/${KEY}/roadmap`], ["feature", FEATURE], ["laptops", "#laptops"], ["usage", "#usage"]].flatMap(([name, hash]) => ["nothing", "reading", "failed"].map((x) => [`3-${name}-${x}`, hash, x])),
-  ...[["needs", "#needs"], ["progress", `#project/${KEY}/progress`], ["laptops", "#laptops"]].map(([name, hash]) => [`3-${name}-cut`, hash, "cut", null, "screen"]),
+  ...[["progress", `#project/${KEY}/progress`], ["roadmap", `#project/${KEY}/roadmap`], ["feature", FEATURE], ["laptops", "#laptops"], ["usage", "#usage"]].flatMap(([name, hash]) => ["nothing", "reading", "failed"].map((x) => [`3-${name}-${x}`, hash, x])),
+  ...[["progress", `#project/${KEY}/progress`], ["laptops", "#laptops"]].map(([name, hash]) => [`3-${name}-cut`, hash, "cut", null, "screen"]),
 ];
 /** What opens on a tap, and states no other look has: gone through as the shots' are, and kept as no picture. */
 const LOOKED = [["needs-open", "#needs", "", openAsk], ...["two", "four", "five"].map((n) => [`problems-${n}`, "#overview", n])];

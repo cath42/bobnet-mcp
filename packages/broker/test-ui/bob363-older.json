@@ -145,63 +145,6 @@
   ]
  },
  {
-  "what": "tap: span.l-h span.l-t",
-  "example": "\"One map for both harbours, or \" 291×22",
-  "screens": [
-   "#needs",
-   "#needs/A-2",
-   "#needs/A-9",
-   "#needs/Q-12",
-   "#needs/Q-4",
-   "#needs/Q-8?project=helix",
-   "#needs/r_1",
-   "#project/fieldnotes",
-   "#project/harbor",
-   "#project/helix",
-   "#project/toolshed",
-   "1-needs-open",
-   "1-needs-permission",
-   "3-needs-answering",
-   "3-needs-permission"
-  ]
- },
- {
-  "what": "tap: span.l-m a.id",
-  "example": "\"HLX-57\" 47×16",
-  "screens": [
-   "#needs",
-   "#needs/A-2",
-   "#needs/A-9",
-   "#needs/Q-12",
-   "#needs/Q-4",
-   "#needs/Q-8?project=helix",
-   "#needs/r_1",
-   "#project/helix",
-   "1-needs-open",
-   "1-needs-permission",
-   "3-needs-answering",
-   "3-needs-permission"
-  ]
- },
- {
-  "what": "tap: span.needed a",
-  "example": "\"R14\" 22×16",
-  "screens": [
-   "#needs",
-   "#needs/A-2",
-   "#needs/A-9",
-   "#needs/Q-12",
-   "#needs/Q-4",
-   "#needs/Q-8?project=helix",
-   "#needs/r_1",
-   "#project/helix",
-   "1-needs-open",
-   "1-needs-permission",
-   "3-needs-answering",
-   "3-needs-permission"
-  ]
- },
- {
   "what": "tap: td.wide.keep a.id",
   "example": "\"HLX-57\" 52×19",
   "screens": [

@@ -98,13 +98,14 @@ function rowOf(p, bare) {
   if (bare) return { ...base, backlog: { items: 0, bugs: 0, oldest: null } };
   if (p.key === "helix") return { ...base, usual: [{ role: "rosa", kind: "build", tokens: 388 * M, sessions: 9 }, { role: "ines", kind: "build", tokens: 4920 * M, sessions: 3 }, { role: "marvin", kind: "build", tokens: 1.9 * M, sessions: 12 }], release: RELEASES[12], release_number: 13, open: [by(57), by(58)], tracks: TRACKS, next_ready: { ...by(61), title: NEXT }, backlog: { items: 237, bugs: 22, oldest: iso(35 * D) }, no_release: { items: 177, bugs: 16, oldest: iso(35 * D) }, ci: CI };
   if (p.key === "harbor") return { ...base, release: { ...release(4, "A berth for a night", "open"), features: { done: 6, total: 6 } }, next_ready: { ref: "HRB-20", title: "Tides", release: "R5" } };
-  return p.key === "toolshed" ? { ...base, release: { ...release(1, "Lend to a neighbour", "open"), features: { done: 1, total: 5 } }, next_ready: { ref: "TSH-15", title: "Remind who has what", release: "R1" } } : base;
+  // An earlier release waits for its approval while the next goes on.
+  return p.key === "toolshed" ? { ...base, release: { ...release(2, "Lend to a neighbour", "open"), features: { done: 0, total: 3 } }, release_number: 2, done_unclosed: [{ ref: "R1", title: "R1 What is in the shed" }], next_ready: { ref: "TSH-15", title: "Remind who has what", release: "R2" } } : base;
 }
 const shortClose = (c) => c && { need: c.need, summary: c.summary, blockers: c.blockers.length, majors: c.majors.length, sent_back: 0 };
 function pageOf(p, bare) {
   const r = rowOf(p, bare), mine = p.key === "helix" && !bare;
   return {
-    project: p, release: r.release && { ...r.release, number: r.release_number }, done_unclosed: [], waits: [], tracks: r.tracks, lands: mine ? LANDS : [], ci: r.ci, usage: {}, more: {},
+    project: p, release: r.release && { ...r.release, number: r.release_number }, done_unclosed: r.done_unclosed, waits: [], tracks: r.tracks, lands: mine ? LANDS : [], ci: r.ci, usage: {}, more: {},
     sessions: mine ? SESSIONS.map((x) => ({ session: ss(x.feature, x.kind, x.label), feature_title: LONG, started_at: x.started_at, ended_at: x.ended_at, tokens: x.tokens, weighted: x.weighted, unknown: 0, lost: 0, runs: x.runs, close: shortClose(x.close) })) : [],
     other_runs: mine ? many(6, (i) => run(`o_${i}`, AGENTS[i % 5], 200 + i * 300, 100 + i * 300, 0.4, i === 1 ? { outcome: "stopped", outcome_reason: "consult answered" } : {})) : [],
     backlog: { ready: mine ? [{ ref: "HLX-61", title: "x", release: "R13", criteria: 7 }] : [], sessions_estimate: null, no_criteria: mine ? [{ ref: "HLX-62", title: "x" }] : [], triage: { count: mine ? 237 : 0, oldest: null }, release: mine ? { ref: "R13", todo: 7, ready: 1 } : null, thin: false },
@@ -164,9 +165,12 @@ const worker = (id, name, over = {}) => ({ id, name, project: "helix", role: nam
 /** A command with backticks of its own: it is shown as it runs. */
 const COMMAND = "for f in statements/*.csv; do\n  import --keep-going \"$f\" --at `date +%F`\ndone";
 const PENDING = [
-  { id: "r_1", worker_id: "w_r", name: "Rosa", kind: "approval", tool: "Bash", tier: "human", created_at: iso(6), preview: COMMAND.slice(0, 40), ask: { text: COMMAND, cut: false, questions: [] } },
+  { id: "r_1", worker_id: "w_r", name: "Rosa", kind: "approval", tool: "Bash", tier: "human", created_at: iso(6), preview: COMMAND, ask: { text: COMMAND, cut: false, questions: [] } },
   { id: "r_2", worker_id: "w_m", name: "Marvin", kind: "question", tool: "AskUserQuestion", tier: "lead", created_at: iso(42), preview: "Which `encoding`?", ask: { text: "Which `encoding`?", cut: false, questions: [{ header: "Encoding", question: "Which `encoding` when the file says none?", multi: false, options: [{ label: "`utf-8`", description: "What `file` guesses most often" }, { label: "Ask", description: prose(120) }] }] } },
 ];
+/** Over 12 lines, with a patch in it: what `patch` adds, asked by Ines. */
+const PATCH = `git apply --index <<'EOF'\ndiff --git a/config/import.yml b/config/import.yml\n@@ -4,9 +4,11 @@ import:\n   keep_going: true\n-  timeout_minutes: 10\n+  timeout_minutes: 25\n+  report: statements/what-could-not-be-read-in-the-year-that-was-imported-${"0".repeat(40)}.csv\n   encoding: utf-8\n${many(9, (i) => ` line_${i}: \`kept\``).join("\n")}\nEOF\ngit commit -m "Give the import 25 minutes"`;
+const PATCHING = { id: "r_3", worker_id: "w_i", name: "Ines", kind: "approval", tool: "Bash", tier: "human", created_at: iso(3), preview: `${PATCH.slice(0, 399)}…`, ask: { text: PATCH, cut: false, questions: [] } };
 const host = (over = {}) => ({ started_at: iso(3 * D), concurrency: 6, active: 3, queued: 1, load_per_core: 0.84, cpus: 8, platform: "linux", slots: { size: 1, busy: 1, queued: 2, holders: [{ label: "land helix for Rosa", since: iso(3) }] }, ...over });
 const report = (workers, over = {}) => ({ supervisor: host(), weekly: null, pending: [], usage: [], decided: [], workers, ...over });
 const LAPTOPS = [
@@ -191,6 +195,7 @@ const PROBLEMS = { "": { runs: 18, checks: true }, none: { runs: 0, checks: fals
 /**
  * A broker in `state`: "" as on a busy day; "two", "four" and "five" with that many problems; "nothing" on a new account;
  * "hot", the week as it runs out before its reset; "none", a day with no problem at all;
+ * "patch", as on a busy day with a permission for a long command too;
  * "calm", as on a busy day with no laptop quiet, so no banner stands under the band;
  * "reading", which never answers but for the projects; "failed", which refuses every other read, as any does after
  * `fail()`. `ask(frame)` is the frame that answers one of the page's, or null.
@@ -223,7 +228,7 @@ export function world(state = "") {
     }
   }
   /** A laptop's report in `hot`, the week 73% gone, in `none`, where nobody is stalled, and in `calm`. */
-  const asIn = (l) => ({ ...l, snapshot: { ...l.snapshot, weekly: l.snapshot.weekly && state === "hot" ? { ...l.snapshot.weekly, resets_at: iso(-0.27 * 7 * D) } : l.snapshot.weekly, workers: l.snapshot.workers.map((w) => ({ ...w, stalled: w.stalled && state !== "none", tokens: state === "calm" && LARGEST[w.name] ? tok(LARGEST[w.name] * M) : w.tokens })) } });
+  const asIn = (l) => ({ ...l, snapshot: { ...l.snapshot, pending: state === "patch" && l.laptop === "ubu1" ? [...PENDING, PATCHING] : l.snapshot.pending, weekly: l.snapshot.weekly && state === "hot" ? { ...l.snapshot.weekly, resets_at: iso(-0.27 * 7 * D) } : l.snapshot.weekly, workers: l.snapshot.workers.map((w) => ({ ...w, stalled: w.stalled && state !== "none", tokens: state === "calm" && LARGEST[w.name] ? tok(LARGEST[w.name] * M) : w.tokens })) } });
   const dashboard = { now: iso(0), peers: bare ? [] : PEERS, laptops: bare ? [] : LAPTOPS.filter((l) => !["calm", "none"].includes(state) || l.laptop !== "mini-1").map(asIn), boards: [], updates: [], traffic: bare ? [] : TRAFFIC };
   return {
     fail: () => { failing = true; },
