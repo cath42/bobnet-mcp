@@ -175,11 +175,11 @@ describe("a project's page (c3; AC 6, 13)", () => {
     expect(view().querySelector("select.move")).toBeNull();
     await click(view().querySelector(".gates-btn"));
     await go(location.hash);
-    expect([location.hash, view().querySelectorAll("select.move").length, texts(".rel-h .gate button")]).toEqual(["#project/helix/roadmap/edit", 2, ["↑ Earlier", "↓ Later", "Close release"]]);
+    expect([location.hash, view().querySelectorAll("select.move").length, texts(".rel-h .gate button")]).toEqual(["#project/helix/roadmap/edit", 2, ["Earlier", "Later", "Close release"]]);
     await go("#project/helix/features");
     expect([...view().querySelectorAll(".flist.big li")].map((li) => li.getAttribute("data-ref"))).toEqual(["LAND-50", "LAND-49"]);
     await go("#project/helix/triage");
-    expect(texts("table.triage .id")).toEqual(["LAND-91", "LAND-92", "LAND-90"]);
+    expect(texts("ul.triage .id")).toEqual(["LAND-91", "LAND-92", "LAND-90"]);
     await click(view().querySelector(".gates-btn"));
     await go(location.hash);
     expect([location.hash, view().querySelectorAll("select.move").length]).toEqual(["#project/helix/triage/edit", 3]);
@@ -327,14 +327,14 @@ describe("Triage's backlog health (c4; AC 17)", () => {
     items = [...items, { ...(items[0] as object), ref: "LAND-999", type: "bug", status: "Done", blocks_use: true }];
     await open("#project/helix/triage");
     expect(texts(".health .totals div").slice(0, 2)).toEqual(["3backlog items", "1open bugs"]);
-    expect(view().querySelectorAll("table.triage tbody tr")).toHaveLength(3);
+    expect(view().querySelectorAll("ul.triage > li")).toHaveLength(3);
   });
 
   it("says when it can't be read, never none, nor that there is nothing to triage", async () => {
     world.reads["project"] = () => refuse("The board can't be reached");
     await open("#project/helix/triage");
     expect(text(".h-ready")).toBe("What is ready couldn't be read. Retry");
-    expect(view().querySelectorAll("table.triage tbody tr")).toHaveLength(3);
+    expect(view().querySelectorAll("ul.triage > li")).toHaveLength(3);
     world.reads["list"] = () => refuse("The board can't be reached");
     await open("#project/helix/triage");
     expect(text(".banner.down")).toBe("Board unavailableThe board can't be reachedRetry");

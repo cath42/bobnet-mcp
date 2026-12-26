@@ -51,12 +51,14 @@ describe("Features (BOB-185)", () => {
   it("lists BobNet's and Helix's features from the board, open first, then Ready, Draft and Done, the oldest done first (c1, c2)", async () => {
     await open("#features/bobnet");
     expect(refs()).toEqual(["BOB-33", "BOB-121", "BOB-6", "BOB-49", "BOB-35", "BOB-1", "BOB-9"]);
+    // Both open ones have a session open; the first has nobody on it, and names nobody.
+    expect(texts(".flist.big li > .on-t")).toEqual(["going on now", "going on now"]);
     expect(texts(".flist.big .fs")).toEqual([
-      "open 1 of 1 criterion left · R2 One orchestrator",
-      "open 14 of 20 criteria left · Luigi on it · R2 One orchestrator",
-      "ready, 10 criteria to meet · R1 Central backlog view",
-      "ready, 8 criteria to meet · R2 One orchestrator · waits on you: Q-6",
-      "draft, 4 criteria written · Not in a release",
+      "1 of 1 criterion left · R2 One orchestrator",
+      "14 of 20 criteria left · Luigi on it · R2 One orchestrator",
+      "ready · 10 criteria to meet · R1 Central backlog view",
+      "ready · 8 criteria to meet · R2 One orchestrator · waits on you: Q-6",
+      "draft · 4 criteria written · Not in a release",
       "done 14 Nov · R1 Central backlog view",
       "done 17 Nov · R1 Central backlog view",
     ]);
@@ -64,7 +66,7 @@ describe("Features (BOB-185)", () => {
     expect(texts("#tabs [aria-current]", document)).toEqual(["Overview"]);
     await go("#features/helix");
     expect(refs()).toEqual(["LAND-50", "LAND-45"]);
-    expect(text("li[data-ref='LAND-50'] .fs")).toBe("open 6 of 11 criteria left · R2 Edit and audit");
+    expect(texts("li[data-ref='LAND-50'] :is(.on-t, .fs)")).toEqual(["going on now", "6 of 11 criteria left · R2 Edit and audit"]);
     expect(view().textContent).not.toMatch(/no backlog/i);
   });
 

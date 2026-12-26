@@ -23,7 +23,7 @@ const features = [
   feat("BOB-60", "R3", "Draft"),
 ];
 const stands = (ref: string) => {
-  const tr = [...view().querySelectorAll("tr")].find((x) => x.querySelector("a.id")?.textContent === ref)!;
+  const tr = [...view().querySelectorAll("ul.rm > li")].find((x) => x.querySelector("a.id")?.textContent === ref)!;
   return text(".stands", tr);
 };
 const lists = (key: string) => sent("list").filter((f) => f.op!["project"] === key && f.op!["of"] !== "tasks").length;
@@ -48,13 +48,11 @@ beforeEach(() => {
 describe("where a feature stands on the Roadmap (BOB-184)", () => {
   it("says it in words from the feature's own criteria: done when, what is left, what it has (c1, c2)", async () => {
     await open("#roadmap/bobnet");
-    expect(texts("#rel-R2 thead th")).toEqual(["# Feature", "State", "Where it stands"]);
     // Done: the day, whether its criteria are all ticked or not, and never a count.
     expect([stands("BOB-1"), stands("BOB-2"), stands("BOB-44")]).toEqual(["done 14 Nov", "done 16 Nov", "done 22 Nov"]);
     expect(stands("BOB-7")).toBe("done");
-    for (const sel of ["#rel-R1 tbody", "#rel-R2 tr.done"]) expect(view().querySelector(sel)!.textContent).not.toMatch(/\d+ of \d+|not ticked/);
+    for (const sel of ["#rel-R1 ul.rm", "#rel-R2 li.done"]) expect(view().querySelector(sel)!.textContent).not.toMatch(/\d+ of \d+|not ticked/);
     expect(stands("BOB-51")).toBe("6 of 11 criteria and 5 of 14 tasks left");
-    expect([...view().querySelectorAll("#rel-R2 .stands .meter")].map((m) => m.getAttribute("aria-label"))).toEqual(["5 of 11", "6 of 11"]);
     expect([stands("BOB-49"), stands("BOB-54")]).toEqual(["ready · 8 criteria to meet", "ready · 1 criterion to meet"]);
     // BOB-33, a Draft with a session open, reads as open, as its badge says (spec 2.6; Daisy, review E minor 2).
     expect([stands("BOB-33"), stands("BOB-52"), stands("BOB-53")]).toEqual(["5 of 11 criteria left", "draft · 4 criteria written", "draft · no criteria yet"]);
@@ -63,7 +61,8 @@ describe("where a feature stands on the Roadmap (BOB-184)", () => {
 
   it("says a release all done waits for his close, beside Close, and names the current one; a planned one is never current (c3)", async () => {
     await open("#roadmap/bobnet");
-    expect(text("#rel-R1 .gate .warn-t")).toBe("All done: waiting for your close");
+    const chips = () => ["R1", "R2", "R3"].map((r) => texts(`#rel-${r} .rel-h .badge`));
+    expect(chips()).toEqual([["waits for your close"], ["current"], ["planned"]]);
     expect(texts("#rel-R1 .gate button")).toEqual(["Close R1"]);
     expect(view().querySelector("#rel-R2 .gate")).toBeNull();
     expect(texts(".cur-tag")).toEqual(["current"]);
@@ -74,14 +73,49 @@ describe("where a feature stands on the Roadmap (BOB-184)", () => {
     expect(sent("close_release")).toHaveLength(0);
     // Behind Edit your gates: the gates as they were, the words with them, and one Close.
     await go("#roadmap/bobnet/edit");
-    expect(texts("#rel-R1 .gate button")).toEqual(["↑ Earlier", "↓ Later", "Close release"]);
-    expect(text("#rel-R1 .gate .warn-t")).toBe("All done: waiting for your close");
+    expect(texts("#rel-R1 .gate button")).toEqual(["Earlier", "Later", "Close release"]);
+    expect(chips()).toEqual([["waits for your close"], ["current"], ["planned"]]);
     const was = releases.map((r) => r.status);
     releases[1]!.status = "planned";
     changed("bobnet");
     await settle(600);
     expect(view().querySelector(".cur-tag")).toBeNull();
     releases.forEach((r, i) => (r.status = was[i]!));
+  });
+});
+
+describe("the Roadmap's cards (BOB-407)", () => {
+  it("folds what is done and opens it again, a closed release with its goal, and says the year of another year", async () => {
+    const was = [...releases], had = [...features];
+    releases.unshift(rel("R0", "R0 Before the board", "closed", 1, 1, { goal: "Everything in one place", closed_at: "2025-11-03T12:00:00.000Z" }));
+    features.push(feat("BOB-0", "R0", "Done"), ...["BOB-70", "BOB-71", "BOB-72"].map((ref) => feat(ref, "R2", "Done")));
+    try {
+      await open("#roadmap/bobnet");
+      expect(text("#rel-R0 .rel-h .badge")).toBe("closed 3 Nov 2025");
+      const fold = (r: string) => view().querySelector(`#rel-${r} .fold button`) as HTMLButtonElement, state = (r: string) => [fold(r).textContent, fold(r).getAttribute("aria-expanded"), view().querySelectorAll(`#rel-${r} li.done`).length];
+      expect([state("R0"), view().querySelector("#rel-R0 .rel-goal"), text("#rel-R0")!.includes("BOB-0")]).toEqual([["1 feature", "false", 0], null, false]);
+      expect(state("R2")).toEqual(["4 done, numbers 1, 8 to 10", "false", 0]);
+      await click(fold("R0"));
+      await click(fold("R2"));
+      expect([state("R0"), text("#rel-R0 .rel-goal"), state("R2")]).toEqual([["1 feature", "true", 1], "Everything in one place", ["4 done, numbers 1, 8 to 10", "true", 4]]);
+      await click(fold("R0"));
+      await click(fold("R2"));
+      expect([state("R0")[2], state("R2")[2]]).toEqual([0, 0]);
+    } finally {
+      releases.splice(0, releases.length, ...was);
+      features.splice(0, features.length, ...had);
+    }
+  });
+
+  it("says in its own words a feature in progress or in review that no session is open on", async () => {
+    const had = [...features];
+    features.push(feat("BOB-80", "R3", "In Progress"), feat("BOB-81", "R3", "In Review"));
+    try {
+      await open("#roadmap/bobnet");
+      expect(["BOB-80", "BOB-81"].map((ref) => text(`#rel-R3 li[data-ref="${ref}"] > .muted`))).toEqual(["in progress, nobody on it now", "in review"]);
+    } finally {
+      features.splice(0, features.length, ...had);
+    }
   });
 });
 
@@ -97,7 +131,7 @@ describe("what a roadmap reads (BOB-184 c6; Toad, review D minor 2)", () => {
     await go("#roadmap/bobnet");
     await settle(600);
     expect(overviews()).toBe(1);
-    expect(text("#rel-none .counts-line")).toContain("3 backlog items");
+    expect(text("#rel-none .counts-line")).toContain("3 items in triage");
     const shown = lists("bobnet");
     changed("bobnet");
     await settle(600);
@@ -178,5 +212,22 @@ describe("a Roadmap whose first read failed (Daisy, review E minor 18)", () => {
     await settle(600);
     expect(view().querySelector(".banner.down")).toBeNull();
     expect(text(".bar-row .muted")).toBe("3 releases · 11 features");
+  });
+
+  it.each(["roadmap", "features", "triage"])("read once and failed again, %s keeps what it had and says from when", async (tab) => {
+    const all = world.reads.list!, list = (op: Op) => (op["of"] === "backlog" ? { items: [], cursor: null } : all(op));
+    world.reads.list = list;
+    await open(`#project/bobnet/${tab}`);
+    await settle(300);
+    const refs = texts("#view .flist .id");
+    world.reads.list = () => refuse("D1 is down");
+    changed("bobnet");
+    await settle(700);
+    expect(text(".banner.down")).toMatch(/^The board couldn't be read againWhat is shown is from \d\d:\d\d\. D1 is downRetry$/);
+    expect(texts("#view .flist .id")).toEqual(refs);
+    world.reads.list = list;
+    await click(view().querySelector(".banner.down button"));
+    await settle(600);
+    expect(view().querySelector(".banner.down")).toBeNull();
   });
 });

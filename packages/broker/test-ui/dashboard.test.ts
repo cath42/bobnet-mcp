@@ -545,17 +545,20 @@ describe("the roadmap from the board, and Casper's gates (BOB-7)", () => {
     await lists();
     const sections = [...view().querySelectorAll("section.release")];
     expect(sections.map((s) => s.querySelector(".rel-h b")!.textContent)).toEqual(["R1 Central backlog view", "R2 Start a session", "R3 Old", "Not in a release"]);
-    expect(sections.map((s) => s.querySelector(".rel-h .n")?.textContent ?? null)).toEqual(["1", "2", "3", null]);
     const r1 = sections[0]!;
     expect(r1.textContent).toContain("5 of 6 features done");
-    expect(r1.textContent).toContain("2 backlog items");
-    expect(r1.querySelector("tr.fold")!.textContent).toBe("5 done (1–5): show them");
-    const open = r1.querySelector("tr.is-open")!;
+    expect(r1.textContent).toContain("2 items in triage");
+    expect(r1.querySelector(".fold")!.textContent).toBe("5 done, numbers 1 to 5");
+    expect(r1.querySelector(".fold button")!.getAttribute("aria-expanded")).toBe("false");
+    const open = r1.querySelector("li.is-open")!;
     expect(open.textContent).toContain("BOB-7");
-    expect(open.textContent).toContain("open · nobody on it now");
+    expect(open.textContent).toContain("going on now");
+    // Nobody is on it: nobody is named.
+    expect(open.textContent).not.toContain("on it");
     expect(open.querySelector(".stands")!.textContent).toBe("7 of 10 criteria left");
-    expect(sections[2]!.querySelector(".badge")!.textContent).toBe("closed");
-    expect(sections[2]!.textContent).toContain("Closed, folded: 1 feature. Show them");
+    expect(sections[2]!.querySelector(".badge")!.textContent).toBe("closed 10 Nov");
+    expect(sections[2]!.querySelector(".fold")!.textContent).toBe("1 feature");
+    expect(sections[2]!.querySelector(".fold button")!.getAttribute("aria-expanded")).toBe("false");
     expect(sections[2]!.textContent).not.toContain("BOB-6");
     expect(sections[3]!.querySelector(".ord.unset")).not.toBeNull();
     // Nothing to change until Edit your gates.
@@ -566,10 +569,10 @@ describe("the roadmap from the board, and Casper's gates (BOB-7)", () => {
 
   it("links each feature, counts backlog items per release and in no release, each opening the triage list on it (BOB-3 #6)", async () => {
     const sections = [...view().querySelectorAll("section.release")];
-    expect(sections[0]!.querySelector("tr.is-open a.id")!.getAttribute("href")).toBe("#feature/bobnet/BOB-7");
-    expect(sections[0]!.querySelector(".counts-line")!.textContent).toBe("2 backlog items1 open bugoldest 3\u00a0d");
+    expect(sections[0]!.querySelector("li.is-open a.id")!.getAttribute("href")).toBe("#feature/bobnet/BOB-7");
+    expect(sections[0]!.querySelector(".counts-line")!.textContent).toBe("2 items in triage, 1 bug, the oldest 3\u00a0d");
     const none = sections[3]!;
-    expect(none.querySelector(".counts-line")!.textContent).toBe("3 backlog items1 open bugoldest 5\u00a0d");
+    expect(none.querySelector(".counts-line")!.textContent).toBe("3 items in triage, 1 bug, the oldest 5\u00a0d");
     expect(none.querySelector(".counts-line a")!.getAttribute("href")).toBe("#project/bobnet/triage");
   });
 
@@ -580,7 +583,7 @@ describe("the roadmap from the board, and Casper's gates (BOB-7)", () => {
     FakeSocket.last.frame({ t: "board_changed", project: "bobnet", seq: 71, refs: [] });
     await lists(releases, features.filter((f) => f.release !== null));
     expect(view().querySelector("#rel-none")!.textContent).toContain("No features out of a release.");
-    expect(view().querySelector("#rel-none .counts-line")!.textContent).toContain("3 backlog items");
+    expect(view().querySelector("#rel-none .counts-line")!.textContent).toContain("3 items in triage");
     FakeSocket.last.frame({ t: "board_changed", project: "bobnet", seq: 72, refs: [] });
     await lists();
   });
@@ -611,10 +614,10 @@ describe("the roadmap from the board, and Casper's gates (BOB-7)", () => {
     const land22 = feat("BOB-22", "R1", "Done", { title: "Tracts through the write path", progress: { checked: 3, total: 138 } });
     FakeSocket.last.frame({ t: "board_changed", project: "bobnet", seq: 73, refs: [] });
     await lists(releases, [...features, land22]);
-    (view().querySelector("#rel-R1 tr.fold button") as HTMLElement).click();
+    (view().querySelector("#rel-R1 .fold button") as HTMLElement).click();
     await settle();
-    const row = [...view().querySelectorAll("#rel-R1 tr")].find((tr) => tr.querySelector("a.id")?.textContent === "BOB-22")!;
-    expect(row.querySelector(".badge")!.textContent).toBe("done");
+    const row = [...view().querySelectorAll("#rel-R1 li")].find((li) => li.querySelector("a.id")?.textContent === "BOB-22")!;
+    expect(row.querySelector<HTMLElement>(".mk")!.dataset["t"]).toBe("done");
     expect(row.querySelector(".stands")!.textContent).toBe("done");
     expect(row.textContent).not.toContain("138");
     await go("#feature/bobnet/BOB-22");
@@ -738,11 +741,13 @@ describe("the roadmap from the board, and Casper's gates (BOB-7)", () => {
     const closed = [...releases, rel("R4", "R4 Empty", "closed", 0, 0)];
     FakeSocket.last.frame({ t: "board_changed", project: "bobnet", seq: 72, refs: [] });
     await lists(closed, features);
-    expect(view().querySelector("#rel-R3 .rel-h .muted")!.textContent).toBe("1 feature, all done · closed 2026-11-10");
-    expect(view().querySelector("#rel-R4 .rel-h .muted")!.textContent).toBe("No features · closed 2026-11-10");
-    const empty = view().querySelector("#rel-R4 .empty-card")!;
-    expect(empty.textContent).toBe("Closed, with no features");
-    expect(view().querySelector("#rel-R4 button")?.textContent ?? "").not.toContain("Closed");
+    expect(view().querySelector("#rel-R3 .rel-h .muted")!.textContent).toBe("1 feature, all done");
+    expect(view().querySelector("#rel-R3 .rel-h .badge")!.textContent).toBe("closed 10 Nov");
+    expect(view().querySelector("#rel-R4 .rel-h .muted")!.textContent).toBe("No features");
+    // Once, and nothing to unfold.
+    expect(view().querySelector("#rel-R4")!.textContent!.match(/no features/gi)).toHaveLength(1);
+    expect(view().querySelector("#rel-R4 .rel-h .badge")!.textContent).toBe("closed 10 Nov");
+    expect(view().querySelector("#rel-R4 [aria-expanded]")).toBeNull();
     expect(view().querySelector("#rel-R1 .rel-h .muted")!.textContent).toBe("5 of 6 features done");
     FakeSocket.last.frame({ t: "board_changed", project: "bobnet", seq: 73, refs: [] });
     await lists();
@@ -757,8 +762,9 @@ describe("the roadmap from the board, and Casper's gates (BOB-7)", () => {
     expect(view().querySelector("#rel-R2 .rel-h .badge")!.getAttribute("data-state")).toBe("planned");
     expect(view().querySelector("#rel-R2 .rel-goal")!.textContent).toBe(goal);
     expect(view().querySelector("#rel-R1 .rel-goal")).toBeNull();
-    expect(view().querySelector("#rel-R4 .empty-card")!.textContent).toBe("Closed, with no features");
-    expect(view().querySelector(".banner.editing")!.textContent).toContain("close or reopen a release: these gates are yours and Peach's. Changes save as you make them and go in the board's history as yours; each has Undo but a reopen (close it again instead). Anything else is a request to Peach.");
+    expect(view().querySelector("#rel-R4 .rel-h .muted")!.textContent).toBe("No features");
+    expect(view().querySelector("#rel-R4 [aria-expanded]")).toBeNull();
+    expect(view().querySelector(".banner.editing")!.textContent).toContain("Move a feature to another release, change the order of releases, close or reopen one. It saves as you go, as yours. Each can be undone but a reopen: close it again. Anything else is a request to Peach.");
     expect(view().querySelector(".note")!.textContent).toContain("the order of releases is yours and Peach's.");
     // The goal is in the head, so a phone puts it above the gates (BOB-184 c5).
     expect(view().querySelector("#rel-R2 .rel-h > .rel-goal")).not.toBeNull();
@@ -888,7 +894,7 @@ describe("triage and capture (BOB-8)", () => {
     for (const f of pending("list")) reply(f, f.op["of"] === "releases" ? { releases, total: releases.length, cursor: null } : { items: its, total: its.length, cursor: null });
     await settle();
   };
-  const rows = () => [...view().querySelectorAll("table.triage tbody tr:not(.fold)")];
+  const rows = () => [...view().querySelectorAll("ul.triage > li")];
 
   it("lists a project's backlog items, bugs first then oldest, 25 rows then Show all, with the totals", async () => {
     await go("#triage/bobnet");
@@ -903,19 +909,19 @@ describe("triage and capture (BOB-8)", () => {
     const r = rows();
     expect(r).toHaveLength(25);
     expect(r.map((x) => x.querySelector(".id")!.textContent).slice(0, 4)).toEqual(["BOB-105", "BOB-102", "BOB-130", "BOB-129"]);
-    expect(r[0]!.textContent).toContain("bug · blocks use");
+    expect(r[0]!.textContent).toContain("bug, blocks use");
     // A parent hint is one muted line under Casper's words, or under the title; the ref links to its feature (spec: BOB-8 as built 1).
-    const subs = (x: Element) => [...x.querySelectorAll("td.wide .sub")].map((s) => s.textContent);
-    expect(subs(r[0]!)).toEqual(["Casper: “Login fails on a phone. Twice today.”", "Parent hint: BOB-7"]);
-    expect(subs(r[2]!)).toEqual(["Parent hint: BOB-2"]);
+    const subs = (x: Element) => [...x.querySelectorAll(".sub")].map((s) => s.textContent);
+    expect(subs(r[0]!)).toEqual(["Casper: “Login fails on a phone. Twice today.”", "may belong to BOB-7"]);
+    expect(subs(r[2]!)).toEqual(["may belong to BOB-2"]);
     expect(r[2]!.querySelector(".sub a")!.getAttribute("href")).toBe("#feature/bobnet/BOB-2");
     expect(subs(r[1]!)).toEqual([]);
     expect(r[0]!.querySelector(".sub")!.textContent).toBe("Casper: “Login fails on a phone. Twice today.”");
     expect(r[0]!.textContent).toContain("6\u00a0d");
     expect(r[1]!.querySelector(".badge")!.textContent).toBe("bug");
     expect(r[1]!.textContent).toContain("R1");
-    expect(r[2]!.textContent).toContain("none");
-    const fold = view().querySelector("table.triage tr.fold button") as HTMLButtonElement;
+    expect(r[2]!.textContent).toContain("no release");
+    const fold = view().querySelector(".tri .fold button") as HTMLButtonElement;
     expect(fold.textContent).toBe("Show all 30");
     fold.click();
     expect(rows()).toHaveLength(30);
