@@ -156,6 +156,35 @@ describe("a session's card (BOB-186 c2, c3)", () => {
     expect(rows(0)[0]![3]).toBe("1.4M so far");
   });
 
+  // Until BOB-406 Progress listed the runs too, and these four were tested there.
+  it("a running run its laptop says nothing of has no report; a worker the board has no run of yet runs too; a quiet laptop is marked on a running run only", async () => {
+    const on = { ended_at: null, outcome: null, tokens: tok(0), weighted: 0, calls: 0, ctx: [] };
+    sessions = [session("build", "B", 90, null, [run("w_9", "Luigi", on), run("w_gone", "Marvin", { ...on, laptop: "ubu1" }), run("w_u", "Bill", { laptop: "ubu1" })])];
+    world.laptops = [{ laptop: "mbp-1", at: iso(0), snapshot: snapshot([worker({ id: "w_9", session: "BOB-51 build B", tokens: tok(7e5) }), worker({ id: "w_new", name: "Calvin", role: "qa", session: "BOB-51 build B", tokens: tok(1e5) })]) }];
+    await open("#feature/bobnet/BOB-51");
+    const said = (name: string) => rows(0).find((r) => r[0]!.startsWith(name))!;
+    expect([said("Marvin").slice(2), said("Calvin")]).toEqual([["running", "no report"], ["Calvin qa", "opus · high", "running", "100k so far"]]);
+    world.laptops = [...world.laptops, { laptop: "ubu1", at: iso(14), snapshot: snapshot([worker({ id: "w_gone", name: "Marvin", session: "BOB-51 build B" })]) }];
+    await open("#feature/bobnet/BOB-51");
+    const who = [...step(0).querySelectorAll(".runs-t .who-at")].map((x) => x.textContent);
+    expect([who.find((x) => x!.startsWith("Marvin")), who.find((x) => x!.startsWith("Bill"))]).toEqual(["Marvin@ubu1 · no report 14\u00a0min", "Bill@ubu1"]);
+  });
+
+  it("usage couldn't be read: a running run's tokens are raw, and say so, until it is", async () => {
+    localStorage.setItem("bobnet.weigh", "1");
+    sessions = [session("build", "B", 90, null, [run("w_9", "Luigi", { ended_at: null, outcome: null, tokens: tok(0), weighted: 0, calls: 0, ctx: [] })])];
+    world.laptops = [{ laptop: "mbp-1", at: iso(0), snapshot: snapshot([worker({ id: "w_9", session: "BOB-51 build B", tokens: tok(1.4e6) })]) }];
+    const was = world.reads["usage"]!;
+    world.reads["usage"] = () => refuse("The board's database isn't answering.");
+    await open("#feature/bobnet/BOB-51");
+    await settle(400);
+    expect(rows(0)[0]![3]).toBe("1.4M raw so far");
+    world.reads["usage"] = was;
+    await open("#feature/bobnet/BOB-51");
+    await settle(400);
+    expect(rows(0)[0]![3]).toBe("2.8M so far");
+  });
+
   it("links a review's evidence: its findings, and the reports and shots its close names; no other session's", async () => {
     await open("#feature/bobnet/BOB-51");
     expect(link(0, "Review evidence")).toBeUndefined();
