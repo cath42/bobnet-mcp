@@ -886,7 +886,7 @@ button.sp-row:hover { background: color-mix(in srgb, var(--k) 8%, var(--surface)
 .prog .prel .card { padding: var(--s4) var(--s4) var(--s2); } .prel .rel-line { overflow-wrap: anywhere; }
 .prog .prel .card > :is(p, .bones) { border: 0; padding-inline: 0; } .prog .prel .card > .pj-0 { padding: 8px 14px; margin: var(--s2) 0; }
 /* The release's features: a row is one link, its id too. */
-.prog .flist li { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr) 18px; gap: 0 var(--s3); align-items: start; padding: 11px var(--s4); }
+.prog .flist li { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr) 18px; gap: 0 var(--s3); align-items: start; align-content: center; min-height: 44px; padding: 11px var(--s4); }
 .prog .flist .mk { margin-top: 2px; } .prog .flist li > :not(.mk, .go) { grid-column: 2; min-width: 0; } .prog .flist .go { grid-area: 1 / 3 / span 3; align-self: center; width: 18px; height: 18px; color: var(--idle-fill); }
 .ft-l { font: var(--t-strong); overflow-wrap: anywhere; } .prog .flist :is(.id, .ft) { font: inherit; min-height: 0; } .prog .flist .id { position: relative; z-index: 1; display: inline-block; margin-right: 6px; color: var(--brand); } .prog .flist .id::after { content: ""; position: absolute; inset: -13px 0; }
 .prog .flist .ft { display: inline; color: var(--text); text-decoration: none; } .prog .flist .ft::after { content: ""; position: absolute; inset: 0; } .prog .flist li:hover { background: var(--hover); } .prog .flist li.done .ft { font-weight: 450; }
@@ -904,10 +904,10 @@ button.sp-row:hover { background: color-mix(in srgb, var(--k) 8%, var(--surface)
 .ended { list-style: none; margin: 0; padding: 0; }
 .ended li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 1px var(--s3); align-items: start; padding: 11px var(--s4); } .ended .mk { grid-row: span 2; align-self: center; }
 .ended .e-t { font: var(--t-strong); } .ended .e-t b { font-weight: inherit; } .ended :is(.e-t, .e-m) { min-width: 0; overflow-wrap: anywhere; } .ended time { font: var(--t-small); color: var(--muted); white-space: nowrap; }
-.ended .e-m { grid-column: 2 / -1; font: var(--t-small); } .ended .e-m .id { position: relative; margin-right: 5px; } .ended .e-m .id::after { content: ""; position: absolute; inset: -13px -4px; } .ended .e-m .done-t { color: inherit; } .ended .e-m .bad-t { font-weight: 600; }
-@media (max-width: 759px) { .prog .flist li, .lt, .ended li, .prog .ci-row { padding-block: 9px; } .lt-m { column-gap: 10px; } .prog .ci-st { grid-column: 1 / -1; } .prog .ci-link { grid-row: 1; margin-block: -4px; } .prog .card > button.all, .prog .others > summary { min-height: 44px; } }
+.ended .e-m { grid-column: 2 / -1; font: var(--t-small); } .ended .e-m .id { position: relative; margin-right: 5px; } .ended .e-m .id::after { content: ""; position: absolute; inset: -14px -4px; } .ended .e-m .done-t { color: inherit; } .ended .e-m .bad-t { font-weight: 600; }
+@media (max-width: 759px) { .prog .flist li { padding-block: 11px 8px; } .lt, .ended li, .prog .ci-row { padding-block: 9px; } .lt-m { column-gap: 10px; } .prog .ci-st { grid-column: 1 / -1; } .prog .ci-link { grid-row: 1; margin-block: -4px; } .prog .card > button.all, .prog .others > summary { min-height: 44px; } }
 /* Fourteen days as one picture, a link to Usage. */
-.puse .card { padding: var(--s4); } .prog .puse .card > * { border: 0; padding-inline: 0; } .prog .puse .card > p { padding-block: 0; } .puse .u-retry { justify-self: start; margin: var(--s2) 0; }
+.puse .card { padding: var(--s4); } .prog .puse .card > :not(button) { border: 0; padding-inline: 0; } .prog .puse .card > p { padding-block: 0; } .puse .u-retry { justify-self: start; margin: var(--s2) 0; }
 .prog .puse .u-sum { font: var(--t-body); color: var(--muted); } .u-sum b { margin-right: 4px; font: 700 28px/1.1 var(--font); letter-spacing: -.03em; color: var(--text); }
 .spark { display: flex; align-items: flex-end; gap: 4px; height: 84px; margin-top: var(--s3); border-bottom: 1px solid var(--line-2); }
 .spark i { flex: 1; min-width: 0; border-radius: 3px 3px 0 0; background: var(--brand); opacity: .85; } .spark i.now { opacity: 1; background: repeating-linear-gradient(135deg, var(--brand) 0 3px, color-mix(in srgb, var(--brand) 45%, var(--surface)) 3px 6px); } .spark:hover i { opacity: 1; }
