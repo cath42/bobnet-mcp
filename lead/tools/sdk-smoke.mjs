@@ -2,7 +2,7 @@
 // Run it after each pin move (BOB-353, BOB-358): node lead/tools/sdk-smoke.mjs
 // It runs two short haiku turns on the subscription, in a scratch folder.
 import { createRequire } from "node:module";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -11,6 +11,7 @@ const req = createRequire(new URL("../../packages/supervisor/package.json", impo
 const { query, tool, createSdkMcpServer } = await import(pathToFileURL(req.resolve("@anthropic-ai/claude-agent-sdk")).href);
 
 const cwd = mkdtempSync(join(tmpdir(), "sdk-smoke-"));
+process.on("exit", () => rmSync(cwd, { recursive: true, force: true })); // also when it fails
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ANTHROPIC_|CLAUDE|BOBNET_)/.test(k)));
 const seen = { hook: [], asked: [], tool: 0 };
 
