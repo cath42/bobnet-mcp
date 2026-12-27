@@ -33,7 +33,7 @@ export function listed(all) {
 
 /** On the dashboard's own helpers and state. */
 export function efficiencyPage(app) {
-  const { h, ui, state, workers, svc, keptRead, keptReply, unread, cutBanner, render, setPath, hashPath, viewName, projectName, modelLabel, fmtTokens, plural, clock } = app;
+  const { h, ui, state, workers, svc, keptRead, keptReply, unread, cutBanner, render, setPath, hashPath, viewName, projectName, modelLabel, fmtTokens, plural, readWhen } = app;
   /** A role as the Agents screen writes it, where an agent of that name is known; else with a capital. */
   const role = (r) => [...workers(), ...state.peers].find((a) => a.name.toLowerCase() === r.role.toLowerCase())?.name ?? cap(r.role), model = (r) => (r.model ? modelLabel(r.model) : "default model"), effort = (r) => r.effort ?? "default effort";
   /** Per split: its button, its column's head, the read's rows, what a row is called, and what several are. */
@@ -127,7 +127,7 @@ export function efficiencyPage(app) {
     if (r.error && !e && r.code === "bad_frame") return ui.empty("What went to fixes isn’t known: this BobNet doesn’t send it yet.");
     return [
       cutBanner(),
-      r.error ? ui.failed("Efficiency couldn’t be read", e ? `${r.error} What shows is from ${clock(new Date(r.read).toISOString())}.` : r.error, { retry: () => { read(true); render(); } }) : null,
+      r.error ? ui.failed("Efficiency couldn’t be read", e ? `${r.error} What shows is from ${readWhen(r.read)}.` : r.error, { retry: () => { read(true); render(); } }) : null,
       e ? (e.total.runs ? [h("div", { class: "ef-first" }, top(e.total), unnamed(e.unattributed, e.total)), split(e), notes(e)] : none(e)) : r.error ? null : ui.reading("Reading what went to fixes…", "page", 0, [118, 130, 130, 130, 130]),
     ];
   }

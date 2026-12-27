@@ -14,9 +14,9 @@ const FIRST = { asks: 4, sessions: 8, checks: 6, lands: 6, settled: 6 };
 export function projectPages(app) {
   const {
     h, ui, button, state, svc, ov, library, drawing, holdingAsks, tabs, workers, running, keptRead, usageRead, usageTz, render, loadOverview, loadRoadmap, roadmapOf,
-    unread, noProjects, boardError, staleBanners, cutOff, cutBanner, knownProjects, shortName, poOf, plural, releaseName, whereStands, onFeature,
+    unread, noProjects, boardError, staleBanners, cutOff, cutBanner, fromWords, readWhen, knownProjects, shortName, poOf, plural, releaseName, whereStands, onFeature,
     whoNames, ranName, featureHref, featLink, runningOf, needsItems, needItem, ciRow, cutLine, whole, settledOf, sessionKey, stepName, span, lasting,
-    clock, stClock, details, localDay, dayStart, brokerNow, wordDay, fmtTokens, tokensWord, usageSoFar, usageFigures, weighSwitch,
+    stClock, details, localDay, dayStart, brokerNow, wordDay, fmtTokens, tokensWord, usageSoFar, usageFigures, weighSwitch,
     runOutcome, runFigure, runTokens, workerTokens, withLive, toSession, upTo2, nobodyOn,
   } = app;
 
@@ -94,7 +94,7 @@ export function projectPages(app) {
   const onward = (el, foot) => { if (foot) el.append(foot); return el; };
   /** In a card: that nothing is there, that it is read, that it couldn't be, and that what shows is from before. */
   const none = (title, ic) => ui.empty(title, null, { at: "card", ic }), wait = (words) => ui.reading(words, "card", 3), broken = (title) => ui.failed(title, null, { at: "card" });
-  const behind = (words, at) => ui.dated(`${words} couldn't be read again. This is from ${clock(new Date(at).toISOString())}.`);
+  const behind = (words, at) => ui.dated(`${words} couldn't be read again. ${fromWords(at)}`);
   /** The first of a list, and Show all while there are more. */
   function firstOf(id, list, n, what) {
     if (state.open.has(id) || list.length <= n) return [list, null];
@@ -110,7 +110,7 @@ export function projectPages(app) {
     return [
       // Cut off, the page says so once, above.
       r.error && !(page && cutOff()) ? ui.failed(page ? "The board couldn't be read again" : "The board couldn't be read",
-        page ? `${r.error} Its release, sessions and lands are from ${clock(new Date(r.read).toISOString())}.` : `${r.error} Its release, sessions and lands aren't shown.`, { retry }) : null,
+        page ? `${r.error} Its release, sessions and lands are from ${readWhen(r.read)}.` : `${r.error} Its release, sessions and lands aren't shown.`, { retry }) : null,
       // In one column in this order; from 960 px the release and the lists beside the rest (style.css, .prog).
       h("div", { class: "prog" },
         h("div", { class: "prog-release" }, releaseCard(key, page, reading), nothingReady(p, page)),
@@ -282,7 +282,7 @@ export function projectPages(app) {
   function usageCard(key, u) {
     const series = u.reply && usageSoFar(u.reply, key), days = u.reply?.days, to = `#usage/${key}`;
     const retry = button("Retry", "u-retry", () => { usageRead(key, PAGE_DAYS, true); render(); });
-    const down = u.error ? [series ? ui.dated(`Usage couldn't be read again. This is from ${clock(new Date(u.read).toISOString())}.`, "text") : ui.failed("Usage couldn't be read.", u.error, { at: "text" }), retry] : null;
+    const down = u.error ? [series ? ui.dated(`Usage couldn't be read again. ${fromWords(u.read)}`, "text") : ui.failed("Usage couldn't be read.", u.error, { at: "text" }), retry] : null;
     const name = (...kids) => card("puse", "Usage", `last ${PAGE_DAYS} days`, null, down, ...kids, weighSwitch(), h("a", { class: "more-t", href: to }, "Each day, session and agent", ui.icon("arrow")));
     if (!series) return name(down ? null : u.reply ? none("Its usage isn't known.", "usage") : wait("Reading usage…"));
     const { vals, total } = usageFigures(series, days), max = Math.max(...vals, 1);
@@ -302,7 +302,7 @@ export function projectPages(app) {
     return h("p", { class: "h-ready", dataset: { none: String(!n) } },
       // Its disc stands before the words (style.css).
       h("span", null, n ? [h("b", null, `${plural(n, "feature")} ready`), " to start"] : h("b", { class: "warn-t" }, "Nothing is ready to start"), bare ? `, ${bare} without criteria` : "",
-        r.error ? h("span", { class: "muted" }, ` (as of ${clock(new Date(r.read).toISOString())}; it couldn't be read again)`) : null),
+        r.error ? h("span", { class: "muted" }, ` (as of ${readWhen(r.read)}; it couldn't be read again)`) : null),
       h("a", { href: tabHref(key, "features") }, "Features"), n ? ui.mark("done", "s") : ui.caution());
   }
 

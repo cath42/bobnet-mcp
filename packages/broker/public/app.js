@@ -393,12 +393,12 @@ async function loadFeature(key, ref) {
     ]);
     // A read for each session, ten seconds for the longest feature: what is there already is drawn meanwhile.
     if (!feats.get(id)?.item) {
-      feats.set(id, { item: got.item, history: got.history ?? [], tasks, sessions: null, at: Date.now(), error: null });
+      feats.set(id, { item: got.item, history: got.history ?? [], tasks, sessions: null, at: brokerNow(), error: null });
       if (viewName() === "feature") scheduleRender();
     }
     const sessions = await Promise.all(got.item.sessions.map(({ feature, kind, label }) => boardOp({ op: "get", project: key, session: { feature, kind, label }, ctx: true }).then((r) => r.session)));
     sessions.sort((a, b) => a.started_at.localeCompare(b.started_at));
-    feats.set(id, { item: got.item, history: got.history ?? [], tasks, sessions, at: Date.now(), error: null });
+    feats.set(id, { item: got.item, history: got.history ?? [], tasks, sessions, at: brokerNow(), error: null });
   } catch (err) {
     feats.set(id, { ...(feats.get(id) ?? { item: null, history: [], tasks: [], sessions: null }), error: err.message });
   } finally {
@@ -2152,8 +2152,10 @@ const waitsBehind = () => ov.at !== null && ov.at < state.welcomed;
 const pageLate = () => cutOff() || !!ov.error || waitsBehind();
 /** When what the board said is from, while that is behind; null when nothing was read. */
 const lateSince = () => (ov.error || waitsBehind() ? ov.at : state.refreshed);
-/** From when a read is that came at `at` on this device's clock, said by the broker's. */
-const fromWords = (at) => `This is from ${at ? stClock(new Date(at - skew).toISOString()) : "before this page opened"}.`;
+/** When a read came that this device's clock stamped `at`, by the broker's: "04:22", "Thu 04:22" from another day (BOB-428). */
+const readWhen = (at) => stClock(new Date(at - skew).toISOString());
+/** From when a read is that came at `at` on this device's clock. */
+const fromWords = (at) => `This is from ${at ? readWhen(at) : "before this page opened"}.`;
 /** From when what the board said is, while that is behind. */
 const lateWords = () => fromWords(lateSince());
 /** What Needs you is up to date with: each laptop that reports, or from when it is while the page itself is behind (spec 2.2; BOB-363 2.4). */
@@ -3736,7 +3738,7 @@ function runTokens(r, w, weights, unknown = "tokens unknown") {
 const library = libraryPages({ h, ui, keptRead, scheduleRender, toast, brokerNow: () => brokerNow(), cutOff: () => cutOff(), ago });
 const pages = projectPages({
   h, ui, button, state, svc, ov, library, drawing, holdingAsks, tabs: { roadmap: viewRoadmap, features: viewFeatures, triage: viewTriage }, workers, running, keptRead, usageRead, usageTz,
-  render, loadOverview, loadRoadmap, roadmapOf, unread, noProjects, boardError, staleBanners, cutOff, cutBanner, knownProjects, shortName, poOf, plural, releaseName,
+  render, loadOverview, loadRoadmap, roadmapOf, unread, noProjects, boardError, staleBanners, cutOff, cutBanner, fromWords, readWhen, knownProjects, shortName, poOf, plural, releaseName,
   whereStands, onFeature, whoNames, ranName, featureHref, featLink, runningOf, needsItems, needItem, ciRow, cutLine, whole, settledOf, sessionKey, stepName, span, lasting,
   clock, stClock, details, localDay, dayStart, brokerNow, wordDay, fmtTokens, tokensWord, usageSoFar, usageFigures, weighSwitch, runOutcome, runFigure, runTokens, workerTokens, withLive,
   upTo2, nobodyOn, toSession: (ss) => (scrollAfter = stepId(ss)),
@@ -3882,11 +3884,11 @@ function rulesSections() {
 // ---------- Who runs: their lines, the Agents screen and an agent's page (agents.js) ----------
 
 const agentViews = agentPages({
-  h, s, ui, button, state, ov, boardOp, scheduleRender, render, endButton, leadButtons, brokerNow, staleReport, cutOff, heardAt, heardWhen, cutBanner, running, workers, workerTokens, pendingAll, knownProjects, projectName, projectHref,
+  h, s, ui, button, state, ov, boardOp, scheduleRender, render, endButton, leadButtons, brokerNow, staleReport, cutOff, heardAt, heardWhen, readWhen, cutBanner, running, workers, workerTokens, pendingAll, knownProjects, projectName, projectHref,
   whoOnly, waitsOnName, sessionOf, declaredStep, sessionLink, refsOf, spawnedLine, queuedLine, askOf, permId, permText, quietLaptops, usageTz, liveLine, callAt, modelLabel, fmtTokens, plural, clock, stClock, ago, age, lasting, efficiencyShare: () => efficiency.shareRead(),
 });
 
-const efficiency = efficiencyPage({ h, ui, state, workers, svc, keptRead, keptReply, unread, cutBanner, render, setPath, hashPath, viewName: () => viewName(), projectName, modelLabel, fmtTokens, plural, clock });
+const efficiency = efficiencyPage({ h, ui, state, workers, svc, keptRead, keptReply, unread, cutBanner, render, setPath, hashPath, viewName: () => viewName(), projectName, modelLabel, fmtTokens, plural, readWhen });
 
 // ---------- The Overview (overview.js), and where a problem on it leads ----------
 

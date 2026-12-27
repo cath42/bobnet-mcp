@@ -29,7 +29,7 @@ export const contextOf = (w) => (w.calls || w.ctx?.length ? w.context ?? w.ctx?.
 /** On the dashboard's own helpers and state. */
 export function agentPages(app) {
   const {
-    h, s, ui, button, state, ov, boardOp, scheduleRender, render, endButton, leadButtons, brokerNow, staleReport, cutOff, heardAt, heardWhen, cutBanner, running, workers, workerTokens, pendingAll, knownProjects, projectName, projectHref,
+    h, s, ui, button, state, ov, boardOp, scheduleRender, render, endButton, leadButtons, brokerNow, staleReport, cutOff, heardAt, heardWhen, readWhen, cutBanner, running, workers, workerTokens, pendingAll, knownProjects, projectName, projectHref,
     whoOnly, waitsOnName, sessionOf, declaredStep, sessionLink, refsOf, spawnedLine, queuedLine, askOf, permId, permText, quietLaptops, usageTz, liveLine, callAt, modelLabel,
     fmtTokens, plural, clock, stClock, ago, age, lasting, efficiencyShare,
   } = app;
@@ -303,7 +303,7 @@ export function agentPages(app) {
         few ? null : h("u", { class: "two", style: `left:${pct(t.usual * TWICE, scale)}` }, at < 0.18 ? null : h("span", null, "twice"))) : null,
       note ? h("p", { class: "dt-n" }, note) : null,
       t.lost ? h("p", { class: "dt-n" }, `${plural(t.lost, "lost run")} in it: ${t.lost === 1 ? "its" : "their"} tokens aren’t known, nor counted here.`) : null,
-      t.known && ov.error ? ui.dated(`From ${clock(new Date(ov.at).toISOString())}: the board couldn’t be read again.`, "figure") : null);
+      t.known && ov.error ? ui.dated(`From ${readWhen(ov.at)}: the board couldn’t be read again.`, "figure") : null);
   }
 
   /** `past`: its laptop is quiet or the page cut off, so nothing pressed here would arrive. */
