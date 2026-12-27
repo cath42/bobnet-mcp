@@ -134,7 +134,10 @@ describe("a day's bar in its sessions (BOB-215)", () => {
     // The rest is the day's 74M less the three's 56M.
     const [c, , , rest] = parts(b);
     expect(rest![1] / c![1]).toBeCloseTo(18 / 21.6, 6);
-    expect([...b.querySelectorAll(".sg")].map((r) => r.getAttribute("fill-opacity"))).toEqual(["1", "0.68", "0.46", "0.26"]);
+    expect([...b.querySelectorAll(".sg")].map((r) => r.getAttribute("fill-opacity"))).toEqual(["1", "0.66", "0.42", "0.34"]);
+    // The rest is grey, not the brand: by its class, which style.css fills.
+    expect([...b.querySelectorAll(".sg")].map((r) => r.classList.contains("rest"))).toEqual([false, false, false, true]);
+    expect(readFileSync(join(import.meta.dirname, "../public/style.css"), "utf8")).toMatch(/\.ugraph \.bar \.sg\.rest \{ fill: var\(--muted\); \}/);
     await weigh("Sonnet-equivalent");
     const w = bar("bobnet", 3);
     expect(parts(w).map(([id]) => id)).toEqual(["BOB-121/build/C", "BOB-121/review/E", "BOB-121/build/D", "rest"]);

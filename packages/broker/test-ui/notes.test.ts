@@ -183,7 +183,7 @@ describe("the page hears nothing (n1, n3)", () => {
   it("Laptops says when it last heard and nothing about now", async () => {
     await open("#laptops");
     const heads = () => texts("h2").slice(0, 3), status = () => [...view().querySelectorAll("#agents tbody tr")].map((r) => [r.querySelector(".dot")!.className, ...[1, 2].map((i) => r.children[i]!.textContent!.replace(/\s/g, " "))]);
-    expect([heads(), text("#laptops .meta")!.includes("up 2 h")]).toEqual([["Laptops and rules", "Laptops", "Agents 2 online of 3"], true]);
+    expect([heads(), text("#laptops .meta")!.includes("up 2 h")]).toEqual([["Laptops and rules", "Laptops", "On BobNet 2 online of 3"], true]);
     expect(status()).toEqual([["dot on", "building", "3 h"], ["dot on", "", "1 h 30 min"], ["dot", "last seen 3 h ago", "–"]]);
     await drop(20);
     expect(heads()).toEqual(["Laptops and rules", "Laptops", "On BobNet 3"]);

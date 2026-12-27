@@ -67,7 +67,7 @@ describe("what a Done feature closed without (BOB-186 c1)", () => {
     expect(text("summary", fold)).toBe("Done 22 Nov, with 2 criteria not ticked");
     expect(texts("li", fold)).toEqual([`AC 1 ${ASK}`, "DoD 1 Seen live Casper sees it with BOB-121"]);
     expect(text(".note", fold)).toBe("BobNet's PO closed it with these open; the board keeps them as they were.");
-    expect(texts(".h-f li")).toEqual(["1 of 3criteria met", "6 of 7tasks done", "2sessions, 4.0M and some unknown"]);
+    expect(texts(".h-f li")).toEqual(["1 of 3criteria met", "6 of 7tasks done", "2sessions, at least 4.0M"]);
     expect(text(".ft-w .stands")).toBe("done 22 Nov");
     expect(text("#feature-head .badge")).toBe("done");
     expect(view().querySelector("#feature-head")!.textContent).not.toMatch(/criteria|183/);
@@ -80,7 +80,7 @@ describe("what a Done feature closed without (BOB-186 c1)", () => {
     await go("#feature/bobnet/BOB-121");
     await settle(400);
     expect(view().querySelector(".unticked")).toBeNull();
-    expect(texts(".h-f li")).toEqual(["1 of 3criteria met", "9 of 14tasks done", "2sessions, 4.0M and some unknown"]);
+    expect(texts(".h-f li")).toEqual(["1 of 3criteria met", "9 of 14tasks done", "2sessions, at least 4.0M"]);
     expect(texts(".crit-list li")).toEqual(["AC 1 The use-case map", "AC 2 The prototype", "DoD 1 Landed"]);
     expect([...view().querySelectorAll(".crit-list li .mark")].map((m) => m.getAttribute("aria-label"))).toEqual(["met", "open", "open"]);
     expect(text(".crits h2")).toBe("Criteria 1 of 3 met");
@@ -615,5 +615,12 @@ describe("the page in the restyle's layout (BOB-408)", () => {
     expect([li(1).classList.contains("cut"), li(1).querySelector(".cr-more")!.getAttribute("aria-expanded")]).toEqual([false, "true"]);
     await open("#feature/bobnet/BOB-51");
     expect(li(1).classList.contains("cut")).toBe(false);
+  });
+});
+
+describe("a feature no session has run on (BOB-409, 21)", () => {
+  it("says so in Sessions, and what comes next once, above", async () => {
+    await open("#feature/bobnet/BOB-44");
+    expect([text(".chain .empty-card b"), view().querySelector("#next"), texts(".next-banner")]).toEqual(["No session has run on this yet", null, [expect.stringContaining("Next")]]);
   });
 });

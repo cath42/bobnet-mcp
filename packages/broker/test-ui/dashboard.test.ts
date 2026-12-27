@@ -185,7 +185,7 @@ describe("Now's parts on the Overview (BOB-5 as built 3)", () => {
 describe("Laptops (BOB-175)", () => {
   it("has the laptops, the agents, the rules and the message log folded; no session updates nor ended workers", async () => {
     await go("#laptops");
-    expect([...view().querySelectorAll("h2")].map((x) => x.textContent!.replace(/ \d.*$/, "").trim())).toEqual(["Laptops and rules", "Laptops", "Agents", "Rules for every project", "Make an agent global admin"]);
+    expect([...view().querySelectorAll("h2")].map((x) => x.textContent!.replace(/ \d.*$/, "").trim())).toEqual(["Laptops and rules", "Laptops", "On BobNet"]);
     const messages = view().querySelector("details.msgs") as HTMLDetailsElement;
     expect(messages.open).toBe(false);
     expect(messages.querySelector("summary")!.textContent).toBe("Messages in the last 24 hours 1");
@@ -292,7 +292,7 @@ describe("Laptops (BOB-175)", () => {
     heartbeat();
     await settle();
     const card = [...$("laptops").children].find((c) => c.textContent!.includes("mbp-2"))!;
-    expect(card.textContent).toContain("no recent report");
+    expect(card.querySelector(".badge")!.textContent).toBe("quiet for 10\u00a0min");
     expect(card.textContent).toContain("1 request waits until it reports again");
     await go("#needs");
     expect(view().querySelector('[data-ref="r_old"]')).toBeNull();
@@ -434,7 +434,7 @@ describe("laptops that stopped reporting, dead requests and a stuck board outbox
     await go("#overview");
     expect(view().querySelector('[data-kind="quiet"]')).toBeNull();
     await go("#laptops");
-    expect(card("mbp-2").querySelector(".badge")!.textContent).toBe("no recent report");
+    expect(card("mbp-2").querySelector(".badge")!.textContent).toBe("quiet for 1\u00a0d");
     expect(card("mbp-2").querySelector(".meta")!.textContent).not.toContain("wait");
   });
 
@@ -829,7 +829,7 @@ describe("the roadmap from the board, and Casper's gates (BOB-7)", () => {
     const rule = (agent: string, over: Record<string, unknown> = {}) => ({ project: "*", agent, laptop: "mbp-1", role: "backup", read: true, items: "none", fields: [], sessions: false, questions: false, admin: false, ...over });
     // Laptops has drawn them before: what it asked then is answered, and a change reads them again.
     for (const f of FakeSocket.last.sent.filter((x) => (x["op"] as { op?: string } | undefined)?.op === "grants")) reply(f as never, { grants: [] });
-    await go("#laptops");
+    await go("#rules");
     if (!pending("grants").length) FakeSocket.last.frame({ t: "board_changed", project: "bobnet", seq: 2, refs: [] });
     const read = pending("grants").at(-1);
     expect(read!.op).toEqual({ op: "grants", project: "bobnet" });
@@ -904,7 +904,7 @@ describe("triage and capture (BOB-8)", () => {
     expect(asked).toEqual([["releases", "bobnet"], ["backlog", "bobnet"]]);
     await lists();
     expect([...view().querySelectorAll(".totals div")].map((d) => d.textContent)).toEqual([
-      "30backlog items", "2open bugs", "31\u00a0doldest", "17\u00a0dmedian age", "5captured this week",
+      "30to triage", "2open bugs", "31\u00a0doldest", "17\u00a0dmedian age", "5captured this week",
     ]);
     expect(view().querySelector(".totals .hot")!.textContent).toBe("2open bugs");
     const r = rows();

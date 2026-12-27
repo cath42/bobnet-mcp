@@ -84,9 +84,8 @@ describe("links, old and new (c2; AC 15)", () => {
     ["#project/helix/library", "#library/helix"], ["#project/helix/library/decisions", "#library/helix/decisions"],
     ["#project/helix/library/data/My%20view/a%2Fb", "#library/helix/data/My%20view/a%2Fb"],
     ["#feature/LAND-50", "#feature/helix/LAND-50"], ["#feature/BOB-4", "#feature/bobnet/BOB-4"], ["#feature/helix", "#project/helix/features"],
-    ["#rules", "#laptops"],
   ];
-  const STAND = ["#overview", "#agents", "#needs", "#needs/Q-7", "#usage", "#usage/helix", "#project/helix/progress", "#project/helix/roadmap", "#project/helix/roadmap/edit", "#project/helix/features", "#project/helix/triage", "#project/helix/triage/edit", "#library/helix", "#library/helix/decisions", "#feature/helix/LAND-50", "#laptops"];
+  const STAND = ["#overview", "#agents", "#needs", "#needs/Q-7", "#usage", "#usage/helix", "#project/helix/progress", "#project/helix/roadmap", "#project/helix/roadmap/edit", "#project/helix/features", "#project/helix/triage", "#project/helix/triage/edit", "#library/helix", "#library/helix/decisions", "#feature/helix/LAND-50", "#laptops", "#rules"];
 
   it.each(LINKS)("%s goes to %s", async (from, to) => {
     await open(from);
@@ -145,7 +144,13 @@ describe("links, old and new (c2; AC 15)", () => {
   it("the laptops, the agents and the rules are still reached, from the header and from Agents", async () => {
     await open("#overview");
     await go($("conn").getAttribute("href")!);
-    expect(texts("h2").map((t) => t.replace(/ \d.*$/, "").trim())).toEqual(["Laptops and rules", "Laptops", "Agents", "Rules for every project", "Make an agent global admin"]);
+    const heads = () => texts("h2").map((t) => t.replace(/ \d.*$/, "").trim());
+    expect(heads()).toEqual(["Laptops and rules", "Laptops", "On BobNet"]);
+    // The rules by a tap on their tab.
+    const tab = [...view().querySelectorAll<HTMLAnchorElement>(".p-tabs a")].find((a) => a.textContent === "Rules")!;
+    await click(tab);
+    await settle();
+    expect([location.hash, heads(), text('.p-tabs [aria-current="page"]')]).toEqual(["#rules", ["Laptops and rules", "Rules for every project", "Make an agent global admin"], "Rules"]);
     await go("#agents");
     expect([text(".p-h"), view().querySelector(".lap-l")!.getAttribute("href")]).toEqual(["Agents", "#laptops"]);
   });
@@ -314,7 +319,7 @@ describe("Triage's backlog health (c4; AC 17)", () => {
   it("is on top: how many, bugs, their ages, and what is ready to start or lacks criteria", async () => {
     await open("#project/helix/triage");
     expect(view().querySelector(".p-tabs")!.nextElementSibling!.className).toBe("card health");
-    expect(texts(".health .totals div")).toEqual(["3backlog items", "1open bugs", "30 doldest", "20 dmedian age", "1captured this week"]);
+    expect(texts(".health .totals div")).toEqual(["3to triage", "1open bugs", "30 doldest", "20 dmedian age", "1captured this week"]);
     expect(text(".h-ready span")).toBe("Nothing is ready to start, 1 without criteria");
     expect(view().querySelector(".h-ready a")!.getAttribute("href")).toBe("#project/helix/features");
     (page["backlog"] as { ready: unknown[] }).ready = [{ ref: "LAND-52", title: "y", release: "R2", criteria: 3 }];
@@ -326,7 +331,7 @@ describe("Triage's backlog health (c4; AC 17)", () => {
   it("leaves out what is Done: it is no open bug, and nobody's to triage", async () => {
     items = [...items, { ...(items[0] as object), ref: "LAND-999", type: "bug", status: "Done", blocks_use: true }];
     await open("#project/helix/triage");
-    expect(texts(".health .totals div").slice(0, 2)).toEqual(["3backlog items", "1open bugs"]);
+    expect(texts(".health .totals div").slice(0, 2)).toEqual(["3to triage", "1open bugs"]);
     expect(view().querySelectorAll("ul.triage > li")).toHaveLength(3);
   });
 
