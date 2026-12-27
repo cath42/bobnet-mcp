@@ -315,7 +315,7 @@ How many show before Show all is today's: 8 sessions, 6 checks, 6 lands, 6 settl
 Phone, in this order; from 960 the first four at the left (7 twelfths), the rest at the right.
 
 1. **Band:** "‹ ‹BobNet›'s features", the title, "‹BOB-121› in ‹R3 Dashboard revamp›, ‹BobNet›", its state as a disc and word. The head card goes.
-2. **What waits on him**, amber edge, with Answer. Today's "Next" otherwise: a plain row, "Next ‹build C›", to its place in the list.
+2. **What waits on him**, amber edge, with Answer. Today's "Next" otherwise: a plain row, "Next ‹build C›", to its place in the list. **The recorded plan says what is next** (BOB-414, M1): its first planned session; none left and the plan final, "‹Peach›'s acceptance"; without a plan, the usual order.
 3. **Where it stands:** criteria met, tasks done, sessions and their tokens, as three figures. With the tokens of some run unknown: "sessions, at least ‹178.9M›", since the sum is then a floor; which session it is, its own row says. With none known: "sessions, tokens unknown". Under them **BOB-373's drawing of its sessions**, from the same function, fed by the item's `track` (the read has it already), on `--surface` instead of `--sunk`, with its sentence.
 
 | The feature is | Drawing | Sentence |
