@@ -80,10 +80,10 @@ export function projectPages(app) {
     if (!at?.key) return ui.screen({ up: ["#overview", "Overview"], title: "Projects" }, { body: [noProjects()] });
     const { key, section } = at, p = knownProjects().find((x) => x.key === key), name = p?.name ?? key, title = `${name}'s library`;
     document.title = `${name} library${section ? ` · ${section}` : ""} · BobNet`;
-    const others = svc.projects?.length > 1 ? h("span", { class: "seg projects" }, svc.projects.map((q) =>
-      h("button", { type: "button", "aria-pressed": String(q.key === key), onclick: () => (location.hash = libHref(q.key, section)) }, q.name))) : null;
-    const head = { at: "bar", up: [projectHref(key), name], title, sub: p ? library.asOf(key) : null, aside: others, flat: true };
-    return p ? ui.screen(head, { over: staleBanners(), banners: cutBanner(), body: library.view(p) }) : ui.screen(head, { body: [unknown(key)] });
+    const others = svc.projects?.length > 1 ? h("div", { class: "bar-row lib-of" }, h("span", { class: "seg projects", role: "group", "aria-label": "Whose library" }, svc.projects.map((q) =>
+      h("button", { type: "button", "aria-pressed": String(q.key === key), onclick: () => (location.hash = libHref(q.key, section)) }, q.name)))) : null;
+    const head = { at: "bar", up: [projectHref(key), name], title, sub: p ? library.asOf(key) ?? (library.waits(key) ? h("span", { class: "fresh" }, "Reading the library…") : null) : null };
+    return p ? ui.screen(head, { over: [others, staleBanners()], banners: cutBanner(), body: library.view(p) }) : ui.screen(head, { over: others, body: [unknown(key)] });
   }
 
   // ---------- Progress ----------

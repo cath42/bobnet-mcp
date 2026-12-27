@@ -9,6 +9,8 @@
 
   /* The sizes by name, for a rule that keeps its own weight. */
   --z-label: 12px; --z-small: 13.5px; --z-body: 15px; --z-head: 17px; --z-figure: 22px; --z-title: 26px; --z-hero: 34px;
+  /* Between the steps: code, a link beside a heading, a button, a field and a page of the library, the name BobNet, a dialog's name. */
+  --z-code: 13px; --z-link: 14px; --z-btn: 14.5px; --z-read: 16px; --z-name: 20px; --z-dialog: 21px;
   /* Type: eight steps, each with its line. Figures are proportional: the font's tabular 1 has a slab and looks like another typeface. Tabular only where digits line up in a column (.num). */
   --t-hero: 700 var(--z-hero)/1.08 var(--font);   /* the one figure or verdict a screen is about */
   --t-title: 700 var(--z-title)/1.15 var(--font);  /* a screen's name */

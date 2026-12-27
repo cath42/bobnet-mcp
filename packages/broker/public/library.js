@@ -30,10 +30,13 @@ const HOLDS = {
   ux: "One card per feature: its screens and states, its prototype, and the owner's verdict with its date.",
   glossary: "Terms in users' words, A to Z.",
 };
+/** Each section's icon (BOB-363 2.3). */
+const ICON = { overview: "book", architecture: "agents", data: "table", decisions: "flag", usecases: "person", ux: "pencil", glossary: "words" };
 /** A card section's noun, one and many (spec §6, §9). */
+const SECTIONS = Object.keys(ICON);
 const NOUN = { decisions: ["decision", "decisions"], usecases: ["use case", "use cases"], ux: ["card", "cards"] };
 /** Status pills (spec §9): what each of the standard's values means; anything else is shown as written, with "?". */
-const TONE = { accepted: "ok", agreed: "ok", built: "ok", approved: "ok", proposed: "warn", draft: "warn", "in review": "warn", "changes asked": "warn",
+const TONE = { accepted: "ok", agreed: "ok", built: "ok", approved: "ok", proposed: "warn", draft: "mute", "in review": "warn", "changes asked": "warn",
   superseded: "mute", rejected: "mute", deprecated: "mute", retired: "mute" };
 /** A library may be behind main once its last check is this old, by the broker's clock (ADR 0015 §5). */
 const BEHIND_MS = 2 * 3600e3;
@@ -142,7 +145,7 @@ export function libraryPages(app) {
     const doc = h("div", { class: "doc" });
     const mdit = markdown();
     if (!mdit) {
-      doc.append(md.error ? ui.failed(`The text couldn't be shown: ${md.error}`, null, { at: "lib-text" }) : reading());
+      doc.append(md.error ? ui.failed(`The text couldn't be shown: ${md.error}`, null, { at: "text" }) : reading());
       return { doc, toc: [], diagrams: 0 };
     }
     // markdown-it escapes everything (html off); an aligned cell's style becomes a class, which the CSP allows.
@@ -191,7 +194,7 @@ export function libraryPages(app) {
   function itemText(text) {
     const doc = h("div", { class: "doc" });
     const mdit = markdown();
-    if (!mdit) return doc.append(md.error ? ui.failed(`The text couldn't be shown: ${md.error}`, null, { at: "lib-text" }) : reading()), doc;
+    if (!mdit) return doc.append(md.error ? ui.failed(`The text couldn't be shown: ${md.error}`, null, { at: "text" }) : reading()), doc;
     const parsed = new DOMParser().parseFromString(`<body>${mdit.render(text).replace(/ style="text-align:(left|right|center)"/g, ' class="al-$1"')}</body>`, "text/html").body;
     for (const a of parsed.querySelectorAll("a[href]")) {
       if (/^https?:\/\//i.test(a.getAttribute("href"))) {
@@ -331,7 +334,7 @@ export function libraryPages(app) {
     const ps = problemsIn(read, lib, sid);
     if (!ps.length) return null;
     const label = sid ? `${plural(ps.length, "problem")} in ${sectionsOf(read).find((s) => s.id === sid).label}` : `${plural(ps.length, "problem")} with the library standard`;
-    return h("details", { class: "probs", open: open || null, id: sid ? null : "problems" }, ui.summary(label),
+    return h("details", { class: "probs", open: open || null, id: sid ? null : "problems" }, ui.summary(ui.icon("alert"), label),
       h("ul", null, ps.map((x) => h("li", null, ext(ghBlob(lib, x.path, x.line ? `L${x.line}` : null), h("code", null, x.path.replace(/^library\//, "")), x.line ? ` line ${x.line}` : "", lib.github ? " ↗" : ""), `: ${x.message}`))),
       h("p", { class: "muted" }, "Its owner fixes the file on main; ", guide(), " has the rules and templates."));
   }
@@ -353,7 +356,7 @@ export function libraryPages(app) {
     const retry = () => { libraryRead(key, true); scheduleRender(); };
     if (!read.reply) {
       if (read.error) return [ui.failed("The library couldn't be read", read.error, { retry })];
-      return [skeleton()];
+      return [skeleton(r.section)];
     }
     const lib = read.reply.library;
     noteMoved(key, name, lib);
@@ -423,10 +426,12 @@ export function libraryPages(app) {
     }, 0);
   }
 
-  function skeleton() {
-    return h("div", { class: "lib" }, h("div", { class: "lib-rail" }, h("div", { class: "skel" }, h("i"), h("i"), h("i"), h("i"), h("i"), h("i"), h("i"))),
-      h("div", { class: "doc-page wide" }, ui.reading("Reading the library…", "card"),
-        h("div", { class: "lib-tiles" }, [1, 2, 3, 4, 5, 6].map(() => h("div", { class: "card lib-tile skel" }, h("i"), h("i"))))));
+  /** The shape of what comes: the seven tiles, or the sections beside a page. */
+  function skeleton(section) {
+    const words = "Reading the library…", bars = (n) => Array.from({ length: n }, () => h("i"));
+    if (!section) return h("div", { class: "lib home", role: "status" }, h("span", { class: "vh" }, words), h("div", { class: "lib-tiles", "aria-hidden": "true" }, SECTIONS.map(() => h("div", { class: "card lib-tile skel" }, bars(3)))));
+    return h("div", { class: "lib" }, h("div", { class: "lib-rail" }, h("div", { class: "secs-pick skel", "aria-hidden": "true" }, bars(1)), h("div", { class: "secs-nav skel", "aria-hidden": "true" }, bars(8))),
+      h("div", { class: "doc-page paper" }, ui.reading(words, "card")));
   }
 
   /** The rail and the page: the seven sections in the standard's order (spec §5), a missing one muted with who writes it. */
@@ -442,14 +447,14 @@ export function libraryPages(app) {
     const pick = h("button", { type: "button", class: "secs-pick", "aria-expanded": "false", onclick: () => {
       const on = rail.classList.toggle("open");
       pick.setAttribute("aria-expanded", String(on));
-    } }, h("span", null, h("span", { class: "muted" }, "Section: "), sec ? sec.label : "Home"), h("span", { "aria-hidden": "true" }, "▾"));
+    } }, h("span", null, h("span", { class: "muted" }, "Section: "), sec ? sec.label : "Home"), h("span", { class: "vh", "aria-hidden": "true" }, "▾"), ui.icon("down"));
     rail.append(pick, h("div", { class: "lab" }, `${title} library`),
       h("div", { class: "secs-nav" },
-        h("a", { href: libHref(key), "aria-current": !r.section ? "page" : null }, h("span", null, "Home")),
+        h("a", { href: libHref(key), "aria-current": !r.section ? "page" : null }, ui.icon("book"), h("span", null, "Home")),
         sectionsOf(read).map((s) => {
           const ok = written(lib, s.id), n = problemsIn(read, lib, s.id).length;
           return h("a", { href: libHref(key, s.id), class: ok ? null : "missing", "aria-current": sec?.id === s.id ? (r.item && !isDiagram(s.id) ? "true" : "page") : null },
-            h("span", null, s.label, n ? h("span", { class: "pdot", title: plural(n, "problem") }, ` ${n}`) : null), ok ? null : h("small", null, `not written yet · ${s.role}`));
+            ui.icon(ICON[s.id]), h("span", null, s.label, n ? h("span", { class: "pdot", title: plural(n, "problem") }, ` ${n}`) : null), ok ? null : h("small", null, `not written yet · ${s.role}`));
         })),
       h("div", { class: "foot" }, lib.github ? ext(lib.index ? ghTree(lib, "library") : lib.github, lib.index ? "library/ on GitHub ↗" : "Repository ↗") : null, guide("The library standard ↗")));
     // A diagram page folds the rail into its head at every width: the section's name opens the sections, and the
@@ -460,15 +465,15 @@ export function libraryPages(app) {
       fold.prepend(rail);
     }
     const toc = content.toc?.length >= 3 ? h("aside", { class: "lib-toc", "aria-label": "On this page" }, h("div", { class: "lab" }, "On this page"), tocList(content.toc, content.tocHref)) : null;
-    const wrap = h("div", { class: `lib${toc ? " has-toc" : ""}${fold ? " diagram" : ""}` }, fold ? null : rail, h("div", { class: "doc-col" }, content), toc);
+    const wrap = h("div", { class: `lib${toc ? " has-toc" : ""}${fold ? " diagram" : ""}${r.section ? "" : " home"}` }, fold ? null : rail, h("div", { class: "doc-col" }, content), toc);
     if (toc) queueMicrotask(() => spy(wrap));
     wrap.viewer = content.viewer ?? null;
     return wrap;
   }
   const isDiagram = (sid) => sid === "architecture" || sid === "data";
-  /** A folded rail closes on a click outside it, and on Escape, which gives the focus back to its button. */
+  /** The open list of sections closes on a click outside it, and on Escape, which gives the focus back to its button. */
   const closeFolded = (focus) => {
-    for (const r of document.querySelectorAll(".lib-rail.folded.open")) {
+    for (const r of document.querySelectorAll(".lib-rail.open")) {
       r.classList.remove("open");
       const b = r.querySelector(".secs-pick");
       b.setAttribute("aria-expanded", "false");
@@ -476,10 +481,10 @@ export function libraryPages(app) {
     }
   };
   document.addEventListener("click", (e) => {
-    if (!e.target.closest?.(".lib-rail.folded")) closeFolded(false);
+    if (!e.target.closest?.(".lib-rail")) closeFolded(false);
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && document.querySelector(".lib-rail.folded.open")) closeFolded(true);
+    if (e.key === "Escape" && document.querySelector(".lib-rail.open")) closeFolded(true);
   });
   const tocList = (toc, href) => h("ul", null, toc.map((t) => h("li", { class: `h${t.n}` }, h("a", { href: href ? href(t.id) : `#h-${t.id}`, dataset: { h: t.id } }, t.text))));
   /** On a wide screen, On this page marks the section being read. */
@@ -503,20 +508,21 @@ export function libraryPages(app) {
     const tiles = sectionsOf(read).map((s) => {
       const fs = filesOf(lib, s.id), n = problemsIn(read, lib, s.id).length, owner = ownerOf(lib, s);
       if (!fs.length) {
-        return h("a", { class: "card lib-tile missing", href: libHref(key, s.id) }, h("b", null, s.label), h("span", { class: "nw" }, "Not written yet"),
+        return h("a", { class: "card lib-tile missing", href: libHref(key, s.id) }, ui.icon(ICON[s.id]), h("b", null, s.label), h("span", { class: "nw" }, "Not written yet"),
           h("span", { class: "by" }, `the ${s.role}${owner ? `, ${owner},` : ""} writes it`));
       }
-      return h("a", { class: "card lib-tile", href: libHref(key, s.id) }, h("b", null, s.label, n ? h("span", { class: "pdot" }, ` ${plural(n, "problem")}`) : null),
+      return h("a", { class: "card lib-tile", href: libHref(key, s.id) }, ui.icon(ICON[s.id]), h("b", null, s.label, n ? h("span", { class: "pdot" }, ` ${plural(n, "problem")}`) : null),
         h("ul", { class: "gl" }, glance(lib, s)),
         h("span", { class: "by" }, h("span", null, owner ?? s.role), h("span", null, `changed ${dayOf(fs.map((f) => f.changed.date).sort().pop())}`)));
     });
     const k = sectionsOf(read).filter((s) => written(lib, s.id)).length;
     const who = [["product-owner", "product owner"], ["architect", "architect"], ["designer", "designer"]].filter(([w]) => head[w]).map(([w, role]) => `${head[w]}, ${role}`);
     return h("div", { class: "doc-page wide lib-home" },
-      ui.docHead("doc-head", head.title || name, head.tagline ? h("p", { class: "lede" }, head.tagline) : null, who.length ? h("p", { class: "muted who" }, who.join(" · ")) : null),
-      problemList(read, lib, null, true),
       h("div", { class: "lib-tiles" }, tiles),
-      h("p", { class: "lib-how" }, `${k} of 7 sections written. Each is a file or a folder under library/ on ${branchOf(lib)}, the same in every project: `, guide(), ". To change one, ask its owner."));
+      problemList(read, lib, null, true),
+      h("div", { class: "card lib-about" },
+        ui.docHead("doc-head", head.title || name, head.tagline ? h("p", { class: "lede" }, head.tagline) : null, who.length ? h("p", { class: "muted who" }, who.join(" · ")) : null),
+        h("p", { class: "lib-how" }, `${k} of 7 sections written. Each is a file or a folder under library/ on ${branchOf(lib)}, the same in every project: `, guide(), ". To change one, ask its owner.")));
   }
   function glance(lib, s) {
     const tag = (t) => h("span", { class: "k" }, t);
@@ -535,7 +541,7 @@ export function libraryPages(app) {
     return h("div", { class: "doc-page wide lib-home" },
       ui.docHead("doc-head", `${name}'s library`),
       ui.empty(`${name} has no library on ${branchOf(lib)} yet.`, [h("p", null, "A library is seven sections in a ", h("code", null, "library/"), ` folder on main, in the same files in every project. ${name}'s ${branchOf(lib)} at ${sha7(lib.commit)} has none, so each section below is not written yet.`), h("p", null, "Its team writes them from the templates in ", guide(), ". Files elsewhere in the repo aren't read.")], { at: "library", ic: "book" }),
-      h("div", { class: "lib-tiles" }, sectionsOf(read).map((s) => h("a", { class: "card lib-tile missing", href: libHref(key, s.id) }, h("b", null, s.label),
+      h("div", { class: "lib-tiles" }, sectionsOf(read).map((s) => h("a", { class: "card lib-tile missing", href: libHref(key, s.id) }, ui.icon(ICON[s.id]), h("b", null, s.label),
         h("span", { class: "nw" }, "Not written yet"), h("span", { class: "by" }, h("code", null, s.path))))));
   }
   /** A section with no file (0016 §3, 0017 §5): what it holds, who writes it, and where. */
@@ -564,7 +570,7 @@ export function libraryPages(app) {
     if (cards) body = cardList(key, lib, sec, texts, c4);
     else if (sec.id === "glossary") body = glossary(key, read, lib, texts);
     else body = prose(key, read, lib, sec, texts);
-    const el = h("div", { class: `doc-page${body.wide ? " wide" : ""}` }, head, problemList(read, lib, sec.id), body);
+    const el = h("div", { class: `doc-page${body.wide ? " wide" : " paper"}` }, head, problemList(read, lib, sec.id), body);
     el.toc = body.toc;
     el.tocHref = body.tocHref;
     return el;
@@ -608,7 +614,7 @@ export function libraryPages(app) {
   /** A diagram's page: its head, its problems with the standard, then the frame, or why there is none. */
   function modelPage(key, read, lib, sec, head, page, r) {
     const m = MODELS[sec.id], fs = filesOf(lib, sec.id);
-    const el = h("div", { class: "doc-page wide" }, head, problemList(read, lib, sec.id));
+    const el = h("div", { class: "doc-page wide paper" }, head, problemList(read, lib, sec.id));
     const source = h("p", { class: "src-line" }, "Model: ", m.source(lib), ` · ${m.kind} · ${branchOf(lib)} at ${sha7(lib.commit)}`);
     if (fs.some((f) => f.too_large)) {
       el.append(h("div", { class: "vf-fail" }, h("b", null, `This ${m.what} is too large to show here`),
@@ -996,7 +1002,7 @@ export function libraryPages(app) {
       none.hidden = k > 0;
     }
     draw();
-    const el = h("div", { class: "cards-page" }, h("div", { class: "find-bar" }, q, seg, count), holder, none);
+    const el = h("div", { class: "cards-page" }, h("div", { class: "card find-bar" }, h("span", { class: "find-f" }, ui.icon("search"), q), seg, count), holder, none);
     el.wide = true;
     return el;
   }
@@ -1058,13 +1064,13 @@ export function libraryPages(app) {
     const mine = lib.problems.filter((x) => x.kind !== "fetch_failed" && x.path === c.path);
     const meta = metaLine(lib, c, ownerOf(lib, sec));
     const head = h("div", { class: "child-head" }, back, h("span", { class: "eyebrow" }, `${sec.card} ${c.num}`), h("h2", { class: "child-t" }, c.title ?? c.path),
-      mine.length ? h("ul", { class: "probs-in" }, mine.map((x) => h("li", null, x.line ? `Line ${x.line}: ` : "", x.message))) : null,
+      mine.length ? h("ul", { class: "probs-in", "aria-label": "Problems with the library standard" }, mine.map((x) => h("li", null, x.line ? `Line ${x.line}: ` : "", x.message))) : null,
       h("dl", { class: "uc-f wide head-box" }, fields), meta);
     const article = h("article", { class: "doc-body" }, head);
-    const wrap = h("div", { class: "doc-page" }, article);
+    const wrap = h("div", { class: "doc-page paper" }, article);
     if (c.too_large) return article.append(tooLarge(lib, c)), wrap;
     const text = textOf(page, c.path);
-    if (text === null) return article.append(page?.error ? ui.failed(`The card couldn't be read: ${page.error}`, null, { at: "lib-text" }) : reading()), wrap;
+    if (text === null) return article.append(page?.error ? ui.failed(`The card couldn't be read: ${page.error}`, null, { at: "text" }) : reading()), wrap;
     let body = bodyOf(text);
     // Use cases: Given, when and then stand out in the acceptance (spec §9.2).
     if (sec.id === "usecases") body = body.replace(/(\n## Acceptance\s*\n)([\s\S]*?)(?=\n## |$)/, (_, hd, s) => hd + s.replace(/\b(Given|when|then)\b/g, "**$1**"));
@@ -1116,7 +1122,7 @@ export function libraryPages(app) {
       none.hidden = k > 0;
     }
     draw();
-    return h("div", { class: "doc-body gloss" }, metaLine(lib, f), h("div", { class: "find-bar" }, q, count), az, h("dl", { class: "terms" }, rows), none);
+    return h("div", { class: "doc-body gloss" }, metaLine(lib, f), h("div", { class: "find-bar" }, h("span", { class: "find-f" }, ui.icon("search"), q), count), az, h("dl", { class: "terms" }, rows), none);
   }
 
   /** Whether two addresses are one project's architecture, another of its views: the frame moves, the page stays. */
@@ -1125,5 +1131,8 @@ export function libraryPages(app) {
     return at(from) !== null && at(from) === at(to);
   };
 
-  return { route, view, asOf, libraryRead, inPlace, itemText };
+  /** Whether it is being read for the first time. */
+  const waits = (key) => { const { reply, error } = libraryRead(key); return !reply && !error; };
+
+  return { route, view, asOf, waits, libraryRead, inPlace, itemText };
 }

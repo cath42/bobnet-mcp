@@ -32,7 +32,7 @@ const BANNER = {
 const AT = {
   page: ["div", "empty-card"], named: ["div", "empty-card"], library: ["div", "empty-card lib-empty nw-card"], viewer: ["div", "empty-card lib-empty nw-card vf-empty"], cards: ["div", "empty"],
   card: ["p", "muted", "st-empty ok"], box: ["p", "ov-say muted", "ov-say st-empty ok"], group: ["p", "st-empty", "st-empty ok"], feed: ["li", "empty"],
-  health: ["p", "h-ready muted"], figure: ["p", "dt-n"], task: ["div", "t-more muted"], "task-failed": ["div", "t-more warn-t"], text: ["p", "muted"], "lib-text": ["p", "warn-t"], frame: ["p", null], form: ["p", "muted", null, "margin:0"],
+  health: ["p", "h-ready muted"], figure: ["p", "dt-n"], task: ["div", "t-more muted"], "task-failed": ["div", "t-more warn-t"], text: ["p", "muted"], frame: ["p", null], form: ["p", "muted", null, "margin:0"],
 };
 
 /** On the dashboard's own `h`, `s` and `button`. */
@@ -99,7 +99,7 @@ export function piecesOn({ h, s, button }) {
    */
   const empty = (title, say = null, { at = "page", good = false, act = null, ic = "minus" } = {}) => said(at, good, [good ? "done" : "idle", good ? "check" : ic], title, say, act);
   /** Where reading is only its words: a line in a graph's or a form's place. */
-  const BARE = ["figure", "task", "task-failed", "text", "lib-text", "frame", "form", "health", "viewer", "library"];
+  const BARE = ["figure", "task", "task-failed", "text", "frame", "form", "health", "viewer", "library"];
   /** Where the words are seen beside the shape: what can take seconds. */
   const SEEN = ["card"];
   /** It is being read; never how many, or none. `rows`: how many rows of its shape stand there; `blocks`: the heights of whole cards, where those are what comes. */
