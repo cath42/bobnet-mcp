@@ -9,8 +9,9 @@
 
   /* The sizes by name, for a rule that keeps its own weight. */
   --z-label: 12px; --z-small: 13.5px; --z-body: 15px; --z-head: 17px; --z-figure: 22px; --z-title: 26px; --z-hero: 34px;
-  /* Between the steps: code, a link beside a heading, a button, a field and a page of the library, the name BobNet, a dialog's name. */
-  --z-code: 13px; --z-link: 14px; --z-btn: 14.5px; --z-read: 16px; --z-name: 20px; --z-dialog: 21px;
+  /* Between the steps: a count's pill, code, a link beside a heading, a button, a field and a page of the library, a card's large name, the name BobNet, a dialog's name, a screen's long name; figures: a sum, a number, a large one, Efficiency's share. */
+  --z-pill: 12.5px; --z-code: 13px; --z-link: 14px; --z-btn: 14.5px; --z-read: 16px; --z-part: 19px; --z-name: 20px; --z-dialog: 21px; --z-long: 22px;
+  --z-sum: 26px; --z-num: 28px; --z-num-l: 32px; --z-num-xl: 52px;
   /* Type: eight steps, each with its line. Figures are proportional: the font's tabular 1 has a slab and looks like another typeface. Tabular only where digits line up in a column (.num). */
   --t-hero: 700 var(--z-hero)/1.08 var(--font);   /* the one figure or verdict a screen is about */
   --t-title: 700 var(--z-title)/1.15 var(--font);  /* a screen's name */
@@ -30,9 +31,11 @@
   --r-s: 6px; --r-m: 10px; --r-l: 16px; --r-full: 999px;
 
   /* The band: the same in light and dark. */
-  --band: #0a262d; --band-2: #0f3a43; --on-band: #f2f9f8; --on-band-2: #a3c1c5; --band-line: rgb(255 255 255 / .13); --signal: #5ee6cf;
+  --band: #0a262d; --band-2: #0f3a43; --on-band: #f2f9f8; --on-band-2: #a3c1c5; --band-line: rgb(255 255 255 / .13); --signal: #5ee6cf; --signal-ring: rgb(94 230 207 / .18);
   /* In the header: no connection, a quiet laptop; how many wait on him. */
-  --conn-bad: #ff8a80; --pill: #ffb84d; --on-pill: #2b1a00;
+  --conn-bad: #ff8a80; --conn-ring: rgb(255 138 128 / .2); --pill: #ffb84d; --on-pill: #2b1a00;
+  /* What stands on it, by how much white is in it. */
+  --lit-9: rgb(255 255 255 / .09); --lit-10: rgb(255 255 255 / .1); --lit-12: rgb(255 255 255 / .12); --lit-14: rgb(255 255 255 / .14); --lit-15: rgb(255 255 255 / .15); --lit-18: rgb(255 255 255 / .18);
   /* A state on the band, in light and dark: words in the light tone, on a faint wash of it. */
   --ob-work: #a9ccff; --ob-done: #7fe0b2; --ob-you: #ffc466; --ob-bad: #ffb0a8; --ob-idle: #b9d0d3;
   /* The week on it, running hot: the verdict, and what is used past the mark. */
@@ -56,13 +59,16 @@
   /* Agents in one chart, by place, biggest first. Any two stay apart (OKLab 9 or more) in every type of colour vision; design/BOB-363/tools/colours.mjs checks it */
   --c1: #0a6370; --c2: #8c3c07; --c3: #37158a; --c4: #1690ff; --c5: #551435; --c6: #93950b;
 
+  /* Behind a dialog; then the shadows: the chosen one of a few, a card, what floats, a dialog. */
+  --scrim: rgb(4 16 20 / .55);
+  --e0: 0 1px 3px rgb(13 32 38 / .18);
   --e1: 0 1px 2px rgb(13 32 38 / .06), 0 0 0 1px rgb(13 32 38 / .05);
   --e2: 0 1px 2px rgb(13 32 38 / .06), 0 6px 18px -6px rgb(13 32 38 / .16), 0 0 0 1px rgb(13 32 38 / .05);
   --e3: 0 24px 60px -12px rgb(6 22 27 / .42), 0 0 0 1px rgb(13 32 38 / .08);
 
   --ease: cubic-bezier(.2, .7, .2, 1); --fast: 120ms; --slow: 260ms;
 }
-@media (min-width: 760px) { :root { --gutter: 24px; --z-hero: 42px; --z-title: 32px; --z-figure: 25px; --t-hero: 700 var(--z-hero)/1.05 var(--font); --t-title: 700 var(--z-title)/1.12 var(--font); --t-figure: 700 var(--z-figure)/1.12 var(--font); } }
+@media (min-width: 760px) { :root { --gutter: 24px; --z-long: 26px; --z-hero: 42px; --z-title: 32px; --z-figure: 25px; --t-hero: 700 var(--z-hero)/1.05 var(--font); --t-title: 700 var(--z-title)/1.12 var(--font); --t-figure: 700 var(--z-figure)/1.12 var(--font); } }
 @media (min-width: 1200px) { :root { --gutter: 32px; } }
 
 @media (prefers-color-scheme: dark) {
@@ -81,9 +87,3 @@
   }
 }
 @media (prefers-reduced-motion: reduce) { :root { --fast: 0ms; --slow: 0ms; } }
-
-/* The names from before, until BOB-363's step 9 has every rule on the ones above. */
-:root {
-  --accent: var(--brand); --ok: var(--done); --warn: var(--you); --radius: var(--r-l); --working: var(--work-fill);
-  --ag-1: var(--c1); --ag-2: var(--c2); --ag-3: var(--c3); --ag-4: var(--c4); --ag-5: var(--c5); --ag-6: var(--c6);
-}

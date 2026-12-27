@@ -993,7 +993,7 @@ function ctxPanel(key, ss, sessions, runs, panelKey) {
   const cum = (rs) => { let t = 0; return rs.map(callLine).flatMap(({ pts, k }) => pts.map((v) => (v === null ? null : (t += v * k)))); };
   let series, band = null, note;
   if (!pick) {
-    series = [{ name: `${stepName(ss)}${ss.close ? "" : " so far"}`, pts: cum(runs), color: "var(--accent)", style: "solid", w: 2.5 },
+    series = [{ name: `${stepName(ss)}${ss.close ? "" : " so far"}`, pts: cum(runs), color: "var(--brand)", style: "solid", w: 2.5 },
       prev ? { name: stepName(prev), pts: cum(runsOf(key, prev)), color: "var(--muted)", style: "dash", w: 2 } : null].filter(Boolean);
     note = "Every call in the session, in order, across all its agents, with its context summed. A steeper line means each call carries more context.";
   } else {
@@ -1006,7 +1006,7 @@ function ctxPanel(key, ss, sessions, runs, panelKey) {
     band = [];
     for (let i = 0; ; i++) { const v = lines.map((pts) => pts[i] ?? undefined).filter((x) => x !== undefined); if (v.length < 3) break; band.push([quantile(v, 0.25), quantile(v, 0.5), quantile(v, 0.75)]); }
     const laps = [...new Set(mine.map((r) => r.laptop).filter(Boolean))];
-    series = [{ name: `${pick}, ${stepName(ss)}`, tip: laps.length === 1 ? `${whoText({ name: pick, laptop: laps[0] }, key)}, ${stepName(ss)}` : null, pts: line.pts, resets: line.resets, color: "var(--accent)", style: "solid", w: 2.5 }];
+    series = [{ name: `${pick}, ${stepName(ss)}`, tip: laps.length === 1 ? `${whoText({ name: pick, laptop: laps[0] }, key)}, ${stepName(ss)}` : null, pts: line.pts, resets: line.resets, color: "var(--brand)", style: "solid", w: 2.5 }];
     note = `${pick}'s runs in the session, one after another; a new worker starts again from a small context (dotted). ${band.length ? `The grey band is the middle half of ${earlier.length} earlier ${pick} runs on this feature at the same call.` : `No band: fewer than three earlier ${pick} runs on this feature.`}`;
   }
   const { svg, tip, wrap } = plotChart(series, band?.length ? band : null);
@@ -3199,9 +3199,9 @@ function callGraph({ fk, said, calls, line, resets = [], base, band, W, H, unit,
   const cuts = [1, ...resets, Infinity];
   for (let k = 0; k < cuts.length - 1; k++) {
     const part = line.filter((p) => p.call >= cuts[k] && p.call < cuts[k + 1]);
-    if (part.length) svg.append(s("polyline", { class: "day", points: at(thin(part.map((p) => [p.call, p.v]))), fill: "none", stroke: "var(--accent)", "stroke-width": 2.5, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    if (part.length) svg.append(s("polyline", { class: "day", points: at(thin(part.map((p) => [p.call, p.v]))), fill: "none", stroke: "var(--brand)", "stroke-width": 2.5, "stroke-linejoin": "round", "stroke-linecap": "round" }));
   }
-  for (const r of resets) svg.append(s("line", { class: "reset", x1: x(r - 0.5), x2: x(r - 0.5), y1: T, y2: H - B, stroke: "var(--accent)", "stroke-dasharray": "2 3", "stroke-opacity": 0.6 }));
+  for (const r of resets) svg.append(s("line", { class: "reset", x1: x(r - 0.5), x2: x(r - 0.5), y1: T, y2: H - B, stroke: "var(--brand)", "stroke-dasharray": "2 3", "stroke-opacity": 0.6 }));
   if (basePts.length) svg.append(s("polyline", { class: "base", points: at(basePts), fill: "none", stroke: "var(--muted)", "stroke-width": 2, "stroke-dasharray": "6 4" }));
   const cross = s("line", { class: "cross", y1: T, y2: H - B, stroke: "var(--muted)", visibility: "hidden" });
   const hit = s("rect", { class: "hit", x: L, y: 0, width: W - L - R, height: H, fill: "transparent" });
@@ -3260,7 +3260,7 @@ function callsGraph({ days, vals, median, day, W, H, said }) {
     threeTicks(top, L, W - R, y),
     s("g", { class: "axis" }, s("text", { x: L, y: H - 5, "text-anchor": "start" }, shortDay(days[0])), s("text", { x: W - R, y: H - 5, "text-anchor": "end" }, today ? "today" : shortDay(days[last]))),
     ...(median ? [s("line", { class: "median", x1: L, x2: W - R, y1: y(median), y2: y(median), stroke: "var(--muted)", "stroke-width": 2, "stroke-dasharray": "6 4" })] : []),
-    s("polyline", { class: "day", points: vals.map((v, k) => `${x(k).toFixed(1)},${y(v).toFixed(1)}`).join(" "), fill: "none", stroke: "var(--accent)", "stroke-width": 2, "stroke-linejoin": "round" }),
+    s("polyline", { class: "day", points: vals.map((v, k) => `${x(k).toFixed(1)},${y(v).toFixed(1)}`).join(" "), fill: "none", stroke: "var(--brand)", "stroke-width": 2, "stroke-linejoin": "round" }),
     ...(today && i !== last ? [dot(last, true)] : []),
     ...(i >= 0 ? [dot(i, today && i === last), s("text", { class: "val", x: Math.min(W - R, Math.max(L + 8, x(i))), y: y(vals[i]) - 8, "text-anchor": i === last ? "end" : "middle" }, fmtInt.format(vals[i]))] : []));
 }
@@ -3324,10 +3324,10 @@ function dayDetail(key, series, days, W) {
       h("figure", null, h("figcaption", null, total ? "Context, summed call by call" : "Context per call"), callGraph({ fk: `ctx/${key}/${day}/${total ? "" : one.role}`, said: `${label}, ${whose}context per call, ${said}`, calls, line, resets, base, band, W: W1, H, summed: total })),
       h("figure", null, h("figcaption", null, "Calls per day"), callsGraph({ days, vals, median, day, W: W2, H, said: `${whose}calls per day, the last ${n} days; ${label} ${said}${median ? `, the median day ${fmtInt.format(median)}` : ""}` }))),
     h("div", { class: "key" },
-      h("span", { class: "k-day" }, h("i", { style: "--k:var(--accent)" }), `${label} · ${said}`),
+      h("span", { class: "k-day" }, h("i", { style: "--k:var(--brand)" }), `${label} · ${said}`),
       h("span", { class: "k-med" }, h("i", { class: "dash", style: "--k:var(--muted)" }), median ? `median day · ${callsSaid(median)}` : "median day –"),
       band ? h("span", { class: "k-band" }, h("i", { class: "band", style: "--k:var(--idle)" }), `${one.role}'s runs, middle half`) : null,
-      resets.length ? h("span", null, h("i", { class: "dot", style: "--k:var(--accent)" }), "a new run starts") : null),
+      resets.length ? h("span", null, h("i", { class: "dot", style: "--k:var(--brand)" }), "a new run starts") : null),
     h("p", { class: "note ud-note" }, note),
     state.weigh ? h("p", { class: "note ud-raw" }, "Context is raw tokens: weighing applies to the bars.") : null,
     cut.length ? h("p", { class: "note ud-approx" }, `Total is approximate while ${andList(cut.map((x) => x.agent))} ${cut.length === 1 ? "runs" : "run"}: ${cut.length === 1 ? "its" : "their"} laptop's supervisor reports only the last 400 calls.`) : null,
@@ -3339,7 +3339,7 @@ function dayDetail(key, series, days, W) {
 /** A session's record from its feature's read (the feature page's), or null before that is read. */
 const sessionRecord = (key, ref) => feats.get(`${key}/${ref.feature}`)?.sessions?.find((x) => x.kind === ref.kind && x.label === ref.label) ?? null;
 /** An agent's colour in a session's panel, by its place in the spend chart (biggest first); a 7th and on are idle. */
-const agentColor = (i) => (i < 6 ? `var(--ag-${i + 1})` : "var(--idle-fill)");
+const agentColor = (i) => (i < 6 ? `var(--c${i + 1})` : "var(--idle-fill)");
 /** A run's figure as the switch shows it, a running one's weighed from its laptop's report; null for a lost run, whose tokens are unknown. */
 function spendFigure(key, r, raw) {
   if (r.outcome === "lost") return null;

@@ -277,9 +277,9 @@ export function libraryPages(app) {
         const css = getComputedStyle(document.documentElement), v = (n) => css.getPropertyValue(n).trim();
         mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "base", htmlLabels: false, flowchart: { htmlLabels: false },
           fontFamily: "ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif",
-          themeVariables: { background: v("--surface"), primaryColor: v("--surface"), primaryTextColor: v("--text"), primaryBorderColor: v("--accent"),
-            lineColor: v("--muted"), secondaryColor: v("--bg"), tertiaryColor: v("--bg"), textColor: v("--text"), mainBkg: v("--surface"), nodeBorder: v("--accent"),
-            clusterBkg: v("--bg"), clusterBorder: v("--line"), edgeLabelBackground: v("--surface"), actorBkg: v("--surface"), actorBorder: v("--accent"),
+          themeVariables: { background: v("--surface"), primaryColor: v("--surface"), primaryTextColor: v("--text"), primaryBorderColor: v("--brand"),
+            lineColor: v("--muted"), secondaryColor: v("--bg"), tertiaryColor: v("--bg"), textColor: v("--text"), mainBkg: v("--surface"), nodeBorder: v("--brand"),
+            clusterBkg: v("--bg"), clusterBorder: v("--line"), edgeLabelBackground: v("--surface"), actorBkg: v("--surface"), actorBorder: v("--brand"),
             actorTextColor: v("--text"), signalColor: v("--muted"), signalTextColor: v("--text"), noteBkgColor: v("--bg"), noteTextColor: v("--text"), noteBorderColor: v("--line") } });
         const { svg } = await mermaid.render(`lib-dia-${++mm.n}`, code);
         // An image keeps the page's CSP: the drawn SVG's own <style> applies inside it only (0015 §6).
