@@ -336,7 +336,7 @@ A stop leads to its session below. Its touch area is the stop with its name, 44 
 ### Usage (P `usage.css`; shots 10 to 12)
 
 - Band: "Usage", and the week as on the Overview. Then one card with the choices, what they mean and What's factored. Then a card per project, two columns from 1100 as today.
-- **Nothing in the charts changes but colour**: a day's parts are `--brand` at 100, 66 and 42% and the rest `--muted` at 34%; the median dashed; a spike has a 4 px `--you-fill` foot and its figure in `--you`, not a brown bar. Agents in a session `--c1` to `--c6`, then `--idle-fill`. Keys, tips, the finger's targets, the address: as built.
+- **Nothing in the charts changes but colour**: a day's parts are `--brand` at 100, 66 and 42% and the rest `--muted` at 34%; the median dashed, with a short dash before "median day ‹20.5M›" in the line over the graph; a spike has a 4 px `--you-fill` foot and its figure in `--you`, not a brown bar. Agents in a session `--c1` to `--c6`, then `--idle-fill`. Keys, tips, the finger's targets, the address: as built.
 - The spikes' list: chips on one line that wraps, not a line each of 36 px.
 
 ### Library (P `places.css`; shots 24 to 29)
@@ -345,13 +345,13 @@ A stop leads to its session below. Its touch area is the stop with its name, 44 
 - Home: a tile per section with its icon (`book`, `agents`, `table`, `flag`, `person`, `pencil`, `words`), four in a row from 960. Not written: a line round it instead of a shadow, "Not written yet, the ‹architect› writes it".
 - In a section: on a phone a select with the seven, across the band's edge; from 960 the rail at the left, "On this page" at the right from 1280 as built.
 - A page: `.doc` in a card, text 16/1.6, at most 66 characters wide. Tables, code, diagrams, problems, cards, the glossary: today's parts in the new tokens.
-- **The frames' insides (LikeC4, Liam) don't change.** Their bars do.
+- **The frames' insides (LikeC4, Liam) don't change.** Their bars do. A diagram stands beside the rail too, 980 px wide at 1440; Full screen for more.
 
 ### Laptops and rules: one page, two tabs (P `places.css`; shots 30, 31)
 
 `#laptops` and **`#rules`** (today `#rules` goes to `#laptops`). Band: "‹ Agents", "Laptops and rules", the two tabs. Agents stays lit in the menu.
 
-- **Laptops:** a card each: disc, name, "reported ‹20 s› ago" (see ages), and Slots, Load, Run slot, Disk, Up as lines, with stuck board reports as a red line when there are any. Quiet: the red disc, "quiet for ‹38 min›", all in `--muted`, "What follows is from its last report." Then **On BobNet ‹7› online of ‹13›**: a row per agent with its state, in and out in 24 hours, unread, team and client version in the small line. Then Messages in the last 24 hours, a fold.
+- **Laptops:** a card each: disc, name, "reported ‹20 s› ago" (see ages), and Slots, Load, Run slot, Disk, Up as lines, with stuck board reports as a red line when there are any. Quiet: the red disc, "quiet for ‹38 min›", all in `--muted`, "What follows is from its last report." Then **On BobNet ‹7› online of ‹13›**: a row per agent with its state, in and out in 24 hours, unread, team and client version in the small line; no link and no arrow, an agent is reached from Agents. Then Messages in the last 24 hours, a fold.
 - **Rules:** a row per rule, "Take admin away" or "Make admin", then the form. Everything as today; both tabs are drawn from what is loaded, so changing tab reads nothing new.
 - **Cut off (n3):** 2.5.
 
