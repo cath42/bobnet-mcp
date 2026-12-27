@@ -41,8 +41,6 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 const parts = () => [...view().querySelector(".ov")!.children].map((x) => x.className.split(" ")[0]);
-const asks = () => [...view().querySelectorAll<HTMLElement>("#needs > li")].map((li) => [li.dataset["ref"], li.dataset["tier"]]);
-const problems = () => [...view().querySelectorAll("#problems a")].map((a) => [text("b", a), text(".pb-t", a), text(".pb-a", a), text(".pb-w", a), a.getAttribute("href")]);
 const done = () => [...view().querySelectorAll("#done a")].map((a) => [text(".nd-t", a), text(".nd-m", a), text(".nd-age", a), a.getAttribute("href")]);
 
 describe("the week (BOB-374 c1; AC 1, 6, 17)", () => {
@@ -210,83 +208,114 @@ describe("the week (BOB-374 c1; AC 1, 6, 17)", () => {
   });
 });
 
-describe("Needs you (BOB-374 c2; AC 2)", () => {
+describe("what needs him, on its project's card (BOB-438; BOB-374 c2; AC 2)", () => {
   const howard = worker({ id: "w_h", name: "Howard", project: "helix", state: "waiting-approval", session: "HLX-57 build C" });
   const perm = { id: "r_1", worker_id: "w_h", name: "Howard", kind: "approval", tool: "Bash", tier: "human", created_at: iso(6, NOW), preview: "git push", ask: { text: "git push", cut: false, questions: [] } };
+  const card = (key: string) => view().querySelector<HTMLElement>(`.pj[data-project="${key}"]`)!;
+  const asks = (key = "helix") => [...card(key).querySelectorAll<HTMLElement>(".pj-asks li")].map((li) => [li.dataset["ref"], li.dataset["tier"]]);
+  const foot = (key = "helix") => text(".pj-asks .ov-foot", card(key));
+  const held = (ref: string, over: Record<string, unknown> = {}) => wait(ref, { blocking: true, ...over });
 
-  it("an old idle ask is only counted, a newer one that holds work comes first", async () => {
-    waits = [wait("Q-3", { since: iso(26 * D) }), wait("Q-9", { project: "bobnet", blocking: true, since: iso(5), holds: { sessions: [], items: ["BOB-9"], releases: [] } })];
+  it("each project has its own, straight under its name and release, and no other's; the same ref in two opens each its own, whole", async () => {
+    world.laptops = [laptop("mbp-1", { pending: [perm] }, [howard])];
+    rows = [row(BOBNET, { release: { ref: "R4", title: "Voice", features: { done: 1, total: 2 } }, done_unclosed: [{ ref: "R3", title: "R3 Before" }] }), row(HELIX), row(SHED)];
+    waits = [held("Q-4", { project: "bobnet", text: "BobNet's" }), held("Q-4", { text: "Helix's" })];
     await open("#overview");
-    expect(asks()).toEqual([["Q-9", "hold"]]);
-    expect(text(".ov-needs .ov-foot")).toBe("1 more can wait");
-    expect(view().querySelector(".ov-needs .ov-foot")!.getAttribute("href")).toBe("#needs");
-    expect(text(".ov-needs")).not.toContain("Q-3 text");
+    expect([asks("bobnet"), asks("helix")]).toEqual([[["Q-4", "hold"]], [["Q-4", "hold"], ["r_1", "hold"]]]);
+    expect([...card("bobnet").children].map((x) => x.className).slice(0, 3)).toEqual(["pj-h", "pj-asks", "pj-w"]);
+    expect([...view().querySelectorAll(".pj-asks a")].map((a) => a.getAttribute("href"))).toEqual(["#needs/Q-4?project=bobnet", "#needs/Q-4?project=helix", "#needs/r_1"]);
+    // One with nothing waiting says nothing of it.
+    expect([card("shed").querySelector(".pj-asks, .pj-ask"), /need|wait/i.test(card("shed").textContent!)]).toEqual([null, false]);
+    // Nothing is answered in place, and the badge is the list's to replace.
+    expect(view().querySelectorAll(".pj-asks button, .pj-asks form, .pj-ask")).toHaveLength(0);
+    // A tap opens the ask, not the project.
+    await click(card("helix").querySelector(".pj-asks .nd-t"));
+    expect(location.hash).not.toMatch(/^#project/);
+    await go("#needs/Q-4?project=helix");
+    expect([...view().querySelectorAll<HTMLElement>("li.need.open")].map((x) => x.dataset["id"])).toEqual(["helix/Q-4"]);
   });
 
-  it("holding first, the urgent of them before the rest, then only urgent; oldest first in each; each with its age and what it holds", async () => {
-    world.laptops = [laptop("mbp-1", { pending: [perm] }, [howard, worker({ id: "w_t", name: "Tess", project: "shed", session: "TSH-14 design 1" })])];
-    waits = [
-      wait("Q-1", { since: iso(9 * D) }),
-      wait("A-2", { kind: "action", urgent: true, since: iso(D + 60) }),
-      wait("Q-4", { project: "shed", feature: "TSH-14", blocking: true, since: iso(3 * H), holds: { sessions: [ss("TSH-14", "design", "1")], items: [], releases: [] } }),
-      wait("A-7", { kind: "action", blocking: true, since: iso(5 * H), holds: { sessions: [], items: [], releases: ["R14"] } }),
-      wait("Q-8", { blocking: true, urgent: true, since: iso(10), holds: { sessions: [], items: ["HLX-9"], releases: [] } }),
-    ];
+  it("holding first, the urgent of them before the rest, then only urgent; oldest first in each; each with its age and what it holds, and not its project's name", async () => {
+    world.laptops = [laptop("mbp-1", { pending: [perm] }, [howard])];
+    waits = [held("A-7", { kind: "action", since: iso(5 * H), holds: { sessions: [], items: [], releases: ["R14"] } }), held("Q-8", { urgent: true, since: iso(10), holds: { sessions: [], items: ["HLX-9"], releases: [] } }), wait("A-2", { project: "shed", kind: "action", urgent: true, since: iso(D + 60) })];
     await open("#overview");
-    expect(asks()).toEqual([["Q-8", "hold"], ["A-7", "hold"], ["Q-4", "hold"], ["r_1", "hold"], ["A-2", "urgent"]]);
-    expect(texts("#needs .nd-m").map((x) => x)).toEqual(["Holds HLX-9UrgentQuestion · Helix", "Holds release R14Action · Helix", "Holds Tess, on TSH-14 design 1Question · Toolshed", "Holds Howard, on HLX-57 build CPermission · Helix", "Urgentholds nothing yetAction · Helix"]);
-    expect(texts("#needs .nd-age")).toEqual(["10 min", "5 h", "3 h", "6 min", "1 d"]);
-    expect(text(".ov-foot b")).toBe("1");
+    expect([asks(), asks("shed")]).toEqual([[["Q-8", "hold"], ["A-7", "hold"], ["r_1", "hold"]], [["A-2", "urgent"]]]);
+    expect(texts(".pj-asks .nd-m")).toEqual(["Holds HLX-9UrgentQuestion", "Holds release R14Action", "Holds Howard, on HLX-57 build CPermission", "Urgentholds nothing yetAction"]);
+    expect(texts(".pj-asks .nd-age")).toEqual(["10 min", "5 h", "6 min", "1 d"]);
+    expect([foot(), foot("shed")]).toEqual([null, null]);
+  });
+
+  it("three at most, then how many more; with none of those left, how many can wait; the line opens Needs you with the project picked", async () => {
+    waits = [held("Q-1", { since: iso(50) }), held("Q-2", { since: iso(40) }), wait("Q-3", { urgent: true, since: iso(30) }), wait("Q-4", { urgent: true, since: iso(20) }), wait("Q-5"),
+      held("Q-6", { project: "bobnet" }), wait("Q-7", { project: "bobnet" }), wait("Q-8", { project: "shed" }), wait("Q-9", { project: "shed" })];
+    await open("#overview");
+    expect([asks().map(([ref]) => ref), foot()]).toEqual([["Q-1", "Q-2", "Q-3"], "2 more"]);
+    expect([asks("bobnet"), foot("bobnet")]).toEqual([[["Q-6", "hold"]], "1 can wait"]);
+    expect([asks("shed"), text(".pj-asks", card("shed"))]).toEqual([[], "2 can wait"]);
+    const line = card("shed").querySelector(".ov-foot")!;
+    expect(line.getAttribute("href")).toBe("#needs");
+    await click(line);
+    await go("#needs");
+    expect([text('.seg [aria-pressed="true"]'), [...view().querySelectorAll<HTMLElement>("li.need")].map((x) => x.dataset["ref"])]).toEqual(["Toolshed 2", ["Q-8", "Q-9"]]);
+  });
+
+  it("the ask its All done box names isn't listed, nor counted, a second time", async () => {
+    rows = [row(HELIX, { release: { ref: "R13", title: "One model", features: { done: 2, total: 2 } } })];
+    const approve = held("A-7", { kind: "action", holds: { sessions: [], items: [], releases: ["R14"] } });
+    waits = [approve];
+    await open("#overview");
+    expect([text(".pj-w", card("helix")), card("helix").querySelector(".pj-asks")]).toEqual(["All done. Waits for your approval, A-7", null]);
+    waits = [approve, held("Q-1"), wait("Q-2")];
+    await open("#overview");
+    expect([asks(), foot()]).toEqual([[["Q-1", "hold"]], "1 can wait"]);
+    // While the release goes on no box names it.
+    rows = [row(HELIX, { release: { ref: "R13", title: "One model", features: { done: 1, total: 2 } } })];
+    waits = [approve];
+    await open("#overview");
+    expect(asks()).toEqual([["A-7", "hold"]]);
   });
 
   it("what an ask holds is named one way, a session always with its feature, with no dot (BOB-393 m2)", async () => {
-    const holding = async (holds: Record<string, unknown>, over: Record<string, unknown> = {}) => { waits = [wait("Q-4", { project: "shed", blocking: true, holds: { sessions: [], items: [], releases: [], ...holds }, ...over })]; await open("#overview"); return text("#needs .nd-h"); };
+    const holding = async (holds: Record<string, unknown>, over: Record<string, unknown> = {}) => { waits = [held("Q-4", { project: "shed", holds: { sessions: [], items: [], releases: [], ...holds }, ...over })]; await open("#overview"); return text(".pj-asks .nd-h"); };
     const design = ss("TSH-14", "design", "1"), build = ss("TSH-14", "build", "A");
     expect(await holding({ sessions: [design] }, { feature: "TSH-14" })).toBe("Holds TSH-14 design 1");
     expect(await holding({ sessions: [design, build], items: ["TSH-20"] })).toBe("Holds TSH-14 design 1, TSH-14 build A +1 more");
     expect(await holding({}, { feature: "TSH-14" })).toBe("Holds TSH-14");
     world.laptops = [laptop("mbp-1", {}, [worker({ id: "w_t", name: "Tess", project: "shed", session: "TSH-14 design 1" }), worker({ id: "w_b", name: "Bea", project: "shed", session: "TSH-14 design 1" })])];
     expect(await holding({ sessions: [design], items: ["TSH-20"] })).toBe("Holds Tess and Bea, on TSH-14 design 1; TSH-20");
-    expect(view().querySelector("#needs :is(.dot, .sd, .who-live)")).toBeNull();
+    expect(view().querySelector(".pj-asks :is(.dot, .sd, .who-live)")).toBeNull();
     // The Needs you screen keeps its own words, with who is live.
     await go("#needs");
     expect(view().querySelectorAll(".holds .who-live")).toHaveLength(2);
   });
 
-  it("each opens on Needs you, whole; two projects with the same ref each open their own", async () => {
-    world.laptops = [laptop("mbp-1", { pending: [perm] }, [howard])];
-    waits = [wait("Q-4", { project: "bobnet", blocking: true, text: "BobNet's" }), wait("Q-4", { blocking: true, text: "Helix's" }), wait("Q-5", { blocking: true })];
+  it("behind, those last read still show, and never how many or that there are none", async () => {
+    waits = [held("Q-9"), wait("Q-3"), held("Q-6", { project: "bobnet" })];
     await open("#overview");
-    expect([...view().querySelectorAll("#needs a")].map((a) => a.getAttribute("href"))).toEqual(["#needs/Q-4?project=bobnet", "#needs/Q-4?project=helix", "#needs/Q-5", "#needs/r_1"]);
-    // Nothing is answered in place.
-    expect(view().querySelectorAll(".ov-needs button, .ov-needs form")).toHaveLength(0);
-    await click(view().querySelectorAll("#needs a")[1]);
-    await go("#needs/Q-4?project=helix");
-    expect([...view().querySelectorAll<HTMLElement>("li.need.open")].map((x) => x.dataset["id"])).toEqual(["helix/Q-4"]);
-  });
-
-  it("says nothing holds work up, or that nothing needs him; and neither, nor how many, when that isn't known", async () => {
-    waits = [wait("Q-3")];
-    await open("#overview");
-    expect(text(".ov-needs .box")).toBe("Nothing holds work up.1 can wait");
-    waits = [];
-    changed("helix");
-    await settle();
-    expect(text(".ov-needs .box")).toBe("Nothing needs you. Anything new shows here within a minute.");
-    waits = [wait("Q-3"), wait("Q-9", { blocking: true })];
-    changed("helix");
-    await settle();
     world.reads["waits"] = () => refuse("The board can't be reached");
     changed("helix");
     await settle();
-    expect(asks()).toEqual([["Q-9", "hold"]]);
-    expect(text(".ov-needs .box")).toMatch(/This is from 11:00\.Everything that needs you$/);
-    expect(text(".ov-needs")).not.toMatch(/can wait|Nothing/);
+    expect([asks(), foot(), asks("bobnet"), foot("bobnet")]).toEqual([[["Q-9", "hold"]], "Everything that needs you", [["Q-6", "hold"]], null]);
+    expect(card("shed").querySelector(".pj-asks")).toBeNull();
+    expect(text(".ov-proj .ov-say")).toBe("This is from 11:00.");
+    expect(text(".ov")).not.toMatch(/can wait|\d more|Nothing needs|Nothing holds/);
+  });
+
+  it("not read, a card whose row says something waits has its badge, beside a permission the laptop tells of; no count", async () => {
+    world.laptops = [laptop("mbp-1", { pending: [perm] }, [howard])];
+    world.reads["waits"] = () => ({ waits: null, answered: [] });
+    rows = [row(BOBNET, { waits_on_you: "Q-2" }), row(HELIX), row(SHED)];
     await open("#overview");
-    expect(text(".ov-needs .box")).toBe("What waits on you couldn't be read.");
-    delete world.reads["waits"];
+    expect([text(".pj-ask", card("bobnet")), card("bobnet").querySelector(".pj-ask")!.getAttribute("href"), card("bobnet").querySelector(".pj-asks")]).toEqual(["Waits on you", "#needs/Q-2", null]);
+    expect([asks(), foot(), card("helix").querySelector(".pj-ask"), card("shed").querySelector(".pj-ask")]).toEqual([[["r_1", "hold"]], null, null, null]);
+  });
+
+  it("a permission whose worker has no project is on no card, but in the menu's count and on Needs you", async () => {
+    world.laptops = [laptop("mbp-1", { pending: [perm] }, [{ ...howard, project: null, session: null }])];
     await open("#overview");
-    expect(text(".ov-needs .box")).toBe("Reading the board…");
+    expect([view().querySelector(".pj-asks"), $("needs-n").textContent]).toEqual([null, "1"]);
+    await go("#needs");
+    expect([...view().querySelectorAll<HTMLElement>("li.need")].map((x) => x.dataset["ref"])).toEqual(["r_1"]);
   });
 
   it("the Needs you screen groups them Holds work up, Urgent, When you have time, in the same order", async () => {
@@ -302,104 +331,20 @@ describe("Needs you (BOB-374 c2; AC 2)", () => {
   });
 });
 
-describe("Problems (BOB-374 c3; AC 3, 6, 17)", () => {
-  it("a check that failed twice on one branch is one problem, its last failure's; on another branch it is another", async () => {
-    stuck = [status("helix", { ci: [ci("test", 10), ci("test", 30), ci("test", 40, { branch: "next" })] })];
+describe("no Problems (BOB-438)", () => {
+  // Each is said where it is acted on: agents.test.ts (stalled), dashboard.test.ts (a quiet laptop), menu.test.ts and
+  // project.test.ts (lands, checks, sessions nobody is on), feature.test.ts (a run that failed, a feature nobody is on).
+  it("whatever failed, stalled or stands still, the Overview has no part for it, and the agent's own line and the header say theirs", async () => {
+    world.laptops = [laptop("ubu1", {}, [worker({ id: "w_r", name: "Rosa", project: "helix", session: "HLX-57 build C", stalled: true, last_event_at: iso(42, NOW) })]), laptop("mini-1", {}, [], 38), laptop("mbp-1")];
+    stuck = [status("helix", { ci: [ci("test", 25), ci("land@ubu1", 12, { source: "slot" })], idle_sessions: [{ session: ss("HLX-52", "build", "B"), since: iso(5 * H) }], idle_features: [{ ref: "HLX-9", title: "x", since: iso(D) }], answered_holding: [{ ref: "Q-10", answered_at: iso(2 * D), feature: "HLX-20" }],
+      runs: [{ id: "w_1", agent: "Marvin", role: "qa", session: ss("HLX-50", "review", "1"), outcome: "failed", reason: "exit 1", ended_at: iso(30), laptop: "ubu1" }] })];
     await open("#overview");
-    expect(problems().map((p) => [p[1], p[2]])).toEqual([["test failed on main", "10 min"], ["test failed on next", "40 min"]]);
+    expect(parts()).toEqual(["ov-agents", "ov-proj", "ov-done"]);
+    expect(text(".ov")).not.toMatch(/Problems|failed|HLX-52|HLX-50|HLX-20|HLX-9|mini-1/);
+    expect([text(".ov-agents .ag-s"), $("conn").textContent]).toEqual(["stalled, no turn for 42 min", "1 quiet"]);
   });
 
-  const rosa = worker({ id: "w_r", name: "Rosa", project: "helix", session: "HLX-57 build C", stalled: true, last_event_at: iso(42, NOW) });
-
-  it("with none there is no heading either, and green or running CI never shows", async () => {
-    rows = [row(BOBNET, { ci: [ciRun("test", "passed"), ciRun("e2e", "running")] }), row(HELIX), row(SHED)];
-    await open("#overview");
-    expect(view().querySelector(".ov-prob")).toBeNull();
-    expect(text(".ov")).not.toMatch(/Problems|passed|e2e/);
-  });
-
-  it("each kind: what, where, how long, and the tap to its detail", async () => {
-    world.laptops = [laptop("ubu1", {}, [rosa]), laptop("mini-1", { pending: [{ id: "r_2", worker_id: "w_q", name: "Quin", kind: "approval", tool: "Bash", tier: "human", created_at: iso(50), preview: "ls" }] }, [worker({ id: "w_q", name: "Quin", project: "shed" })], 38), laptop("mbp-1")];
-    stuck = [
-      status("bobnet", { ci: [ci("land@ubu1", 12, { source: "slot", branch: "v2" })], answered_holding: [{ ref: "Q-10", answered_at: iso(2 * D), feature: "BOB-204" }, { ref: "Q-11", answered_at: iso(3 * D), feature: null }] }),
-      status("helix", { ci: [ci("test", 25)], idle_sessions: [{ session: ss("HLX-52", "build", "B"), since: iso(5 * H) }], runs: [{ id: "w_1", agent: "Marvin", role: "qa", session: ss("HLX-50", "review", "1"), outcome: "failed", reason: "exit 1", ended_at: iso(30), laptop: "ubu1" }, { id: "w_2", agent: "Data", role: "qa", session: null, outcome: "lost", reason: null, ended_at: iso(90) }] }),
-      status("shed", { idle_features: [{ ref: "TSH-9", title: "A photo", since: iso(D + 10) }] }),
-    ];
-    await open("#overview");
-    expect(texts(".ov-prob .ov-all")).toEqual(["Show all 10"]);
-    await click(view().querySelector(".ov-prob .ov-all"));
-    expect(texts(".ov-prob .ov-all")).toEqual(["Show fewer"]);
-    // A ref never breaks over two lines (BOB-393 m4).
-    expect(texts(".pb-t .nb")).toEqual(expect.arrayContaining(["HLX-57", "HLX-50", "BOB-204"]));
-    expect(problems()).toEqual([
-      ["Land failed", "A land on ubu1 failed", "12 min", "BobNet", "#project/bobnet/progress"],
-      ["Agent stalled", "Rosa hasn’t taken a turn, on HLX-57 build C", "42 min", "Helix", "#agent/Rosa@ubu1"],
-      ["Laptop quiet", "mini-1 stopped reporting; 1 request for you waits until it does", "38 min", "Toolshed", "#laptops"],
-      ["Run failed", "Marvin's run on HLX-50 review 1 failed", "30 min", "Helix", "#feature/helix/HLX-50"],
-      ["Run lost", "Data's run on other work was lost", "1 h 30 min", "Helix", "#project/helix/progress"],
-      ["CI red", "test failed on main", "25 min", "Helix", "#project/helix/progress"],
-      ["Feature held", "Nobody is on HLX-52’s build B", "5 h", "Helix", "#feature/helix/HLX-52"],
-      ["Feature held", "TSH-9 is in progress, but nobody is on it", "1 d", "Toolshed", "#feature/shed/TSH-9"],
-      ["Feature held", "Nothing has started on BOB-204 since Q-10 was answered", "2 d", "BobNet", "#feature/bobnet/BOB-204"],
-      ["Feature held", "Q-11 was answered, but what it holds isn’t done", "3 d", "BobNet", "#needs/Q-11?project=bobnet"],
-    ]);
-    // A run's laptop and reason are on its title.
-    expect(["run", "stalled"].map((k) => view().querySelector(`[data-kind="${k}"] a`)!.getAttribute("title"))).toEqual(["on ubu1 · exit 1", null]);
-  });
-
-  it("a feature held in more than one way has one row, the first", async () => {
-    stuck = [status("bobnet", { answered_holding: [{ ref: "Q-10", answered_at: iso(D), feature: "BOB-4" }], idle_sessions: [{ session: ss("BOB-4", "build", "B"), since: iso(5 * H) }, { session: ss("BOB-5", "build", "A"), since: iso(6 * H) }, { session: ss("BOB-5", "review", "A"), since: iso(9 * H) }], idle_features: [{ ref: "BOB-5", title: "x", since: iso(7 * H) }] })];
-    await open("#overview");
-    expect(problems().map((p) => p[1])).toEqual(["Nobody is on BOB-5’s build A", "Nothing has started on BOB-4 since Q-10 was answered"]);
-  });
-
-  it("stalled is only what the supervisor reports: not a long quiet, not one waiting on him, not a laptop without the field beside one with it", async () => {
-    const quiet = { last_event_at: iso(300), project: "helix" };
-    world.laptops = [
-      laptop("mbp-1", {}, [worker({ id: "w_old", name: "Old", ...quiet })]),
-      laptop("ubu1", { weekly: weekly(0.4, 100), pending: [{ id: "r_3", worker_id: "w_m", name: "Mine", kind: "approval", tool: "Bash", tier: "human", created_at: iso(3), preview: "ls" }] }, [worker({ id: "w_f", name: "Fine", stalled: false, ...quiet }), worker({ id: "w_m", name: "Mine", stalled: true, state: "waiting-approval", ...quiet })]),
-    ];
-    await open("#overview");
-    expect(view().querySelector(".ov-prob")).toBeNull();
-    report("ubu1", snapshot([rosa]));
-    await settle();
-    expect(problems().map((p) => [p[0], p[1]])).toEqual([["Agent stalled", "Rosa hasn’t taken a turn, on HLX-57 build C"]]);
-  });
-
-  it("a failed run or check leaves after 24 hours, a held feature doesn't; the read asks for that day", async () => {
-    stuck = [status("helix", { ci: [ci("test", D - 5)], runs: [{ id: "w_1", agent: "Marvin", role: "qa", session: null, outcome: "failed", reason: null, ended_at: iso(D - 5) }], idle_sessions: [{ session: ss("HLX-52", "build", "B"), since: iso(9 * D) }] })];
-    await open("#overview");
-    expect(problems().map((p) => p[0])).toEqual(["Run failed", "CI red", "Feature held"]);
-    expect(sent("status")[0]!.op).toEqual({ op: "status", since: new Date(NOW - 86_400_000).toISOString() });
-    vi.setSystemTime(NOW + 6 * 60_000);
-    report("mbp-1", snapshot([]));
-    await settle();
-    expect(problems().map((p) => p[0])).toEqual(["Feature held"]);
-  });
-
-  it("a read that failed or hasn't come never says there are none: the heading stands and says so, and one banner has the reason and Retry; what it said before stays, with its time", async () => {
-    const { status: answer, ...rest } = world.reads;
-    world.reads = rest;
-    await open("#overview");
-    expect([text(".ov-prob"), text(".ov-done")]).toEqual(["ProblemsReading what is stuck…", "Done in the last 24 hoursReading the board…"]);
-    world.reads = { ...rest, status: () => refuse("The board can't be reached") };
-    await open("#overview");
-    expect([text(".ov-prob"), text(".ov-done")]).toEqual(["ProblemsWhat is stuck couldn’t be read.", "Done in the last 24 hoursWhat was done couldn’t be read."]);
-    // The projects are there: only a part of the board wasn't read.
-    expect(texts(".banner.down")).toEqual(["Part of the board couldn’t be readThe board can't be reachedRetry"]);
-    world.reads["status"] = answer!;
-    await click(view().querySelector(".banner.down button"));
-    await settle();
-    expect([view().querySelector(".ov-prob"), text(".ov-done")]).toEqual([null, "Done in the last 24 hoursNothing done in the last 24 hours."]);
-    world.reads["status"] = () => refuse("The board can't be reached");
-    vi.setSystemTime(NOW + 60_000);
-    report("mbp-1", snapshot([]));
-    await settle(700);
-    expect(text(".ov-prob")).toBe("ProblemsWhat is stuck couldn’t be read again. This is from 11:00.");
-    expect(text(".ov-done")).toBe("Done in the last 24 hoursWhat was done couldn’t be read again. This is from 11:00.");
-  });
-
-  it("a held ask with no feature opens on Needs you, which says what it was and what he said", async () => {
+  it("an answered ask its address names with its project opens on Needs you, which says what it was and what he said", async () => {
     world.reads["get"] = () => ({ question: { ref: "Q-11", kind: "question", text: "One map or two?", state: "answered", options: [{ key: "a", text: "One" }], answer: { key: "a", words: "One, please", by: "owner@example.com", at: iso(3 * D), via: "dashboard" } } });
     await open("#needs/Q-11?project=bobnet");
     expect(sent("get")[0]!.op).toEqual({ op: "get", project: "bobnet", ref: "Q-11" });
@@ -427,6 +372,28 @@ describe("Done in the last 24 hours (BOB-374 c4; AC 12, 17)", () => {
     report("mbp-1", snapshot([]));
     await settle();
     expect(done()).toHaveLength(3);
+  });
+
+  it("a read that failed or hasn't come never says nothing was done, and one banner has the reason and Retry; what it said before stays, with its time", async () => {
+    const { status: answer, ...rest } = world.reads;
+    world.reads = rest;
+    await open("#overview");
+    expect(text(".ov-done")).toBe("Done in the last 24 hoursReading the board…");
+    world.reads = { ...rest, status: () => refuse("The board can't be reached") };
+    await open("#overview");
+    expect(text(".ov-done")).toBe("Done in the last 24 hoursWhat was done couldn’t be read.");
+    // The projects are there: only a part of the board wasn't read.
+    expect(texts(".banner.down")).toEqual(["Part of the board couldn’t be readThe board can't be reachedRetry"]);
+    world.reads["status"] = answer!;
+    await click(view().querySelector(".banner.down button"));
+    await settle();
+    expect(text(".ov-done")).toBe("Done in the last 24 hoursNothing done in the last 24 hours.");
+    expect(sent("status")[0]!.op).toEqual({ op: "status", since: new Date(NOW - 86_400_000).toISOString() });
+    world.reads["status"] = () => refuse("The board can't be reached");
+    vi.setSystemTime(NOW + 60_000);
+    report("mbp-1", snapshot([]));
+    await settle(700);
+    expect(text(".ov-done")).toBe("Done in the last 24 hoursWhat was done couldn’t be read again. This is from 11:00.");
   });
 
   it("past six, Show all; what the board cut is said", async () => {
@@ -468,30 +435,33 @@ describe("the page (BOB-374 c6; AC 9, 12, 14)", () => {
     rows = [row(BOBNET, { ci: [ciRun("test", "failed")] }), row(HELIX), row(SHED)];
     stuck = [status("bobnet", { ci: [ci("test", 5)] })];
     world.laptops = [laptop("mbp-1", { weekly: weekly(0.62, 122.667) }, [worker({ name: "Luigi", session: "BOB-374 build B" }), worker({ id: "w_q", name: "Yoshi", state: "queued", started_at: null })])];
+    // On a day with asks, then with none.
+    waits = [wait("Q-1", { blocking: true })];
+    await open("#overview");
+    expect([parts(), view().querySelectorAll(".pj-asks")]).toEqual([["ov-agents", "ov-proj", "ov-done"], expect.objectContaining({ length: 1 })]);
+    waits = [];
     await open("#overview");
     // The week is on the band, once, and the screen's name there is only read out.
     expect([view().querySelectorAll(".wk").length, view().querySelectorAll(".band > .wk").length, texts(".band h2"), view().querySelector(".band h2")!.classList.contains("vh")]).toEqual([1, 1, ["Overview"], true]);
-    expect(parts()).toEqual(["ov-needs", "ov-prob", "ov-agents", "ov-proj", "ov-done"]);
-    expect(texts(".ov h2")).toEqual(["Needs you", "Problems", "Agents running 1", "Projects", "Done in the last 24 hours"]);
+    expect(parts()).toEqual(["ov-agents", "ov-proj", "ov-done"]);
+    expect(texts(".ov h2")).toEqual(["Agents running 1", "Projects", "Done in the last 24 hours"]);
     const all = view().textContent!;
     for (const gone of ["Since your last visit", "caught up", "Status →", "LeadBOB", "PoBOB", "Library", "13", "backlog", "triage"]) expect([gone, all.includes(gone)]).toEqual([gone, false]);
-    expect(view().querySelectorAll(".ov-needs button, form, #ci, .stale-banners")).toHaveLength(0);
+    expect(view().querySelectorAll("form, #ci, .stale-banners")).toHaveLength(0);
     // Who runs, its queued too.
     expect([text("#running .ag-n b"), text(".more.queued")]).toEqual(["Luigi", "1 queued: Yoshi"]);
     // No link to the Status that was.
     expect([...view().querySelectorAll("a")].some((a) => /^#status/.test(a.getAttribute("href")!))).toBe(false);
   });
 
-  it("cut off, it says what is from when once it is behind, and no quiet laptop's problem", async () => {
+  it("cut off, it says what is from when once it is behind, each part", async () => {
     world.laptops = [laptop("mbp-1", {}, [], 0)];
     await open("#overview");
     FakeSocket.last.dispatchEvent(new Event("close"));
     vi.setSystemTime(NOW + 10 * 60_000);
     await settle(1100);
-    expect(text(".ov-needs .box")).toBe("This is from 11:00.Everything that needs you");
-    expect(text(".ov-prob")).toBe("ProblemsThis is from 11:00.");
+    expect([text(".ov-agents .ov-say"), text(".ov-proj .ov-say")]).toEqual(["This is from 11:00.", "This is from 11:00."]);
     expect(text(".ov-done")).toBe("Done in the last 24 hoursThis is from 11:00.");
-    expect($("problems")).toBeNull();
   });
 
   it.each([["an hour ahead", H], ["an hour behind", -H]])("with this device's clock %s, from when it is goes by the broker's, in every part (BOB-424)", async (_, off) => {
@@ -501,19 +471,19 @@ describe("the page (BOB-374 c6; AC 9, 12, 14)", () => {
     try {
       world.laptops = [laptop("mbp-1", {}, [], off)];
       await open("#overview");
-      const says = () => [".ov-needs .box", ".ov-prob", ".ov-proj .ov-say", ".ov-done"].map((x) => /This is from ([\w: ]+)\./.exec(text(x) ?? "")?.[1]);
-      expect(says()).toEqual([undefined, undefined, undefined, undefined]);
+      const says = () => [".ov-proj .ov-say", ".ov-done"].map((x) => /This is from ([\w: ]+)\./.exec(text(x) ?? "")?.[1]);
+      expect(says()).toEqual([undefined, undefined]);
       // Read again and refused: what was read before is from then.
       world.reads["status"] = () => refuse("The board can't be reached");
       at(1);
       report("mbp-1", snapshot([]), iso(off));
       await settle(700);
-      expect([says()[1], says()[3]]).toEqual(["11:00", "11:00"]);
+      expect(says()[1]).toBe("11:00");
       $("conn").dataset["state"] = "down";
       at(10);
       await go("#overview");
       // The board was read at 11:00; who runs was heard of last at 11:01.
-      expect(says()).toEqual(["11:01", "11:00", "11:01", "11:00"]);
+      expect(says()).toEqual(["11:01", "11:00"]);
     } finally { world.dashboard = real; }
   }, 10_000);
 });

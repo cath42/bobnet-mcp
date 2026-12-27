@@ -1,19 +1,19 @@
 // The Overview (BOB-374; design/BOB-359/spec.md, "Overview"; design/BOB-363/spec.md, "What the Overview takes from
-// Status"): the week, what needs him, problems, who runs, the projects, and what was done in the last 24 hours. The
-// projects' rows are track.js's; who runs is agents.js's. One read of its own, `status` over a fixed day; what
+// Status"): the week, who runs, the projects, each with what needs him in it (BOB-438), and what was done in the last 24
+// hours. The projects' rows are track.js's; who runs is agents.js's. One read of its own, `status` over a fixed day; what
 // depends on now or on live workers comes from the laptops' reports (ADR 0022 §2, §4, §6).
 
-import { projectHref, tabHref } from "./addresses.js";
+import { tabHref } from "./addresses.js";
 import { lengthOf } from "./ages.js";
-import { titleOf } from "./track.js";
+import { approvalOf, titleOf } from "./track.js";
 
 const HOUR = 3_600_000, DAY = 24 * HOUR, WEEK = 7 * DAY;
 /** No forecast before this much of the week: a percent of usage would move it by 14 points or more (ADR 0022 §2). */
 const EARLY = 12 * HOUR;
 /** A reading older than this is no longer what is used now (BOB-422). */
 const OLD = 30 * 60_000;
-/** How many problems, and how many done, show before Show all. */
-const FIRST = 6;
+/** How many done show before Show all, and how many asks on a project's card before the line for the rest. */
+const FIRST = 6, ASKS = 3;
 
 /**
  * The week as the account's latest reading has it: of the laptops' readings whose reset is still ahead, the one read
@@ -37,9 +37,9 @@ export function weekOf(readings, now) {
 /** On the dashboard's own helpers and state. */
 export function overviewPage(app) {
   const {
-    h, ui, button, state, svc, ov, boardOp, boardDown, boardError, loadProjects, loadOverview, scheduleRender, render, brokerNow, cutOff, staleReport, pageLate, fromWords, lateWords, freshLine, projectName, knownProjects, plural, clock, WD,
-    running, agentsPart, agentHref, projectRow, quietLaptops, livePending, laptopsOf, needsItems, tierOf, needsHref, permText, permId, waitId, waitKindName, sessionOf, declaredStep, heldBy, inSession, andList,
-    ago, age, ticks, sessName, stepId, stuckRun, stuckCi, featureHref, humanPerms, saveWhole, goPlace, scrollTo, couldntWaits, viewName,
+    h, ui, button, state, svc, ov, boardOp, boardDown, boardError, loadProjects, loadOverview, scheduleRender, render, brokerNow, cutOff, staleReport, pageLate, fromWords, lateWords, projectName, clock, WD,
+    running, agentsPart, projectRow, holdingAsks, needsItems, tierOf, needsHref, permText, permId, waitId, waitKindName, sessionOf, declaredStep, heldBy, inSession, andList,
+    ago, age, ticks, sessName, featureHref, saveWhole, viewName,
   } = app;
   const live = () => document.getElementById("conn").dataset.state === "live";
 
@@ -142,7 +142,7 @@ export function overviewPage(app) {
   /** The clock alone has turned what the week's line says since it was drawn: its reading is old now, say, on an open page. */
   const weekTurned = () => drawn !== null && !!document.querySelector("#view .wk") && turn(weekNow()) !== drawn;
 
-  // ---------- needs you ----------
+  // ---------- what needs him, on its project's card ----------
 
   /**
    * What an ask holds, each thing one way (BOB-393 m2): a session with its feature, after whoever is in it, then items, then
@@ -167,69 +167,21 @@ export function overviewPage(app) {
     return h("li", { dataset: { ref: p ? p.id : w.ref, id, tier: tierOf(x) } }, h("a", { class: "nd", href: p ? `#needs/${p.id}` : needsHref(w.project, w.ref), "data-fk": `ask/${id}`, onclick: () => { state.whole.add(id); saveWhole(); } },
       ui.about(p ? "permission" : w.kind, tierOf(x)), h("span", { class: "nd-t" }, p ? permText(p) : ticks(w.text)), h("span", { class: "nd-age" }, age(x.since)),
       h("span", { class: "nd-m" }, held ? h("span", { class: "nd-h" }, ui.icon("hold"), h("span", null, whole(held))) : null, x.urgent ? h("span", { class: "nd-u" }, ui.icon("flag"), "Urgent") : null, held ? null : h("span", null, "holds nothing yet"),
-        h("span", null, [p ? "Permission" : waitKindName(w), x.project ? projectName(x.project) : p?.laptop].join(" · ")))));
+        h("span", null, p ? "Permission" : waitKindName(w)))));
   }
-  function needs() {
-    const items = needsItems(), top = items.filter((x) => tierOf(x) !== "rest"), rest = items.length - top.length;
-    // Behind or not read, what there is shows; how many, or that there is none, isn't said.
-    const sure = ov.waits && !pageLate();
-    const foot = (...text) => h("a", { class: "ov-foot", href: "#needs" }, h("span", null, ...text), ui.icon("right"));
-    return ui.section("Needs you", { cls: "ov-needs" }, h("div", { class: "box" },
-      top.length ? h("ul", { class: "ov-rows", id: "needs" }, top.map(askRow)) : null,
-      !ov.waits ? (boardError() ? ui.failed(couldntWaits, null, { at: "box" }) : ui.reading(undefined, "box", 3))
-        : !sure ? [freshLine(), foot("Everything that needs you")]
-        : !items.length ? ui.empty("Nothing needs you.", "Anything new shows here within a minute.", { at: "box", good: true, ic: "check" })
-        : [top.length ? null : none("Nothing holds work up."), rest ? foot(h("b", null, rest), top.length ? " more can wait" : " can wait") : null]));
-  }
-
-  // ---------- problems ----------
-
-  /** What stands still now, then what failed, then what is only held: past six the rest is folded. */
-  const ORDER = ["land", "stalled", "quiet", "run", "ci", "held"], ICON = { land: "land", stalled: "agents", quiet: "quiet", run: "x", ci: "ci", held: "lock" };
-  /** A project's page, at the card that has the problem. */
-  const progress = (key, cls) => ({ href: projectHref(key), go: goPlace(cls) });
-  const onSession = (key, ss) => ({ href: featureHref(key, ss.feature), go: () => scrollTo(stepId(ss)) });
-
-  /** The features held, one row each, by the first of the three ways BobNet knows it; the age is since then, however long ago. */
-  function held(row) {
-    const key = row.project, seen = new Set();
-    const once = (ref) => !seen.has(ref) && !!seen.add(ref);
-    const it = (text, since, to) => ({ kind: "held", what: "Feature held", key, text, at: since, ...to });
-    const ref = (r) => h("span", { class: "nb" }, r);
-    return [
-      ...row.stuck.answered_holding.filter((x) => !x.feature || once(x.feature)).map((x) => (x.feature
-        ? it(["Nothing has started on ", ref(x.feature), " since ", ref(x.ref), " was answered"], x.answered_at, { href: featureHref(key, x.feature) })
-        // It waits on him no more, so its address names its project: Needs you says what it was.
-        : it([ref(x.ref), " was answered, but what it holds isn’t done"], x.answered_at, { href: `#needs/${x.ref}?project=${key}` }))),
-      ...row.stuck.idle_sessions.filter((x) => once(x.session.feature)).map((x) => it(["Nobody is on ", ref(x.session.feature), `’s ${sessName(x.session).slice(x.session.feature.length + 1)}`], x.since, onSession(key, x.session))),
-      ...row.stuck.idle_features.filter((x) => once(x.ref)).map((x) => it([ref(x.ref), " is in progress, but nobody is on it"], x.since, { href: featureHref(key, x.ref) })),
-    ];
-  }
-  function problems() {
-    const quiet = quietLaptops(), off = new Set(quiet.map((l) => l.laptop)), mine = new Set(humanPerms().map((p) => p.worker_id));
-    const all = [
-      // Its supervisor's own finding (ADR 0022 §3), never a guess here from how long it has been quiet.
-      ...running().filter((w) => w.stalled === true && !off.has(w.laptop) && !mine.has(w.id)).map((w) => { const ss = sessionOf(w); return { kind: "stalled", what: "Agent stalled", key: w.project,
-        text: `${w.name} hasn’t taken a turn${ss ? `, on ${ss.feature} ${declaredStep(w)}` : ""}`, at: w.last_event_at ?? w.started_at, href: agentHref(w) }; }),
-      ...quiet.map((l) => { const n = livePending(l).filter((p) => p.tier === "human").length, on = knownProjects().filter((p) => laptopsOf(p.key).includes(l.laptop)).map((p) => p.name);
-        return { kind: "quiet", what: "Laptop quiet", where: on.length > 2 ? plural(on.length, "project") : on.join(", "), at: l.at, href: "#laptops",
-          text: `${l.laptop} stopped reporting${n ? `; ${plural(n, "request")} for you wait${n === 1 ? "s" : ""} until it does` : ""}` }; }),
-      ...(day.reply?.projects ?? []).flatMap((row) => [
-        // A check that failed twice on one branch is one problem, its last failure's.
-        ...row.stuck.ci.filter((c, i, all) => inDay(c.ended_at) && all.findIndex((d) => d.source === c.source && d.name === c.name && d.branch === c.branch) === i).map((c) => { const x = stuckCi(c), land = x.label === "Land failed"; return { kind: land ? "land" : "ci", what: x.label, key: row.project, text: x.text, at: x.at, ...progress(row.project, land ? "plands" : "pci") }; }),
-        ...row.stuck.runs.filter((r) => inDay(r.ended_at)).map((r) => { const x = stuckRun(r); return { kind: "run", what: x.label, key: row.project, text: x.text, title: x.meta, at: x.at, ...(r.session ? onSession(row.project, r.session) : progress(row.project, "plate")) }; }),
-        ...held(row),
-      ]),
-    ].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || Date.parse(b.at) - Date.parse(a.at));
-    const more = (day.reply?.projects ?? []).reduce((n, r) => n + ["runs", "ci", "idle_sessions", "idle_features", "answered_holding"].reduce((m, k) => m + (r.more?.[`stuck.${k}`] ?? 0), 0), 0);
-    // None is said by there being no heading: so while that isn't known, the heading stands and says so.
-    const say = !day.reply ? (whyUnread() ? ui.failed("What is stuck couldn’t be read.", null, { at: "box" }) : ui.reading("Reading what is stuck…", "box", 3)) : old() ? asOf("What is stuck") : null;
-    if (!all.length && !say) return null;
-    const [shown, rest] = firstOf("problems", all);
-    return ui.section("Problems", { cls: "ov-prob", dataset: { any: String(all.length > 0) } },
-      all.length ? h("ul", { class: "pb", id: "problems" }, shown.map((x) => h("li", { dataset: { kind: x.kind } }, h("a", { href: x.href, title: x.title ?? null, onclick: x.go ?? null },
-        ui.tile("bad", ICON[x.kind]), h("b", null, x.what), h("span", { class: "pb-a" }, age(x.at)), h("span", { class: "pb-t" }, whole(x.text)), h("span", { class: "pb-w" }, x.where ?? projectName(x.key)))))) : null,
-      rest, more ? muted(`and ${more} more, older.`) : null, say);
+  /**
+   * What waits on him in a project, on its card (BOB-438): the first of what holds work or is urgent, then the rest as one line
+   * to Needs you with the project picked; null with nothing. The ask its "All done" box names isn't said a second time.
+   */
+  function asksOf(o) {
+    const key = o.project.key, named = approvalOf(o.release, holdingAsks(key));
+    const items = needsItems().filter((x) => x.project === key && x.w !== named), top = items.filter((x) => tierOf(x) !== "rest"), shown = top.slice(0, ASKS), left = items.length - shown.length;
+    if (!items.length) return null;
+    // Behind or not read, what there is shows; how many more isn't said.
+    const more = !ov.waits || pageLate() ? "Everything that needs you" : [h("b", null, left), top.length > shown.length ? " more" : " can wait"];
+    return h("div", { class: "pj-asks" },
+      shown.length ? h("ul", { class: "ov-rows", "aria-label": "Needs you" }, shown.map(askRow)) : null,
+      left ? h("a", { class: "ov-foot", href: "#needs", "data-fk": `asks/${key}`, onclick: () => (state.waitsProject = key) }, h("span", null, more), ui.icon("right")) : null);
   }
 
   // ---------- done in the last 24 hours ----------
@@ -260,10 +212,9 @@ export function overviewPage(app) {
     return ui.screen({ title: "Overview", face: week("#usage") }, { // One banner for whatever couldn't be read, and its Retry reads all of it: the parts only say that they weren't.
       banners: down ? boardDown(down, again) : day.error && !day.reply ? ui.failed("Part of the board couldn’t be read", day.error, { retry: again }) : null, body: [
       h("div", { class: "ov" },
-        needs(), problems(),
         agentsPart(),
         ui.section("Projects", { cls: "ov-proj" },
-          h("div", { class: "plist", id: "plist" }, ov.rows?.length ? ov.rows.map(projectRow)
+          h("div", { class: "plist", id: "plist" }, ov.rows?.length ? ov.rows.map((o) => projectRow(o, asksOf(o)))
             : down ? ui.failed("The board's projects couldn't be read.", null, { at: "page" }) : ov.rows ? ui.empty("No project's board yet.") : ui.reading(undefined, "page", 0, [240, 240])),
           ov.rows?.length && pageLate() ? ui.dated(lateWords(), "box") : null),
         done()),

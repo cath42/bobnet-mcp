@@ -217,8 +217,8 @@ const TRAFFIC = many(9, (i) => ({ id: `m_${i}`, type: "message", from: "Piet@ubu
 /** What two of them have used in `calm`, the widest a figure gets; not on a busy day, as Usage would draw nothing beside it. */
 const LARGEST = { Rosa: 999.9, Ines: 9430 };
 
-/** The problems of a state, beside Howard who stalled and mini-1 that is quiet: the grid of n2. */
-const PROBLEMS = { "": { runs: 18, checks: true }, none: { runs: 0, checks: false }, two: { runs: 0, checks: false }, four: { runs: 0, checks: true }, five: { runs: 1, checks: true } };
+/** What failed in the last day, beside Howard who stalled and mini-1 that is quiet. */
+const PROBLEMS = { "": { runs: 18, checks: true }, none: { runs: 0, checks: false } };
 
 /**
  * The week in a state (BOB-422): ubu1's reading, `used` and read 9 h ago with `gone` of the week gone now; the laptops in
@@ -232,8 +232,8 @@ const WEEKS = {
 };
 
 /**
- * A broker in `state`: "" as on a busy day; "two", "four" and "five" with that many problems; "nothing" on a new account;
- * "hot", the week as it runs out before its reset; "none", a day with no problem at all;
+ * A broker in `state`: "" as on a busy day; "nothing" on a new account;
+ * "hot", the week as it runs out before its reset; "none", a day with no problem at all and nothing asked of him;
  * "patch", as on a busy day with a permission for a long command too; "long", for one of sixty lines; "led" and "led-older",
  * that one asked of the agent's lead; "partial", a feature whose sessions are still read; "no-plan", with no feature's next sessions recorded; "week-…", the week's line as WEEKS has it, with no laptop quiet;
  * "calm", as on a busy day with no laptop quiet, so no banner stands under the band;
@@ -250,7 +250,7 @@ export function world(state = "") {
     switch (op.op) {
       case "projects": return { projects: PROJECTS };
       case "overview": return { projects: these.map((x) => ({ ...rowOf(x, bare), ...tracksIn(x) })) };
-      case "waits": return bare ? { waits: [], answered: [] } : { waits: WAITS, answered: ANSWERED };
+      case "waits": return bare || state === "none" ? { waits: [], answered: [] } : { waits: WAITS, answered: ANSWERED };
       case "status": return { at: iso(0), since: op.since, projects: these.map((x) => lastDay(x, bare, problems)) };
       case "project": return { ...pageOf(p, bare), ...tracksIn(p) };
       // A feature's own tasks: the longest has 72, one done has nine, the rest none.
@@ -269,9 +269,9 @@ export function world(state = "") {
       default: return { ref: null, seq: 1 };
     }
   }
-  /** A laptop's report in `hot`, the week 73% gone, in `none`, where nobody is stalled, and in `calm`. */
+  /** A laptop's report in `hot`, the week 73% gone, in `none`, where nobody is stalled or waits on him, and in `calm`. */
   const weekIn = (l) => (!WEEKS[state] ? {} : { at: iso(0), snapshot: { ...l.snapshot, weekly: WEEKS[state].without.includes(l.laptop) ? undefined : l.laptop === "ubu1" ? WEEKS[state].reading : null } });
-  const asIn = (x) => { const l = { ...x, ...weekIn(x) }; return ({ ...l, snapshot: { ...l.snapshot, pending: ASKED[state] && l.laptop === "ubu1" ? [...PENDING, ASKED[state]] : l.snapshot.pending, weekly: l.snapshot.weekly && state === "hot" ? { ...l.snapshot.weekly, resets_at: iso(-0.27 * 7 * D) } : l.snapshot.weekly, workers: l.snapshot.workers.map((w) => ({ ...w, stalled: w.stalled && state !== "none", tokens: state === "calm" && LARGEST[w.name] ? tok(LARGEST[w.name] * M) : w.tokens })) } }); };
+  const asIn = (x) => { const l = { ...x, ...weekIn(x) }; return ({ ...l, snapshot: { ...l.snapshot, pending: ASKED[state] && l.laptop === "ubu1" ? [...PENDING, ASKED[state]] : state === "none" ? [] : l.snapshot.pending, weekly: l.snapshot.weekly && state === "hot" ? { ...l.snapshot.weekly, resets_at: iso(-0.27 * 7 * D) } : l.snapshot.weekly, workers: l.snapshot.workers.map((w) => ({ ...w, stalled: w.stalled && state !== "none", ...(state === "none" && w.state.startsWith("waiting") ? { state: "running" } : {}), tokens: state === "calm" && LARGEST[w.name] ? tok(LARGEST[w.name] * M) : w.tokens })) } }); };
   const dashboard = { now: iso(0), peers: bare ? [] : PEERS, laptops: bare ? [] : LAPTOPS.filter((l) => !["calm", "none"].includes(state) || l.laptop !== "mini-1").map(asIn), boards: [], updates: [], traffic: bare ? [] : TRAFFIC };
   return {
     fail: () => { failing = true; },

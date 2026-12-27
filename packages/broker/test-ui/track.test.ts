@@ -221,7 +221,7 @@ describe("where it goes, and Progress (BOB-373 c3; AC 6, 13)", () => {
     expect(location.hash).toBe("#project/helix/progress");
   });
 
-  it("what waits on him goes to the oldest ask that holds work, and edges the feature it names", async () => {
+  it("what waits on him is listed, and one that holds work edges the feature it names", async () => {
     await show("#overview");
     expect([pj().querySelector(".pj-ask"), pj().querySelector(".of.held")]).toEqual([null, null]);
     waits = [wait("Q-9", { blocking: false, since: iso(9000), feature: "HLX-57" })];
@@ -230,7 +230,7 @@ describe("where it goes, and Progress (BOB-373 c3; AC 6, 13)", () => {
     expect([pj().querySelector(".pj-ask"), pj().querySelector(".of.held")]).toEqual([null, null]);
     waits = [wait("Q-3", { since: iso(30), feature: "HLX-57" }), wait("Q-2", { since: iso(90) })];
     await show("#overview");
-    expect([text(".pj-ask", pj()), hrefs(".pj-ask"), pj().querySelector(".of.held")!.getAttribute("data-feature")]).toEqual(["Waits on you", ["#needs/Q-2"], "HLX-57"]);
+    expect([pj().querySelector(".pj-ask"), hrefs(".pj-asks a"), pj().querySelector(".of.held")!.getAttribute("data-feature")]).toEqual([null, ["#needs/Q-2", "#needs/Q-3"], "HLX-57"]);
   });
 
   it.each([

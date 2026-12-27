@@ -104,9 +104,8 @@ describe("the Overview and the menu (c3, c4)", () => {
     await open("#overview");
     expect([$("needs-n").textContent, text(".ov-proj .ov-say")]).toEqual(["1", null]);
     await drop(min);
-    expect([$("needs-n").textContent, text(".ov-proj .ov-say"), text(".ov-agents .ov-say"), text(".ov-prob .ov-say"), text(".ov-done .ov-say")]).toEqual(["", ...Array(4).fill("This is from 11:00.")]);
+    expect([$("needs-n").textContent, text(".ov-proj .ov-say"), text(".ov-agents .ov-say"), text(".ov-done .ov-say")]).toEqual(["", ...Array(3).fill("This is from 11:00.")]);
     expect(text(".of-s b")).toBe("Now build A");
-    expect(text(".ov-needs .fresh")).toBe("This is from 11:00.");
     expect(cut()).toEqual([]);
   });
 

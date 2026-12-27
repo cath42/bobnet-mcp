@@ -111,8 +111,8 @@ describe("a line per running agent on the Overview (BOB-375 c1; AC 4, 17)", () =
       w("5", "Builds", { ...old, idle: true }), w("6", "Works", old),
     ], { pending: [perm("r_1", "1", "Asks", "human"), perm("r_2", "2", "Lead", "orchestrator")] }));
     expect(["Asks", "Lead", "Stuck", "Mario", "Builds", "Works"].map(state)).toEqual([["waits on you", "warn"], ["waits on Mario", "idle"], ["stalled, no turn for 42 min", "bad"], ["idle, waits for a message", "idle"], ["waits for its background work", "idle"], ["working", "ok"]]);
-    // An idle lead is counted, keeps its flag and is no problem; nothing here stops anyone.
-    expect([text(".ov-agents h2"), flags(li("Mario")), texts("#problems .pb-t")]).toEqual(["Agents running 6", [["context", "bad", "context over 200k"]], ["Stuck hasn’t taken a turn, on BOB-359 build B"]]);
+    // An idle lead is counted, keeps its flag; nothing here stops anyone.
+    expect([text(".ov-agents h2"), flags(li("Mario"))]).toEqual(["Agents running 6", [["context", "bad", "context over 200k"]]]);
     expect(view().querySelectorAll(".ov-agents button")).toHaveLength(0);
     expect(FakeSocket.last.sent.some((f) => f.t === "action")).toBe(false);
   });
@@ -395,7 +395,7 @@ describe("an agent's page (BOB-375 c3; AC 6, 7)", () => {
     expect(text(".empty-card")).toBe("Reading who runs…");
   });
 
-  it("a finding's tap and a feature's line lead to it, and Back returns to the place on the page", async () => {
+  it("its line on the Overview and a feature's line lead to it, and Back returns to the place on the page", async () => {
     const item = { ...F359, kind: "feature", type: "increment", status: "In Progress", release: null, open_since: iso(90), progress: { checked: 0, total: 0 }, tasks: { done: 0, total: 0 }, own: { checked: 0, total: 0 }, criteria: [], sessions: [ref("BOB-359 build B")], description: null, labels: [], deps: [] };
     world.reads["list"] = (op) => ({ items: op["of"] === "features" ? [item] : [], releases: [], total: 0, cursor: null });
     world.reads["get"] = (op) => (op["session"] ? { session: { ...(op["session"] as object), started_at: iso(60), ended_at: null, close: null, runs: [], tasks_moved: [], ci_runs: [], tokens: tok(0) } } : { item, history: [] });
@@ -407,8 +407,8 @@ describe("an agent's page (BOB-375 c3; AC 6, 7)", () => {
     const scrolled = vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
     vi.spyOn(window, "scrollY", "get").mockReturnValue(640);
     const kept = vi.spyOn(history, "replaceState");
-    await click(view().querySelector("#problems a"));
-    expect(view().querySelector("#problems a")?.getAttribute("href") ?? location.hash).toBe("#agent/Luigi@mbp-1");
+    await click(view().querySelector("#running a.ag"));
+    expect(view().querySelector("#running a.ag")?.getAttribute("href") ?? location.hash).toBe("#agent/Luigi@mbp-1");
     expect(kept).toHaveBeenCalledWith({ y: 640 }, "");
     // As on the way back, when that entry is the page's again (test-ui/shots-bob375.mjs goes back in a real browser).
     history.replaceState({ y: 640 }, "");
@@ -421,7 +421,7 @@ describe("an agent's page (BOB-375 c3; AC 6, 7)", () => {
 describe("one declared session, one step everywhere (BOB-375 c4; AC 11)", () => {
   const item = (r: string) => ({ ref: r, kind: "feature", type: "increment", status: "In Progress", title: "One model", parent: null, release: null, ord: 1, labels: [], progress: { checked: 0, total: 0 }, tasks: { done: 0, total: 0 }, own: { checked: 0, total: 0 } });
   for (const [label, step] of [["C", "build C"], ["Fixes", "Fixes"], ["build D", "build D"]] as const) {
-    it(`build ${label}: its line, its page, Problems and Needs you name the step its project's row marks as going on`, async () => {
+    it(`build ${label}: its line, its page and an ask on its project's card name the step its project's row marks as going on`, async () => {
       const session = `HLX-57 build ${label}`, s = (l: string, state: string) => ({ kind: "build", label: l, state, started_at: null, ended_at: null });
       rows = [row(HELIX, { open: [item("HLX-57")], tracks: [{ feature: "HLX-57", title: "One model", sessions: [s("A", "done"), s(label, "current")], plan: null }] }), row(BOBNET)];
       const rosa = { project: "helix", role: "qa", session };
@@ -429,8 +429,7 @@ describe("one declared session, one step everywhere (BOB-375 c4; AC 11)", () => 
       const pj = view().querySelector('.pj[data-project="helix"]')!, now = pj.querySelectorAll('.ss [data-st="now"]');
       expect([now.length, text(".ss-n", now[0]), text(".of-s b", pj)]).toEqual([1, `Build ${label.replace("build ", "")}`, `Now ${step}`]);
       expect([text(".ag-on", li("Rosa")), text(".ag-on", li("Howard"))]).toEqual([`Helix · ${step}`, `Helix · ${step}`]);
-      expect([text("#problems .pb-t"), text("#needs .nd-h")]).toEqual([`Rosa hasn’t taken a turn, on HLX-57 ${step}`, `Holds Howard, on HLX-57 ${step}`]);
-      expect(view().querySelector("#problems a")!.getAttribute("href")).toBe("#agent/Rosa@ubu1");
+      expect(text(".pj-asks .nd-h", pj)).toBe(`Holds Howard, on HLX-57 ${step}`);
       await go("#agent/Rosa@ubu1");
       expect([facts()["Task"], text(".o-st")]).toEqual([`HLX-57 ${step}: t`, "stalled, no turn for 42 min"]);
     });

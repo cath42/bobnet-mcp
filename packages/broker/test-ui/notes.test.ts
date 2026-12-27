@@ -96,7 +96,7 @@ describe("backticks in an ask's words (2.5)", () => {
   it("on the Overview and on Progress", async () => {
     waits = [wait("Q-1")];
     await open("#overview");
-    expect(codes(".ov-needs .nd-t")).toHaveLength(2);
+    expect(codes(".pj-asks .nd-t")).toHaveLength(2);
     await go("#project/bobnet");
     expect(codes(".pwaits .l-t")).toHaveLength(2);
     none();

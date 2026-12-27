@@ -1649,7 +1649,7 @@ function heldParts(w) {
 /** The laptops that stopped reporting within a day, oldest report first; none while the page itself is cut off, for whether they still are isn't known. */
 const quietLaptops = () => (cutOff() ? [] : [...state.laptops.values()]).filter((l) => staleReport(l) && brokerNow() - Date.parse(l.at) < REQUEST_MAX_AGE_MS).sort((a, b) => a.at.localeCompare(b.at));
 /**
- * A laptop that stopped reporting, at the top of Needs you and a project's page; the Overview has it under Problems (design/BOB-48/spec.md §1): one banner each, oldest
+ * A laptop that stopped reporting, at the top of Needs you and a project's page (design/BOB-48/spec.md §1): one banner each, oldest
  * report first, or one for three or more. Only for a report under a day old, and never while this page itself is cut off.
  */
 function staleBanners() {
@@ -2129,11 +2129,10 @@ function needItem(x, { compact = false, page = false, project = true } = {}) {
 /** Several names: at most two, then "+N more". */
 const upTo2 = (names) => (names.length > 2 ? `${names.slice(0, 2).join(", ")} +${names.length - 2} more` : names.join(", "));
 
-const COULDNT_WAITS = "What waits on you couldn't be read.";
 /** Needs you's groups and what they are up to date with (spec 2.2; BOB-374): the urgent one only when it has any. */
 function needsBody(items) {
   const unreadWaits = !ov.waits;
-  const down = unreadWaits && boardError() ? ui.failed(COULDNT_WAITS, boardError(), { retry: loadOverview }) : null;
+  const down = unreadWaits && boardError() ? ui.failed("What waits on you couldn't be read.", boardError(), { retry: loadOverview }) : null;
   if (unreadWaits && !items.length) return [down ?? ui.reading()];
   // Behind, what there is shows; that there is no more isn't said.
   const late = pageLate();
@@ -2167,10 +2166,7 @@ const lateWords = () => fromWords(lateSince());
 function freshLine() {
   if (!ov.waits) return null;
   if (pageLate()) {
-    const el = viewName() === "needs" ? h("p", null, ui.icon("cloud"), lateWords()) : ui.dated(lateWords(), "box");
-    el.classList.add("fresh", "late");
-    el.dataset.late = "true";
-    return el;
+    return h("p", { class: "fresh late", dataset: { late: "true" } }, ui.icon("cloud"), lateWords());
   }
   const live = [...state.laptops.values()].filter((l) => !staleReport(l));
   return h("p", { class: "fresh", dataset: { late: "false" } }, live.length ? ["Up to date: ", live.map((l, i) => [i ? ", " : null, `${l.laptop} reported `, ago(l.at)]), "."] : "Up to date. No laptop is reporting.",
@@ -2294,7 +2290,7 @@ function holdNeeds() {
     if (named) named.y = window.scrollY;
   };
 }
-/** An ask the address names with its project and that no longer waits: what it was and what he said. A held feature's problem leads here (BOB-374). */
+/** An ask the address names with its project and that no longer waits: what it was and what he said. */
 function namedAsk() {
   const ref = hashPath()[1], key = hashFilter("project");
   if (!ref || !key || !ov.waits || ov.waits.some((w) => w.project === key && w.ref === ref)) return null;
@@ -2310,14 +2306,11 @@ function namedAsk() {
 
 /** The asks of a project that hold work up, the oldest first; none while they aren't known. */
 const holdingAsks = (key) => (ov.waits ?? []).filter((w) => w.project === key && w.blocking).sort((a, b) => a.since.localeCompare(b.since));
-/** Where "Waits on you" goes on a project's row: the oldest ask that holds work up, else Needs you for a permission; null when nothing waits. */
-function waitsHref(key, o) {
-  const ref = ov.waits ? holdingAsks(key)[0]?.ref : o.waits_on_you;
-  return ref ? needsHref(key, ref) : humanPerms().some((p) => permProject(p) === key) ? "#needs" : null;
-}
+/** Where "Waits on you" goes on a project's row whose asks aren't read: the ask the row itself names; null once they are, for the row lists them. */
+const waitsHref = (o) => (!ov.waits && o.waits_on_you ? needsHref(o.project.key, o.waits_on_you) : null);
 /** How far a project is, drawn: on its row here, and on its Progress (track.js). */
 const drawing = trackDrawing({ h, s, ui, state, featureHref, needsHref });
-const projectRow = (o) => drawing.row(o, { asks: holdingAsks(o.project.key), waits: waitsHref(o.project.key, o) });
+const projectRow = (o, needs) => drawing.row(o, { asks: holdingAsks(o.project.key), needs, waits: waitsHref(o) });
 
 // ---------- What is stuck and what settled, as the Overview and a project's Progress say them (BOB-33; ADR 0005) ----------
 
@@ -3921,22 +3914,20 @@ const agentViews = agentPages({
 
 const efficiency = efficiencyPage({ h, ui, state, workers, svc, keptRead, keptReply, unread, cutBanner, render, setPath, hashPath, viewName: () => viewName(), projectName, modelLabel, fmtTokens, plural, readWhen });
 
-// ---------- The Overview (overview.js), and where a problem on it leads ----------
+// ---------- The Overview (overview.js), and where a link to a session leads ----------
 
-/** What to bring into view on a page still being read, for a few seconds, until he scrolls or taps: a card of a project's Progress, or a session on its feature's page (`step`). */
+/** The session (`step`) to bring into view on its feature's page while that is still read, for a few seconds, until he scrolls or taps. */
 let place = null;
-const goPlace = (cls) => () => { place = { cls, until: Date.now() + 4000 }; };
 for (const type of ["wheel", "touchmove", "keydown", "pointerdown"]) window.addEventListener(type, () => { place = null; }, { passive: true });
 function placeScroll() {
-  if (!place || screen() !== (place.step ? "feature" : "progress")) return;
+  if (!place || screen() !== "feature") return;
   if (Date.now() > place.until) return void (place = null);
-  if (place.step) return underHeader($(place.step));
-  underHeader($("view").querySelector(`.prog .${place.cls}`));
+  underHeader($(place.step));
 }
 const overview = overviewPage({
-  h, ui, button, state, svc, ov, boardOp, boardDown, boardError, loadProjects, loadOverview, scheduleRender, render, brokerNow, cutOff, staleReport, pageLate, fromWords, lateWords, freshLine, projectName, knownProjects, plural, clock, WD,
-  running, agentsPart: agentViews.part, agentHref: agentViews.agentHref, projectRow, quietLaptops, livePending, laptopsOf, needsItems, tierOf, needsHref, permText, permId, waitId, waitKindName: (w) => WAIT_NAME[w.kind], sessionOf, declaredStep, heldBy, inSession, andList, ago, age, ticks, sessName, stepId,
-  stuckRun, stuckCi, featureHref, humanPerms, saveWhole, goPlace, scrollTo: (id) => (scrollAfter = id), couldntWaits: COULDNT_WAITS, viewName: () => viewName(),
+  h, ui, button, state, svc, ov, boardOp, boardDown, boardError, loadProjects, loadOverview, scheduleRender, render, brokerNow, cutOff, staleReport, pageLate, fromWords, lateWords, projectName, clock, WD,
+  running, agentsPart: agentViews.part, projectRow, holdingAsks, needsItems, tierOf, needsHref, permText, permId, waitId, waitKindName: (w) => WAIT_NAME[w.kind], sessionOf, declaredStep, heldBy, inSession, andList, ago, age, ticks, sessName,
+  featureHref, saveWhole, viewName: () => viewName(),
 });
 
 // ---------- Views ----------
@@ -4108,7 +4099,7 @@ window.addEventListener("hashchange", (e) => {
   if (viewName() === "usage" && hashPath()[1]) state.usageScroll = hashPath()[1];
   usageScroll();
   if (viewName() === "needs") { needsAddress(); needsScroll(); }
-  if (place?.step) place = null;
+  place = null;
   if (scrollAfter) $(scrollAfter)?.closest("li")?.scrollIntoView({ block: "start" });
   // The longest feature takes ten seconds to read: its sessions come after the page does.
   if (scrollAfter?.startsWith("step-")) place = { step: scrollAfter, until: Date.now() + 15_000 };
