@@ -347,7 +347,7 @@ describe("a session's panel: spend per agent (BOB-218)", () => {
     expect(spend()).toEqual([["Daisy opus · 2 runs, 1 stopped", "7.2M"], ["Mario opus · 1 run", "6.3M"], ["Toad fable · 2 runs · tokens unknown for 1 run", "2.5M"]]);
     expect([...card("bobnet").querySelectorAll(".sp-row")].map((r) => r.querySelectorAll(".sp-bar i").length)).toEqual([2, 1, 1]);
     expect(card("bobnet").querySelector(".sp-row .sp-bar i")!.getAttribute("title")).toMatch(/^\d\d:\d\d–\d\d:\d\d · stopped: by the orchestrator · 4\.0M · 5 calls$/);
-    expect([...card("bobnet").querySelectorAll(".sp-row")].map((r) => (r as HTMLElement).style.getPropertyValue("--k"))).toEqual(["var(--ag-1)", "var(--ag-2)", "var(--ag-3)"]);
+    expect([...card("bobnet").querySelectorAll(".sp-row")].map((r) => (r as HTMLElement).style.getPropertyValue("--k"))).toEqual(["var(--c1)", "var(--c2)", "var(--c3)"]);
     const rec = reviewE();
     expect(text(".sp-sum", card("bobnet"))).toBe(`Session${(rec.tokens.input / 1e6).toFixed(1)}M`);
     await weigh("Sonnet-equivalent");
@@ -423,14 +423,14 @@ describe("a session's panel: spend per agent (BOB-218)", () => {
     expect(text(".sp-tot", card("bobnet"))).toBe(`3.0M tokens so far, whole session · ${word(dayOf(0))}: 3.0M of it`);
     expect(spend()).toEqual([["Daisy opus · 1 run · running", "3.0M so far"]]);
     expect(text(".sp-live", card("bobnet"))).toBe("Running: Daisy's calls so far, from mbp-1's last report.");
-    expect(lines()).toEqual([["Daisy", 3, "var(--ag-1)"]]);
+    expect(lines()).toEqual([["Daisy", 3, "var(--c1)"]]);
     // Each report moves it, the agent picked staying; an older supervisor's last 400 calls are said, never padded.
     await pick("Daisy");
     report("mbp-1", snapshot([{ ...live, tokens: tok(4e6), calls: 500, ctx: Array.from({ length: 400 }, () => 40e3), ctx_even: undefined }]));
     await settle();
     expect(spend()).toEqual([["Daisy opus · 1 run · running", "4.0M so far"]]);
     expect(card("bobnet").querySelector('.sp-pick [aria-pressed="true"]')!.textContent).toBe("Daisy");
-    expect(lines()).toEqual([["Daisy", 400, "var(--ag-1)"]]);
+    expect(lines()).toEqual([["Daisy", 400, "var(--c1)"]]);
     expect(text(".ud-approx", card("bobnet"))).toBe("The session's line is approximate while Daisy runs: its laptop's supervisor reports only the last 400 calls.");
   });
 });
@@ -441,7 +441,7 @@ describe("a session's context per call: all agents, or one (BOB-219)", () => {
     await settle();
     expect(text(".sp-ctx h4", card("bobnet"))).toBe("Context, summed call by call");
     expect(texts(".sp-pick button", card("bobnet"))).toEqual(["All agents", "Daisy", "Mario", "Toad"]);
-    expect(lines()).toEqual([["Daisy", 5, "var(--ag-1)"], ["Mario", 5, "var(--ag-2)"], ["Daisy", 4, "var(--ag-1)"], ["Toad", 3, "var(--ag-3)"]]);
+    expect(lines()).toEqual([["Daisy", 5, "var(--c1)"], ["Mario", 5, "var(--c2)"], ["Daisy", 4, "var(--c1)"], ["Toad", 3, "var(--c3)"]]);
     expect(card("bobnet").querySelector(".sp polyline.base")!.getAttribute("points")!.split(" ")).toHaveLength(10);
     expect(texts(".sp .key span", card("bobnet"))).toEqual(["Daisy · 8 calls", "Mario · 4 calls", "Toad · 2 calls", "review D · 10 calls"]);
     expect(text(".sp-note", card("bobnet"))).toBe("Every call in the session, its runs in the order they started, with context summed as they go; each stretch is the agent whose call it was. Dashed: review D, the review before it.");
@@ -459,7 +459,7 @@ describe("a session's context per call: all agents, or one (BOB-219)", () => {
     await settle();
     await pick("Daisy");
     expect(text(".sp-ctx h4", card("bobnet"))).toBe("Daisy's context per call");
-    expect(lines()).toEqual([["Daisy", 5, "var(--ag-1)"], ["Daisy", 3, "var(--ag-1)"]]);
+    expect(lines()).toEqual([["Daisy", 5, "var(--c1)"], ["Daisy", 3, "var(--c1)"]]);
     expect(card("bobnet").querySelectorAll(".sp .reset")).toHaveLength(1);
     expect(card("bobnet").querySelector(".sp polygon.band")).not.toBeNull();
     expect(card("bobnet").querySelector('.sp-row[aria-pressed="true"] b')!.textContent).toBe("Daisy");
@@ -472,7 +472,7 @@ describe("a session's context per call: all agents, or one (BOB-219)", () => {
     expect([text(".sp-ctx h4", card("bobnet")), card("bobnet").querySelector('.sp-pick [aria-pressed="true"]')!.textContent]).toEqual(["Context, summed call by call", "All agents"]);
     await click([...card("bobnet").querySelectorAll(".sp-row")].find((r) => text("b", r) === "Mario"));
     expect(card("bobnet").querySelector('.sp-pick [aria-pressed="true"]')!.textContent).toBe("Mario");
-    expect(lines()).toEqual([["Mario", 4, "var(--ag-2)"]]);
+    expect(lines()).toEqual([["Mario", 4, "var(--c2)"]]);
     expect(card("bobnet").querySelector(".sp polygon.band")).toBeNull();
     expect(text(".sp-note", card("bobnet"))).toBe("Mario's run in the session. No band: fewer than 3 earlier Mario runs on BOB-121.");
   });
