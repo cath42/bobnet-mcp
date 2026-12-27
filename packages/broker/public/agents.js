@@ -183,7 +183,7 @@ export function agentPages(app) {
   const isRole = (p) => !!p.client?.package.endsWith("/supervisor") || !!p.status?.startsWith("role · ");
 
   /** How long ago; while the page is cut off when it was, as nothing counts on then (n3). */
-  const since = (iso) => (cutOff() ? atTime(iso) : ago(iso));
+  const lastOn = (iso) => (cutOff() ? atTime(iso) : ago(iso));
   /** Every other agent BobNet knows: those online now, then by when they were last on. The supervisors themselves are on Laptops. */
   function others(on) {
     const seen = state.peers.filter((p) => p.name !== "supervisor").map((p) => ({ name: p.name, laptop: p.laptop, team: p.team, role: isRole(p), online: p.online, last_seen: p.last_seen }));
@@ -192,7 +192,7 @@ export function agentPages(app) {
     return seen.filter((a) => !on.some((w) => same(w, a)) && !queued.some((w) => same(w, a))).map((a) => {
       const run = lastOf(a), self = !a.role && a.online, at = run?.at ?? (a.role ? null : a.last_seen);
       const project = run?.project ?? knownProjects().find((p) => a.team && [p.key, p.name.toLowerCase()].includes(a.team.toLowerCase()))?.key ?? null;
-      return { ...a, run, project, at, self, say: self ? cutOff() ? "not known" : "online" : at ? ["last on ", since(at)] : past.runs === null ? "reading when it was last on…" : past.failed.length ? "when it was last on isn’t known" : `not on in the last ${PAST_DAYS} days` };
+      return { ...a, run, project, at, self, say: self ? cutOff() ? "not known" : "online" : at ? ["last on ", lastOn(at)] : past.runs === null ? "reading when it was last on…" : past.failed.length ? "when it was last on isn’t known" : `not on in the last ${PAST_DAYS} days` };
     }).sort((a, b) => b.self - a.self || Date.parse(b.at ?? 0) - Date.parse(a.at ?? 0) || a.name.localeCompare(b.name));
   }
 
@@ -254,7 +254,7 @@ export function agentPages(app) {
     return ui.screen({ at: "page", up: UP, title: name || "No agent named", sub: who.laptop ? h("p", null, "on ", lapLink(who.laptop)) : null }, {
       banners: cutBanner(),
       body: [state.refreshed === null ? ui.reading("Reading who runs…", "page", 0, [380, 240]) : ui.empty(cutOff() ? `Whether ${name} runs isn’t known right now.` : `${name} isn’t running.`, ["Its context and tokens show here during a session.",
-        run ? [" It was last on ", since(run.at), ", ", link ? ["on ", link] : stepName(run) ? `on ${stepName(run)}` : "outside a session", "."] : null], { at: "named", ic: "off" })],
+        run ? [" It was last on ", lastOn(run.at), ", ", link ? ["on ", link] : stepName(run) ? `on ${stepName(run)}` : "outside a session", "."] : null], { at: "named", ic: "off" })],
     });
   }
 
