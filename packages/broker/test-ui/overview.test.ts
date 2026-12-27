@@ -203,8 +203,10 @@ describe("the week (BOB-374 c1; AC 1, 6, 17)", () => {
     world.laptops = [laptop("mbp-1", { weekly: weekly(0.62, 122.667) })];
     await open("#usage");
     expect(view().firstElementChild!.classList.contains("band")).toBe(true);
-    const wk = view().children[1]!;
+    const wk = view().querySelector(".band > .wk")!;
     expect([wk.tagName, wk.className, wk.hasAttribute("href"), text(".wk-say", wk)]).toEqual(["DIV", "wk", false, "This week On pace lands near 85% at the reset, Sat 08:16"]);
+    // One week on the page: no card of it under the band too.
+    expect(view().querySelectorAll(".wk")).toHaveLength(1);
   });
 });
 

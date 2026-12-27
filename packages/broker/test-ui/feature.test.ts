@@ -620,6 +620,7 @@ describe("the page in the restyle's layout (BOB-408)", () => {
 
 describe("a feature no session has run on (BOB-409, 21)", () => {
   it("says so in Sessions, and what comes next once, above", async () => {
+    features = features.map((f) => (f.ref === "BOB-44" ? { ...f, status: "Ready", done_at: null } : f));
     await open("#feature/bobnet/BOB-44");
     expect([text(".chain .empty-card b"), view().querySelector("#next"), texts(".next-banner")]).toEqual(["No session has run on this yet", null, [expect.stringContaining("Next")]]);
   });
