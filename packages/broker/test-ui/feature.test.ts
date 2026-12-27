@@ -487,6 +487,18 @@ describe("the page in the restyle's layout (BOB-408)", () => {
     } finally { Element.prototype.getBoundingClientRect = at; }
   });
 
+  // The lead's plan says what is next, in both places; without a plan, or past the end of one that may grow, the usual order (BOB-414, M1).
+  it.each([
+    ["its first planned session", true, false, "review B"], ["the PO's acceptance after the last of a final plan", false, true, "PoBOB's acceptance"],
+    ["the usual order past the end of a plan that may grow", false, false, "a review session"], ["the usual order without a plan, one planned or not", true, null, "a review session"],
+  ])("Next says %s", async (_, planned, final, said) => {
+    sessions = [session("design", "spec", 600, 500, []), session("build", "A", 400, null, [], { ended_at: null, close: null })];
+    more({ track: track([["design", "spec", "done"], ["build", "A", "current"], ...(planned ? [["review", "B", "planned"] as [string, string, string]] : [])], final === null ? null : { final, by: "Mario@mbp-1", at: iso(9) }) });
+    await open("#feature/bobnet/BOB-121");
+    expect([text(".next-banner"), text("#next")]).toEqual([expect.stringMatching(new RegExp(`^Next ?${said}, once build A closes`)), expect.stringContaining(said)]);
+    for (const at of [".next-banner", "#next"]) for (const other of ["review B", "PoBOB's acceptance", "a review session"].filter((x) => x !== said)) expect(text(at)).not.toContain(other);
+  });
+
   it("a done one: every session ticked, nothing after, only when it was done; one not started: where it stands; an older broker's: the figures alone", async () => {
     more({ track: track([["build", "A", "done"], ["review", "A", "done"], ["build", "B", "planned"]], { final: false, by: "Mario@mbp-1", at: iso(9) }) });
     await open("#feature/bobnet/BOB-51");

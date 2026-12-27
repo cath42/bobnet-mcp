@@ -637,8 +637,8 @@ function openCtx(key, feature, session, agent) {
   else render();
 }
 
-/** What the feature's state calls for next (steps-view 5): what waits on Casper, else the session that follows the last. */
-function nextOf(p, f, sessions) {
+/** What the feature's state calls for next (steps-view 5): what waits on Casper, else what the lead's plan says comes, else the session that follows the last. */
+function nextOf(p, f, sessions, track = null) {
   // A Done feature has no Next: the chain ends on its last session (spec, BOB-4 as built 1).
   if (f.status === "Done") return null;
   const waits = (ov.waits ?? []).filter((w) => w.project === p.key && (w.feature === f.ref || w.holds.items.includes(f.ref) || w.holds.sessions.some((s) => s.feature === f.ref) || w.waiting_sessions.some((s) => s.feature === f.ref)));
@@ -647,9 +647,11 @@ function nextOf(p, f, sessions) {
   if (!sessions) return null;
   if (f.status === "Draft") return { text: `${poOf(p)} makes it Ready` };
   const last = sessions.at(-1);
-  if (!last) return { text: "a design session" };
-  const after = { design: "a build session", build: "a review session", retro: "nothing more on this feature" }[last.kind]
-    ?? (last.close && (last.close.majors.length || last.close.blockers.length || last.close.sent_back.length) ? "a build session for the fixes" : `${poOf(p)}'s acceptance`);
+  // The lead's plan says what is next; only without it, or past the end of one that may grow, is it the usual order (BOB-414, M1).
+  const left = track?.plan ? track.sessions.find((x) => x.state === "planned") : null, ends = `${poOf(p)}'s acceptance`;
+  if (!last) return { text: left ? stepName(left) : "a design session" };
+  const after = left ? stepName(left) : track?.plan?.final && ["design", "build"].includes(last.kind) ? ends : { design: "a build session", build: "a review session", retro: "nothing more on this feature" }[last.kind]
+    ?? (last.close && (last.close.majors.length || last.close.blockers.length || last.close.sent_back.length) ? "a build session for the fixes" : ends);
   if (!last.close) return { text: after, when: `once ${stepName(last)} closes` };
   if (last.close.need !== "none") return { text: `${stepName(last)} waits on ${last.close.need === "casper" ? "you" : "an answer"}`, refs: last.close.waits_on, you: last.close.need === "casper" };
   return { text: after };
@@ -686,7 +688,7 @@ function viewServiceFeature(p, ref) {
   if (!item && fd?.error) return ui.screen(head, { banners: cutBanner(), body: [ui.failed(`${f.ref} couldn't be read`, fd.error, { retry })] });
   const on = onFeature(p.key, f.ref), sessions = item ? fd.sessions : null, tasks = item ? fd.tasks : null, criteria = item && (item.criteria ?? []);
   const open = (criteria ?? []).filter((c) => c.state === "open" && !c.dropped);
-  const nx = nextOf(p, f, sessions);
+  const nx = nextOf(p, f, sessions, item?.track);
   // A task some session moved, or a running agent is on, is in a session; the rest are in none yet: known once the sessions are read.
   const touched = sessions?.length ? new Set([...sessions.flatMap((ss) => ss.tasks_moved.map((m) => m.task)), ...on.flatMap(refsOf)]) : null;
   const runOf = (w) => (sessions ?? []).flatMap(waitingRuns).find((c) => c.worker === w.id) ?? null;

@@ -444,7 +444,7 @@ pre.handoff { margin: 0; max-height: 60vh; overflow: auto; white-space: pre-wrap
 .crit-list li { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 0 10px; padding: 9px 0; font: 400 var(--z-body)/1.45 var(--font); overflow-wrap: anywhere; } .crit-list li > .mk { margin-top: 1px; } .crit-list li[data-dropped="true"] .cr-t { color: var(--muted); }
 .cr-b { min-width: 0; } .cr-t, .cr-ev, .crit-sub { display: block; } .cr-t b { margin-right: 2px; } .cr-ev, .crit-sub { margin-top: 3px; font: var(--t-small); color: var(--muted); } .cut .cr-t:not(.all), .cut .cr-ev { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; } .cut .cr-ev { -webkit-line-clamp: 1; }
 button.cr-more { width: 44px; min-height: 44px; margin: -10px -12px -10px 0; padding: 0; background: none; box-shadow: none; color: var(--idle); } .cr-more .i { width: 18px; height: 18px; } .cr-more[aria-expanded="true"] .i { transform: rotate(180deg); } .crit-list li:has(.cr-more:not([hidden])) { cursor: pointer; }
-.crit-sub b { color: var(--text); font-weight: 600; } .crit-said { color: var(--text); } .crit-said.cut { cursor: pointer; } .crit-sub a { position: relative; color: var(--brand); font-weight: 600; } .crit-sub a::after { content: ""; position: absolute; inset: -15px -4px; }
+.crit-sub b { color: var(--text); font-weight: 600; } .crit-said { color: var(--text); } .crit-said.cut { cursor: pointer; } .crit-sub a { position: relative; z-index: 1; color: var(--brand); font-weight: 600; } .crit-sub a::after { content: ""; position: absolute; inset: -15px -4px; }
 /* An item's own words, here and in an opened task (BOB-340). */
 .item-details { display: grid; gap: 6px; min-width: 0; } .item-details h3 { margin: 12px 0 0; font: 600 var(--z-link)/1.3 var(--font); letter-spacing: 0; color: var(--muted); } .item-details h3:first-child, .item-details summary h3 { margin-top: 0; } .item-details .doc { font: var(--t-body); overflow-wrap: anywhere; } .item-details .doc > :last-child { margin-bottom: 0; } .item-details .doc > :first-child { margin-top: 0; }
 .it-d { font: var(--t-body); } .it-d.cut { max-height: 12lh; overflow: hidden; } .it-d.cut:has(+ .more-t:not([hidden])) { mask-image: linear-gradient(var(--text) calc(100% - 3lh), transparent); } .item-details .goal-more { margin: 0; } .item-details .goal-more[aria-expanded="true"] .i { transform: rotate(180deg); } .it-f { border-top: 1px solid var(--line); } .it-f > summary { min-height: 46px; } .item-details > :not(.it-f) + .it-f { margin-top: 8px; }
@@ -601,7 +601,7 @@ button.cr-more { width: 44px; min-height: 44px; margin: -10px -12px -10px 0; pad
 .u-name:hover { text-decoration: underline; } .u-tot { margin-top: -6px; } .u-tot b { font: var(--t-figure); letter-spacing: -.03em; }
 .u-today { flex-basis: 100%; font: var(--t-small); } .u-today .bad-t { font: inherit; }
 /* The dash of the graph's median line, before its figure. */
-.u-med::before { content: ""; display: inline-block; width: 16px; margin-right: 5px; vertical-align: .3em; border-top: 1.5px dashed var(--muted); }
+.u-med::before { content: ""; display: inline-block; width: 16px; margin: 0 5px 0 4px; vertical-align: .3em; border-top: 1.5px dashed var(--muted); }
 .ugraph svg { width: 100%; height: auto; display: block; }
 .ugraph .grid line { stroke: var(--line); }
 .ugraph text { font-size: var(--z-label); fill: var(--muted); }
