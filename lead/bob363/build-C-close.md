@@ -10,21 +10,22 @@ sessions have their own new layouts.
 | 6 | BOB-406 | 61e21d9 | 520b28ba, 26 Dec 04:44 CST | Daisy yes |
 | 7 | BOB-407 | 5676945 | d6877e9c, 06:00 | Daisy yes |
 | 8 | BOB-408 | 7cafe94 | 57f50e56, by 07:04 | Daisy not yet: one major |
-| the mend | BOB-413 | c962990 | OPEN | OPEN: Daisy's second look |
+| the mend | BOB-413 | c962990 | efc07e2f, 26 Dec 22:09 | OPEN: Daisy's second look |
 
-Review: design/BOB-363/review-steps-6-8.md (0 blockers, 1 major, 21 minors). Rollback: 57f50e56 (before the mend), d6877e9c (steps 1
+Review: design/BOB-363/review-steps-6-8.md (0 blockers, 1 major, 21 minors). Rollback, from efc07e2f: 57f50e56 (before the mend), d6877e9c (steps 1
 to 7), 520b28ba (steps 1 to 6), 9fdb02f9 (the old look).
 
 ## What to know
 
 - **The major:** on a feature's page, the tasks under a session showed the state that session left them in, so done tasks could
   read "Ready". They now show the board's state, and "left in review here" where that was another. The wrong words were live from
-  07:04 until the mend's deploy (OPEN: when).
+  07:04 until the mend's deploy at 22:09 CST.
 - **The mend:** the major and 16 of 17 minors in full. Minor 16 in part: on a phone the page still moves by one line when a run's
   tokens are unknown (OPEN: Daisy's ruling, also on minor 5's long names).
 - **Minors 18 to 21 are step 9's** (BOB-409's notes). Minor 19 changes three tests: Mario's word is still to be given.
-- **Landed before the look on the real board**, which came before the deploy (OPEN: what it showed): the Mac's browser runs were
-  helix's.
+- **Landed before the look on the real board**, which came before the deploy: the Mac's browser runs were helix's.
+  The look, on that morning's backup at 390 and 1440 (BOB-359, BOB-363, Progress, Roadmap, Features, Triage, Agents): done tasks under
+  "Design spec" say "Done", "left ready here"; BOB-363 is 5,281 px at 390 (was 8,733); no sideways scroll, no page error.
 - **Test changes** beyond spec 2.7 were ruled one by one: bob407.md, bob408.md, bob413-mend.md in the handoffs folder.
 - **Not looked at by anyone:** a real phone, Safari, a screen reader, 200% zoom.
 - **Captured on the way:** BOB-430 to BOB-436.
