@@ -150,8 +150,6 @@ export function piecesOn({ h, s, button }) {
   const bug = (words) => h("span", { class: "badge st", dataset: { t: "bad" } }, words);
   /** A disc for what is to be seen to and is no state; its words beside it. */
   const caution = () => h("span", { class: "mk mk-s", dataset: { t: "you" }, "aria-hidden": "true" }, icon("alert"));
-  /** What a row is about, before it, where its word stands elsewhere: red for what holds work, amber for what is urgent. */
-  const about = (is, tier) => tile({ hold: "bad", urgent: "you" }[tier] ?? "idle", KIND[is] ?? "action");
   /** What kind of session: it has no colour, its icon and its word. */
   const work = (is, words = is) => h("span", { class: "kind", dataset: { kind: is } }, icon({ design: "pencil", review: "review", retro: "undo" }[is] ?? "action"), words);
   /** A state's disc, its word beside it. `st`: a state, or what `says` gave; `at`: `line`, or `peer` in the table of who is on BobNet. */
@@ -185,5 +183,5 @@ export function piecesOn({ h, s, button }) {
   /** The line that opens a fold; `details` and `fold` (app.js) keep it open over a redraw. */
   const summary = (...kids) => h("summary", null, h("span", null, ...kids), icon("down"));
 
-  return { ...iconsOn(h, s), tile, back, screen, docHead, heading, more, section, empty, reading, failed, dated, banner, says, badge, standing, onCard, stands, kind, bug, caution, about, work, dot, word, ci, criterion, tag, spikes, flag, summary };
+  return { ...iconsOn(h, s), tile, back, screen, docHead, heading, more, section, empty, reading, failed, dated, banner, says, badge, standing, onCard, stands, kind, bug, caution, work, dot, word, ci, criterion, tag, spikes, flag, summary };
 }

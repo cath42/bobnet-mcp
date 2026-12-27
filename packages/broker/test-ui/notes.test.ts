@@ -74,7 +74,7 @@ afterEach(() => { vi.useRealTimers(); });
 
 describe("backticks in an ask's words (2.5)", () => {
   const codes = (sel: string) => [...view().querySelectorAll(`${sel} code`)].map((x) => x.textContent);
-  const none = () => expect(document.querySelector("img, #view script, #view .l-t b, #view .nd-t b, #view i[onclick], #view .ctx b")).toBeNull();
+  const none = () => expect(document.querySelector("img, #view script, #view .l-t b, #view i[onclick], #view .ctx b")).toBeNull();
 
   it("on Needs you: the text, the recommendation, an option, the context with its block; tags stay words, an odd one as typed", async () => {
     waits = [wait("Q-1")];
@@ -93,11 +93,9 @@ describe("backticks in an ask's words (2.5)", () => {
     none();
   });
 
-  it("on the Overview and on Progress", async () => {
+  it("on Progress", async () => {
     waits = [wait("Q-1")];
-    await open("#overview");
-    expect(codes(".pj-asks .nd-t")).toHaveLength(2);
-    await go("#project/bobnet");
+    await open("#project/bobnet");
     expect(codes(".pwaits .l-t")).toHaveLength(2);
     none();
   });

@@ -1,19 +1,19 @@
 // The Overview (BOB-374; design/BOB-359/spec.md, "Overview"; design/BOB-363/spec.md, "What the Overview takes from
-// Status"): the week, who runs, the projects, each with what needs him in it (BOB-438), and what was done in the last 24
-// hours. The projects' rows are track.js's; who runs is agents.js's. One read of its own, `status` over a fixed day; what
+// Status"): the week, who runs, the projects, and what was done in the last 24 hours. What needs him is on each
+// project's page and on Needs you, never here (BOB-438). The projects' rows are track.js's; who runs is agents.js's. One read of its own, `status` over a fixed day; what
 // depends on now or on live workers comes from the laptops' reports (ADR 0022 §2, §4, §6).
 
 import { tabHref } from "./addresses.js";
 import { lengthOf } from "./ages.js";
-import { approvalOf, titleOf } from "./track.js";
+import { titleOf } from "./track.js";
 
 const HOUR = 3_600_000, DAY = 24 * HOUR, WEEK = 7 * DAY;
 /** No forecast before this much of the week: a percent of usage would move it by 14 points or more (ADR 0022 §2). */
 const EARLY = 12 * HOUR;
 /** A reading older than this is no longer what is used now (BOB-422). */
 const OLD = 30 * 60_000;
-/** How many done show before Show all, and how many asks on a project's card before the line for the rest. */
-const FIRST = 6, ASKS = 3;
+/** How many done show before Show all. */
+const FIRST = 6;
 
 /**
  * The week as the account's latest reading has it: of the laptops' readings whose reset is still ahead, the one read
@@ -38,8 +38,7 @@ export function weekOf(readings, now) {
 export function overviewPage(app) {
   const {
     h, ui, button, state, svc, ov, boardOp, boardDown, boardError, loadProjects, loadOverview, scheduleRender, render, brokerNow, cutOff, staleReport, pageLate, fromWords, lateWords, projectName, clock, WD,
-    running, agentsPart, projectRow, holdingAsks, needsItems, tierOf, needsHref, permText, permId, waitId, waitKindName, sessionOf, declaredStep, heldBy, inSession, andList,
-    ago, age, ticks, sessName, featureHref, saveWhole, viewName,
+    running, agentsPart, projectRow, andList, ago, age, featureHref, viewName,
   } = app;
   const live = () => document.getElementById("conn").dataset.state === "live";
 
@@ -93,8 +92,6 @@ export function overviewPage(app) {
     more.setAttribute("data-fk", `all/${id}`);
     return [all ? list : list.slice(0, FIRST), more];
   }
-  /** Text whose refs ("HLX-57") never break over two lines. */
-  const whole = (text) => (typeof text === "string" ? text.split(/([A-Z][A-Z0-9]*-\d+)/).map((x, i) => (i % 2 ? h("span", { class: "nb" }, x) : x)) : text);
 
   // ---------- the week ----------
 
@@ -142,48 +139,6 @@ export function overviewPage(app) {
   /** The clock alone has turned what the week's line says since it was drawn: its reading is old now, say, on an open page. */
   const weekTurned = () => drawn !== null && !!document.querySelector("#view .wk") && turn(weekNow()) !== drawn;
 
-  // ---------- what needs him, on its project's card ----------
-
-  /**
-   * What an ask holds, each thing one way (BOB-393 m2): a session with its feature, after whoever is in it, then items, then
-   * releases; two, then "+N more".
-   */
-  function heldSay(w) {
-    const { sessions, items } = heldBy(w);
-    const parts = [...sessions.map((ss) => { const who = inSession(w.project, ss); return `${who.length ? `${andList(who.map((y) => y.name))}, on ` : ""}${sessName(ss)}`; }), ...items, ...(w.holds.releases ?? []).map((ref) => `release ${ref}`)];
-    if (!parts.length) parts.push(w.feature ?? projectName(w.project));
-    const shown = parts.slice(0, 2);
-    return `Holds ${shown.join(shown.some((x) => x.includes(", on ")) ? "; " : ", ")}${parts.length > 2 ? ` +${parts.length - 2} more` : ""}`;
-  }
-  /** What an ask holds up, in a few words; an orphaned permission's worker is stopped, and starts again with his answer. */
-  function holds({ p, w, blocking }) {
-    if (p?.orphan) return "Stopped by a restart";
-    if (p) { const y = running().find((x) => x.id === p.worker_id), ss = y && sessionOf(y); return `Holds ${p.name}${ss ? `, on ${ss.feature} ${declaredStep(y)}` : ""}`; }
-    return !blocking ? null : w.kind === "bug" ? "Blocks use" : heldSay(w);
-  }
-  /** One ask, whole row a link to it on Needs you, where it opens whole and is answered. */
-  function askRow(x) {
-    const { p, w } = x, id = p ? permId(p) : waitId(w), held = holds(x);
-    return h("li", { dataset: { ref: p ? p.id : w.ref, id, tier: tierOf(x) } }, h("a", { class: "nd", href: p ? `#needs/${p.id}` : needsHref(w.project, w.ref), "data-fk": `ask/${id}`, onclick: () => { state.whole.add(id); saveWhole(); } },
-      ui.about(p ? "permission" : w.kind, tierOf(x)), h("span", { class: "nd-t" }, p ? permText(p) : ticks(w.text)), h("span", { class: "nd-age" }, age(x.since)),
-      h("span", { class: "nd-m" }, held ? h("span", { class: "nd-h" }, ui.icon("hold"), h("span", null, whole(held))) : null, x.urgent ? h("span", { class: "nd-u" }, ui.icon("flag"), "Urgent") : null, held ? null : h("span", null, "holds nothing yet"),
-        h("span", null, p ? "Permission" : waitKindName(w)))));
-  }
-  /**
-   * What waits on him in a project, on its card (BOB-438): the first of what holds work or is urgent, then the rest as one line
-   * to Needs you with the project picked; null with nothing. The ask its "All done" box names isn't said a second time.
-   */
-  function asksOf(o) {
-    const key = o.project.key, named = approvalOf(o.release, holdingAsks(key));
-    const items = needsItems().filter((x) => x.project === key && x.w !== named), top = items.filter((x) => tierOf(x) !== "rest"), shown = top.slice(0, ASKS), left = items.length - shown.length;
-    if (!items.length) return null;
-    // Behind or not read, what there is shows; how many more isn't said.
-    const more = !ov.waits || pageLate() ? "Everything that needs you" : [h("b", null, left), top.length > shown.length ? " more" : " can wait"];
-    return h("div", { class: "pj-asks" },
-      shown.length ? h("ul", { class: "ov-rows", "aria-label": "Needs you" }, shown.map(askRow)) : null,
-      left ? h("a", { class: "ov-foot", href: "#needs", "data-fk": `asks/${key}`, onclick: () => (state.waitsProject = key) }, h("span", null, more), ui.icon("right")) : null);
-  }
-
   // ---------- done in the last 24 hours ----------
 
   function done() {
@@ -214,7 +169,7 @@ export function overviewPage(app) {
       h("div", { class: "ov" },
         agentsPart(),
         ui.section("Projects", { cls: "ov-proj" },
-          h("div", { class: "plist", id: "plist" }, ov.rows?.length ? ov.rows.map((o) => projectRow(o, asksOf(o)))
+          h("div", { class: "plist", id: "plist" }, ov.rows?.length ? ov.rows.map(projectRow)
             : down ? ui.failed("The board's projects couldn't be read.", null, { at: "page" }) : ov.rows ? ui.empty("No project's board yet.") : ui.reading(undefined, "page", 0, [240, 240])),
           ov.rows?.length && pageLate() ? ui.dated(lateWords(), "box") : null),
         done()),

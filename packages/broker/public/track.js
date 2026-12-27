@@ -21,8 +21,6 @@ const nth = (n) => `${n}${n % 100 > 10 && n % 100 < 14 ? "th" : (["th", "st", "n
 const PANELS = 3;
 const NO_PLAN = "The lead hasn't recorded the next sessions.";
 const allDone = (r) => r.features.total > 0 && r.features.done >= r.features.total;
-/** Of a project's waits that hold work, the one a release all done waits for: what holds the next release is this one's approval. Null without one: he closes it on the Roadmap. */
-export const approvalOf = (release, asks) => (release && allDone(release) ? asks.find((w) => w.holds?.releases?.length) ?? null : null);
 const listed = (names) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]);
 /** A session by its kind and label ("build A", "review 1"), never repeating the kind; "Fixes" is a build label and stays "Fixes" (spec, BOB-3 gap 5). Every screen names a session by it. */
 export const stepName = (ss) => (ss.label === "Fixes" || ss.label.toLowerCase().startsWith(`${ss.kind} `) ? ss.label : `${ss.kind} ${ss.label}`);
@@ -43,7 +41,7 @@ export function sayTrack(t) {
 }
 
 /** On the dashboard's own helpers. */
-export function trackDrawing({ h, s, ui, state, featureHref, needsHref }) {
+export function trackDrawing({ h, s, ui, featureHref, needsHref }) {
   const mark = (d) => (d ? s("svg", { viewBox: "0 0 24 24" }, s("path", { d })) : null);
   const cap = (text) => text[0].toUpperCase() + text.slice(1);
 
@@ -98,13 +96,15 @@ export function trackDrawing({ h, s, ui, state, featureHref, needsHref }) {
     // Asks that name a feature, or a session of one, hold it.
     const held = (ref) => asks.some((w) => w.feature === ref || w.holds?.items?.includes(ref) || w.holds?.sessions?.some((x) => x.feature === ref));
     const f = release?.features, done = release && allDone(release);
+    // The ask that holds the next release is this one's approval; without one, he closes it on the Roadmap.
+    const approval = done ? asks.find((w) => w.holds?.releases?.length) : null;
     const panels = [
       ...here.map((t, i) => panel(key, t, { place: nth(f.done + 1 + i), at: i ? null : (f.done + 0.5) / f.total, held: held(t.feature), brief })),
       ...away.map((t) => { const r = releaseOf(t.feature); return panel(key, t, { place: r === undefined ? null : r ?? "no release", at: null, held: held(t.feature), brief }); }),
     ], rest = brief ? [...here, ...away].slice(PANELS) : [];
     return [
       release ? (f.total ? figures(f, here.length) : h("p", { class: "pj-0" }, "No features in it yet")) : null,
-      done ? doneBox(key, null, approvalOf(release, asks)) : null,
+      done ? doneBox(key, null, approval) : null,
       ...(rest.length ? panels.slice(0, PANELS) : panels),
       rest.length ? h("a", { class: "of-more", href: projectHref(key) }, h("b", null, `${rest.length} more open`), " ", h("span", null, rest.map((t, i) => [i ? ", " : null, h("span", { class: "nb" }, t.feature)]))) : null,
       !tracks && !open ? h("p", { class: "pj-0" }, "What is open isn't known") : release ? (!all.length && !done && f.total ? h("p", { class: "pj-0" }, "No feature open") : null) : h("p", { class: "pj-0" }, "No open release"),
@@ -128,18 +128,13 @@ export function trackDrawing({ h, s, ui, state, featureHref, needsHref }) {
     return r && next?.release ? feature(next.release) : none("Nothing Ready yet");
   }
 
-  /**
-   * A project's row on the Overview: its name and release, what needs him in it, how far it is, what's next. `needs`: the list
-   * of that, or null; `waits`: where "Waits on you" goes while the asks aren't read, or null.
-   */
-  function row(o, { asks, needs, waits }) {
+  /** A project's row on the Overview: its name and release, how far it is, what's next. `asks`, as `progress` has them, only mark what they hold: none is said here (BOB-438). */
+  function row(o, asks) {
     const p = o.project, r = o.release, road = tabHref(p.key, "roadmap");
     // The name's link covers the row (style.css); a tap between its other links opens the project too.
     return h("div", { class: "card pj", dataset: { project: p.key }, onclick: (e) => { if (!e.target.closest("a, button")) location.hash = projectHref(p.key); } },
       h("div", { class: "pj-h" }, h("h3", null, h("a", { href: projectHref(p.key) }, p.name, ui.icon("right", "go"))),
-        r ? h("a", { class: "pj-r", href: road, title: titleOf(r) }, h("b", null, r.ref), " ", h("span", null, titleOf(r))) : null,
-        waits ? h("a", { class: "pj-ask", href: waits, onclick: () => (state.waitsProject = p.key) }, ui.badge("waiting", "Waits on you")) : null),
-      needs,
+        r ? h("a", { class: "pj-r", href: road, title: titleOf(r) }, h("b", null, r.ref), " ", h("span", null, titleOf(r))) : null),
       (o.done_unclosed ?? []).map((x) => doneBox(p.key, x.ref, null)),
       progress(p.key, { release: r, tracks: o.tracks, open: o.open, releaseOf: (ref) => releaseIn(o, ref), asks, brief: true }),
       nextUp(o));

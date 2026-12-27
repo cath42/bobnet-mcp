@@ -421,7 +421,7 @@ describe("an agent's page (BOB-375 c3; AC 6, 7)", () => {
 describe("one declared session, one step everywhere (BOB-375 c4; AC 11)", () => {
   const item = (r: string) => ({ ref: r, kind: "feature", type: "increment", status: "In Progress", title: "One model", parent: null, release: null, ord: 1, labels: [], progress: { checked: 0, total: 0 }, tasks: { done: 0, total: 0 }, own: { checked: 0, total: 0 } });
   for (const [label, step] of [["C", "build C"], ["Fixes", "Fixes"], ["build D", "build D"]] as const) {
-    it(`build ${label}: its line, its page and an ask on its project's card name the step its project's row marks as going on`, async () => {
+    it(`build ${label}: its line and its page name the step its project's row marks as going on`, async () => {
       const session = `HLX-57 build ${label}`, s = (l: string, state: string) => ({ kind: "build", label: l, state, started_at: null, ended_at: null });
       rows = [row(HELIX, { open: [item("HLX-57")], tracks: [{ feature: "HLX-57", title: "One model", sessions: [s("A", "done"), s(label, "current")], plan: null }] }), row(BOBNET)];
       const rosa = { project: "helix", role: "qa", session };
@@ -429,7 +429,6 @@ describe("one declared session, one step everywhere (BOB-375 c4; AC 11)", () => 
       const pj = view().querySelector('.pj[data-project="helix"]')!, now = pj.querySelectorAll('.ss [data-st="now"]');
       expect([now.length, text(".ss-n", now[0]), text(".of-s b", pj)]).toEqual([1, `Build ${label.replace("build ", "")}`, `Now ${step}`]);
       expect([text(".ag-on", li("Rosa")), text(".ag-on", li("Howard"))]).toEqual([`Helix · ${step}`, `Helix · ${step}`]);
-      expect(text(".pj-asks .nd-h", pj)).toBe(`Holds Howard, on HLX-57 ${step}`);
       await go("#agent/Rosa@ubu1");
       expect([facts()["Task"], text(".o-st")]).toEqual([`HLX-57 ${step}: t`, "stalled, no turn for 42 min"]);
     });

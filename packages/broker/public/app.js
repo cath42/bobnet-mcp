@@ -1611,7 +1611,6 @@ function waitsOnName(w) {
 }
 
 /** On the Overview, a kind in a word. */
-const WAIT_NAME = { question: "Question", action: "Action", review_gate: "Review", bug: "Bug" };
 const WAIT_KIND = { question: ["question", "question"], action: ["action", "action"], review_gate: ["review", "review gate"], bug: ["bug", "bug · blocks use"] };
 /** A wait's badge: a bug whose fix landed no longer blocks use (BOB-49 spec a). */
 const waitKind = (w) => (w.kind === "bug" && w.fix ? ["fixed", "bug · fix landed"] : WAIT_KIND[w.kind]);
@@ -2306,11 +2305,9 @@ function namedAsk() {
 
 /** The asks of a project that hold work up, the oldest first; none while they aren't known. */
 const holdingAsks = (key) => (ov.waits ?? []).filter((w) => w.project === key && w.blocking).sort((a, b) => a.since.localeCompare(b.since));
-/** Where "Waits on you" goes on a project's row whose asks aren't read: the ask the row itself names; null once they are, for the row lists them. */
-const waitsHref = (o) => (!ov.waits && o.waits_on_you ? needsHref(o.project.key, o.waits_on_you) : null);
 /** How far a project is, drawn: on its row here, and on its Progress (track.js). */
-const drawing = trackDrawing({ h, s, ui, state, featureHref, needsHref });
-const projectRow = (o, needs) => drawing.row(o, { asks: holdingAsks(o.project.key), needs, waits: waitsHref(o) });
+const drawing = trackDrawing({ h, s, ui, featureHref, needsHref });
+const projectRow = (o) => drawing.row(o, holdingAsks(o.project.key));
 
 // ---------- What is stuck and what settled, as the Overview and a project's Progress say them (BOB-33; ADR 0005) ----------
 
@@ -3926,8 +3923,7 @@ function placeScroll() {
 }
 const overview = overviewPage({
   h, ui, button, state, svc, ov, boardOp, boardDown, boardError, loadProjects, loadOverview, scheduleRender, render, brokerNow, cutOff, staleReport, pageLate, fromWords, lateWords, projectName, clock, WD,
-  running, agentsPart: agentViews.part, projectRow, holdingAsks, needsItems, tierOf, needsHref, permText, permId, waitId, waitKindName: (w) => WAIT_NAME[w.kind], sessionOf, declaredStep, heldBy, inSession, andList, ago, age, ticks, sessName,
-  featureHref, saveWhole, viewName: () => viewName(),
+  running, agentsPart: agentViews.part, projectRow, andList, ago, age, featureHref, viewName: () => viewName(),
 });
 
 // ---------- Views ----------

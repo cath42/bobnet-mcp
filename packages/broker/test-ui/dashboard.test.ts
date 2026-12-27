@@ -1257,11 +1257,11 @@ describe("the overview: needs you, working now, projects (BOB-3 #7)", () => {
     expect(all[0]!.querySelector("a.ag")!.getAttribute("href")).toBe("#agent/Luigi@mbp-1");
   });
 
-  it("gives each project the overview has a row: release, what is open, what waits, next; none for a laptop's board alone", () => {
+  it("gives each project the overview has a row: release, what is open, next; none for a laptop's board alone", () => {
     const rows = [...$("plist").querySelectorAll(".pj")];
     expect(rows.map((r) => r.getAttribute("data-project"))).toEqual(["bobnet"]);
     const said = (sel: string) => rows[0]!.querySelector(sel)!.textContent;
-    expect([said("h3"), said(".pj-r"), said(".rl-n"), said(".pj-asks .nd-t"), said(".pj-n")]).toEqual(["BobNet", "R1 Central backlog view", "2 of 10 features done20%", "Which roadmap order wins?", "NextBOB-9 Move Helix's board"]);
+    expect([said("h3"), said(".pj-r"), said(".rl-n"), said(".pj-n")]).toEqual(["BobNet", "R1 Central backlog view", "2 of 10 features done20%", "NextBOB-9 Move Helix's board"]);
     expect(rows[0]!.querySelector("h3 a")!.getAttribute("href")).toBe("#project/bobnet/progress");
     expect(rows[0]!.querySelector('.of a[href="#feature/bobnet/BOB-3"]')).not.toBeNull();
     expect(view().textContent).not.toContain("Backlog.md");
@@ -1278,13 +1278,11 @@ describe("the overview: needs you, working now, projects (BOB-3 #7)", () => {
     snap.pending = [];
     FakeSocket.last.frame({ t: "report", laptop: "mbp-1", at: iso(0), snapshot: snap });
     await settle();
-    expect(view().querySelector(".pj-asks")).toBeNull();
     // Nothing waits: the count leaves the tab.
     expect($("needs-n").textContent).toBe("");
     expect([...$("running").querySelectorAll("li")]).toEqual([]);
     expect($("running").textContent).toBe("No agent is running. One shows here as soon as it starts.");
     const row1 = view().querySelector('.pj[data-project="bobnet"]')!;
-    expect(row1.querySelector(".pj-ask")).toBeNull();
     expect(row1.querySelector(".pj-0")!.textContent).toBe("No feature open");
     expect(row1.querySelector(".pj-n")!.textContent).toBe("NextBOB-9 Move Helix's board");
   });
@@ -1563,26 +1561,16 @@ describe("the overview: needs you, working now, projects (BOB-3 #7)", () => {
       expect($("needs-answered")?.querySelector('[data-ref="r_9"]') ?? null).toBeNull();
     });
 
-    it("names a permission's session by its step on both lists: its feature too (BOB-5 as built)", async () => {
+    it("names a permission's session by its step (BOB-5 as built)", async () => {
       const snap = structuredClone(dashboard.laptops[0]!.snapshot);
-      snap.workers = [worker({ state: "waiting-approval", project: "bobnet", session: "LAND-41 build Fixes" })] as never;
+      snap.workers = [worker({ state: "waiting-approval", session: "LAND-41 build Fixes" })] as never;
       snap.pending = [perm] as never;
       FakeSocket.last.frame({ t: "report", laptop: "mbp-1", at: iso(0), snapshot: snap });
       await settle();
       expect(item("r_9").querySelector(".holds")!.textContent).toBe("holds up records-agent (Fixes)");
-      await go("#overview");
-      const line = [...view().querySelectorAll('.pj[data-project="bobnet"] .pj-asks li')].find((l) => l.textContent!.includes("records-agent wants Bash"))!;
-      expect(line.querySelector(".nd-m")!.textContent).toBe("Holds records-agent, on LAND-41 FixesPermission");
       snap.workers = [worker({ state: "waiting-approval" })] as never;
       FakeSocket.last.frame({ t: "report", laptop: "mbp-1", at: iso(0), snapshot: snap });
       await go("#needs");
-    });
-
-    it("answers nothing on the Overview: its line opens Needs you (BOB-359 AC 12)", async () => {
-      await go("#overview");
-      await answerWith([{ ...q258, project: "bobnet" }]);
-      expect(view().querySelectorAll(".pj-asks button, .pj-asks form")).toHaveLength(0);
-      expect(view().querySelector('.pj-asks li[data-ref="Q-258"] a')!.getAttribute("href")).toBe("#needs/Q-258");
     });
 
     /** The board changed: Waits reads again and gets `ws`. */
@@ -1767,13 +1755,9 @@ describe("the overview: needs you, working now, projects (BOB-3 #7)", () => {
       });
 
       it("shows a lead's board_ask question on Needs you as any question, with how long it has been unchanged; the fixed bug only in the count (spec b, c)", async () => {
-        await go("#overview");
-        await answerWith([bob27, bob28, land9, q14, a30, gate6, q15]);
-        expect([...view().querySelectorAll(".pj-asks li")].map((l) => l.getAttribute("data-id"))).toEqual(["bobnet/Q-14", "bobnet/BOB-6"]);
-        expect(view().querySelector(".pj-asks li .nd-m")!.textContent).toBe("Holds Luigi, on BOB-6 build AQuestion");
-        // LAND-9 is another project's.
-        expect(view().querySelector(".ov-foot")!.textContent).toBe("4 can wait");
         await go("#needs");
+        await answerWith([bob27, bob28, land9, q14, a30, gate6, q15]);
+        expect(refs("needs-holding")).toEqual(["Q-14", "BOB-6"]);
         expect(item("Q-14").querySelector(".m-row")!.textContent).toBe("BobNet › BOB-6 · holds up Luigi (build A) · from MarioUnchanged for 2\u00a0d, Mario asked to check it 40\u00a0min\u00a0agoAnswer");
         expect(refs("needs-rest")).toEqual(["Q-15", "A-30", "LAND-9", "BOB-28", "BOB-27"]);
         expect($("needs-n").textContent).toBe("7");
@@ -1944,8 +1928,6 @@ describe("the overview: needs you, working now, projects (BOB-3 #7)", () => {
       await answerWith([q1, q7, gate, a12, old]);
       expect(line("bobnet/Q-1").classList.contains("open")).toBe(true);
       await go("#overview");
-      // The Overview has it in a line, and never its context.
-      expect(view().querySelector(".ov")!.textContent).not.toContain("700 tasks");
       await go("#needs");
       expect(line("bobnet/Q-1").classList.contains("open")).toBe(true);
       // Answered elsewhere: it leaves the waits, and what is open forgets it.
@@ -2337,7 +2319,6 @@ describe("the steps view: a feature's sessions, outcomes and tasks (BOB-4)", () 
     expect(line("Toad").querySelector(".ag-s")!.textContent).toBe("working");
     expect(line("Daisy").querySelector(".ag-s")!.textContent).toBe("waits on Mario");
     expect(line("Daisy").querySelector<HTMLElement>(".ag-s")!.dataset["tone"]).toBe("idle");
-    expect([...view().querySelectorAll(".pj-asks")].map((x) => x.textContent).join()).not.toContain("Daisy");
     expect(line("Luigi").querySelector(".ag-on")!.textContent).toBe("BobNet · Fixes");
     expect(view().querySelector(".more.queued")!.textContent).toBe("1 queued: Yoshi");
     await go(line("Daisy").querySelector("a")!.getAttribute("href")!);
@@ -2770,7 +2751,7 @@ describe("a project the service doesn't have (ADR 0012 §2, BOB-193)", () => {
     FakeSocket.last.frame({ t: "report", laptop: "mbp-1", at: new Date().toISOString(), snapshot: snap });
     await go("#overview");
     expect($("running").textContent).toContain("Writer");
-    // It has no card there to be on: it is counted, and on Needs you.
+    // It is counted, and on Needs you.
     expect([view().textContent!.includes("Writer wants Bash"), $("needs-n").textContent]).toEqual([false, "1"]);
     await go("#needs");
     expect(view().querySelector('[data-ref="r_s"]')!.textContent).toContain("Writer wants Bash");
@@ -2894,11 +2875,10 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
     expect(segs()).toEqual(["All projects 6", "BobNet 2", "Helix 3"]);
     expect(view().querySelectorAll("li.need")).toHaveLength(6);
     expect($("needs-n").textContent).toBe("6");
-    // The Overview: the same count, and of the same items each project's own.
+    // On the Overview the menu has the same count.
     await go("#overview");
     expect($("needs-n").textContent).toBe("6");
-    const listed = (key: string) => [...view().querySelectorAll(`.pj[data-project="${key}"] .pj-asks > *`)].map((el) => (el.tagName === "UL" ? [...el.children].map((li) => li.getAttribute("data-ref")) : el.textContent));
-    expect([listed("bobnet"), listed("helix")]).toEqual([[["Q-1", "Q-2"]], [["r_live"], "2 can wait"]]);
+    await go("#needs");
     // Two minutes on, the one at 23 h 59 min is over a day old.
     vi.setSystemTime(now.getTime() + 2 * 60_000);
     report("mbp-1", 0, { pending: [ask("r_live", DAY - 1)] });
@@ -3237,7 +3217,6 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
       shows([mbp()]);
       await go("#overview");
       expect(view().querySelector("#running li")).toBeNull();
-      expect(view().querySelector('.pj-asks [data-ref="r_o"] .nd-h')!.textContent).toBe("Stopped by a restart");
       await go("#needs");
     });
 
@@ -3596,7 +3575,6 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
     });
 
     it("shows on a tap what it is doing, its links and buttons, and the question first, folded to its first", async () => {
-      expect(view().querySelector(".pj-asks")!.textContent).not.toContain("Marvin");
       await go([...$("running").querySelectorAll("a")].find((a) => a.textContent!.startsWith("Marvin"))!.getAttribute("href")!);
       expect(location.hash).toBe("#agent/Marvin@mbp-1");
       const d = lead(), facts = [...view().querySelectorAll(".dt dl > div")].map((x) => [x.querySelector("dt")!.textContent, x.querySelector("dd")!.textContent]);

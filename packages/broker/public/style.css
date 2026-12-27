@@ -111,7 +111,7 @@ dialog .says { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--
 dialog .note.refused { display: flex; gap: var(--s2); align-items: flex-start; padding: 10px 14px; border-radius: var(--r-m); background: var(--bad-tint); color: var(--bad); overflow-wrap: anywhere; } .note.refused > span { min-width: 0; }
 /* Where each feature goes when its release closes: the feature, then its list, whole width. */
 .dest { display: grid; gap: var(--s4); margin: 0; padding: 0; list-style: none; } .dest li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; overflow-wrap: anywhere; } .dest .badge { display: flex; min-height: 0; margin-top: 2px; }
-/* ---------- The Overview (BOB-374, BOB-404; design/BOB-359/spec.md; design/BOB-363/spec.md, 2.3): one column in the order that matters; from 960 px who runs and what was done beside the wider projects, each with what needs him in it (BOB-438). The week is on the band ---------- */
+/* ---------- The Overview (BOB-374, BOB-404; design/BOB-359/spec.md; design/BOB-363/spec.md, 2.3): one column in the order that matters; from 960 px who runs and what was done beside the wider projects. The week is on the band ---------- */
 .ov { display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 960px) {
   .ov { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); grid-template-rows: auto auto 1fr; grid-template-areas: "ag pj" "dn pj" ". pj"; column-gap: var(--s6); }
@@ -121,8 +121,8 @@ dialog .note.refused { display: flex; gap: var(--s2); align-items: flex-start; p
 .ov-say, .ov-say.st-empty { margin: 0; padding: 12px 16px; font: var(--t-body); } .ov-say[data-said="idle"].muted:has(> .mk) { font: var(--t-small); }
 .ov-say button { margin-left: 4px; }
 .ov-rows { list-style: none; margin: 0; padding: 0; }
-.ov-rows > li + li, .ov-rows ~ :is(.ov-foot, .ov-say, .ov-all) { border-top: 1px solid var(--line); }
-.ov-rows a:focus-visible, .ov-foot:focus-visible { outline: 2.5px solid var(--brand); outline-offset: -3px; border-radius: var(--r-m); }
+.ov-rows > li + li, .ov-rows ~ :is(.ov-say, .ov-all) { border-top: 1px solid var(--line); }
+.ov-rows a:focus-visible { outline: 2.5px solid var(--brand); outline-offset: -3px; border-radius: var(--r-m); }
 .ov button.ov-all { min-height: 44px; padding: 0 16px; } .box > .ov-all { width: 100%; justify-content: flex-start; border-radius: 0; }
 /* The heading of what stands across the band's edge is the band's: the first part's, and on a wide screen the projects' beside it. */
 main > .band + .ov > :first-child > .sec-h :is(h2, .count, .h-link) { color: var(--on-band); }
@@ -148,17 +148,14 @@ main > .band + .ov > :first-child > .sec-h :is(h2, .count, .h-link) { color: var
   .band .wk-d { align-self: end; margin: 0 0 0 var(--s5); } .band .wk-bar { height: 18px; border-radius: 9px; }
 }
 .band-h + .wk { margin-top: var(--s3); }
-/* An ask on its project's card: a tile, red for what holds work, amber for what is urgent; what was done has the same rows */
+/* What was done, a row each */
 .nd { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 3px var(--s3); min-height: 56px; padding: var(--s3) var(--s4); color: var(--text); text-decoration: none; transition: background var(--fast); }
-.nd:hover, .ov-foot:hover { background: var(--hover); }
-.nd > :is(.tile, .mk) { grid-row: span 2; align-self: start; } .nd > .mk { margin-top: 2px; }
+.nd:hover { background: var(--hover); }
+.nd > .mk { grid-row: span 2; align-self: start; margin-top: 2px; }
 .nd-t { font: var(--t-strong); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.nd-t code { font-family: var(--mono); font-size: var(--z-small); font-weight: 400; }
 .nd-age { font: var(--t-small); color: var(--muted); white-space: nowrap; }
 .nd-m { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 0 12px; font: var(--t-small); color: var(--muted); } .nd-m > * { min-width: 0; overflow-wrap: anywhere; }
-.nd-h, .nd-u { display: inline-flex; gap: 4px; font-weight: 600; } .nd-h { color: var(--bad); } .nd-u { color: var(--you); } :is(.nd-h, .nd-u) > .i { width: 15px; height: 15px; margin-top: 2px; stroke-width: 2.1; } .nd-h > span { min-width: 0; }
 .dn .nd-t { font-weight: 450; } .dn .nd-t b { font-weight: 600; color: var(--brand); white-space: nowrap; }
-.ov-foot { display: flex; justify-content: space-between; align-items: center; min-height: 48px; padding: 0 var(--s4); color: var(--muted); font: var(--t-body); text-decoration: none; } .ov-foot b { color: var(--text); font-weight: 600; } .ov-foot > .i { width: 18px; height: 18px; color: var(--idle-fill); }
 .nb { white-space: nowrap; }
 /* ---------- Agents (BOB-375, BOB-404; agents.js): a line each, the whole of it a link to the agent's page ---------- */
 .ag-s, .o-st { color: var(--k); font-weight: 600; } :is(.cm, .dt-f span)[data-tone="ok"] { --m: var(--brand); --c: var(--text); } :is(.cm, .dt-f span)[data-tone="warn"] { --m: var(--you-fill); --c: var(--you); } :is(.cm, .dt-f span)[data-tone="bad"] { --m: var(--bad-fill); --c: var(--bad); }
@@ -794,17 +791,16 @@ button.sp-row:hover { background: color-mix(in srgb, var(--k) 8%, var(--surface)
    --work-fill is a session going on now, whatever its kind (design/BOB-363/spec.md, "States"). */
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .pj, .prel { isolation: isolate; }
-.card.pj { position: relative; container: pj / inline-size; gap: 0; grid-template-columns: minmax(0, 1fr); padding: var(--s3) var(--s4) var(--s2); transition: box-shadow var(--fast); }
+.card.pj { position: relative; gap: 0; grid-template-columns: minmax(0, 1fr); padding: var(--s3) var(--s4) var(--s2); transition: box-shadow var(--fast); }
 .pj:hover { box-shadow: var(--e2); }
 .pj-h { display: flex; flex-wrap: wrap; align-items: center; column-gap: 10px; min-width: 0; }
 .pj h3 { flex: none; max-width: 60%; font: 700 var(--z-name)/1.2 var(--font); letter-spacing: -.02em; overflow-wrap: anywhere; } .pj h3 a { display: inline-flex; align-items: center; min-height: 44px; color: inherit; text-decoration: none; } .pj .go { width: 18px; height: 18px; color: var(--idle-fill); }
 /* The name's link is the whole row's; the row's other links stand over it. */
 .pj h3 a::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-l); }
 .pj h3 a:focus-visible { outline: none; } .pj h3 a:focus-visible::after { outline: 2.5px solid var(--brand); outline-offset: 2px; }
-.pj-r, .pj-ask, .pj-asks, .pj-n, .pj-w, .of { position: relative; z-index: 1; }
+.pj-r, .pj-n, .pj-w, .of { position: relative; z-index: 1; }
 .pj-r { flex: 1; display: flex; align-items: center; gap: 7px; min-width: 0; min-height: 44px; color: var(--muted); text-decoration: none; } .pj-r b { flex: none; color: var(--text); font-weight: 600; } .pj-r span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pj-ask { display: inline-flex; align-items: center; min-height: 44px; margin-left: auto; text-decoration: none; } .pj-r:hover span { color: var(--text); } .pj-ask:hover { text-decoration: underline; color: var(--you); }
-@container pj (max-width: 459px) { .pj-h:has(.pj-ask) .pj-r { order: 3; flex-basis: 100%; margin-top: -10px; } }
+.pj-r:hover span { color: var(--text); }
 /* The release: a block per feature, all the same width, so the filled part is the percentage. */
 .rl { display: grid; gap: 4px; min-width: 0; }
 .rl-n { display: flex; justify-content: space-between; align-items: baseline; margin: 0; font-size: var(--z-body); color: var(--muted); }
@@ -845,11 +841,9 @@ button.sp-row:hover { background: color-mix(in srgb, var(--k) 8%, var(--surface)
 /* On a phone seven to a row, but six where the last would stand alone. */
 @container of (max-width: 334px) { .ss { grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); } .ss:has(> li:nth-child(7n + 1):last-child):not(:has(> li:only-child)) { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 @container of (min-width: 520px) { .ss { grid-template-columns: repeat(auto-fill, clamp(76px, calc((100% - 1px) / var(--n)), 96px)); padding: 0 4px; } .ss li { font-size: var(--z-small); } .ss-n { padding: 5px 3px 0; overflow-wrap: anywhere; } .ss-n > span { display: inline-block; max-width: 100%; padding: 0; overflow: visible; white-space: normal; } }
-/* What needs him in it, under its name; its rows are the Overview's (.nd). */
-.pj-asks { margin-top: var(--s1); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; } .pj-asks .nd, .pj-asks .ov-foot { padding-inline: 14px; }
 /* No feature open, a release all done, and what's next. */
 .pj-0, .pj-w { margin: var(--s2) 0 0; min-height: 52px; display: flex; align-items: center; gap: var(--s3); padding: 8px 14px; border-radius: 12px; } .pj-0 { box-shadow: inset 0 0 0 1px var(--line); background: var(--sunk); color: var(--muted); }
-:is(.pj-w, .pj-asks) + :is(.rl, .pj-0) { margin-top: var(--s3); } .pj-w { color: var(--text); text-decoration: none; background: var(--you-tint); } .pj-w > span:not(.mk) { flex: 1; min-width: 0; } .pj-w b { color: var(--you); } .pj-w > .go { width: 18px; height: 18px; color: var(--you); } .pj-w:hover { box-shadow: inset 0 0 0 1.5px var(--you-fill); }
+.pj-w + :is(.rl, .pj-0) { margin-top: var(--s3); } .pj-w { color: var(--text); text-decoration: none; background: var(--you-tint); } .pj-w > span:not(.mk) { flex: 1; min-width: 0; } .pj-w b { color: var(--you); } .pj-w > .go { width: 18px; height: 18px; color: var(--you); } .pj-w:hover { box-shadow: inset 0 0 0 1.5px var(--you-fill); }
 .pj-n { display: flex; align-items: baseline; gap: 14px; min-height: 48px; padding: 13px 0; color: var(--text); text-decoration: none; } .pj-k { flex: none; color: var(--muted); } .pj-x, .pj-x.muted { font: inherit; } .pj-x { flex: 1; min-width: 0; overflow-wrap: anywhere; } .pj-of { font-weight: 600; }
 .pj-n:hover .pj-x, .of-t:hover .of-x { text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
 /* ---------- Roadmap, Features and Triage, with his gates (BOB-407; design/BOB-363/spec.md, 2.3) ---------- */

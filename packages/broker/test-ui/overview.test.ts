@@ -208,114 +208,59 @@ describe("the week (BOB-374 c1; AC 1, 6, 17)", () => {
   });
 });
 
-describe("what needs him, on its project's card (BOB-438; BOB-374 c2; AC 2)", () => {
+describe("what needs him is never on the Overview (BOB-438)", () => {
   const howard = worker({ id: "w_h", name: "Howard", project: "helix", state: "waiting-approval", session: "HLX-57 build C" });
   const perm = { id: "r_1", worker_id: "w_h", name: "Howard", kind: "approval", tool: "Bash", tier: "human", created_at: iso(6, NOW), preview: "git push", ask: { text: "git push", cut: false, questions: [] } };
-  const card = (key: string) => view().querySelector<HTMLElement>(`.pj[data-project="${key}"]`)!;
-  const asks = (key = "helix") => [...card(key).querySelectorAll<HTMLElement>(".pj-asks li")].map((li) => [li.dataset["ref"], li.dataset["tier"]]);
-  const foot = (key = "helix") => text(".pj-asks .ov-foot", card(key));
-  const held = (ref: string, over: Record<string, unknown> = {}) => wait(ref, { blocking: true, ...over });
+  const projects = () => view().querySelector(".ov-proj")!.innerHTML;
+  /** No ask, no count of them, no badge, and no way to them but the menu's. */
+  const none = () => {
+    expect(view().querySelector('.ov a[href^="#needs"], .ov .badge[data-state="waiting"]')).toBeNull();
+    expect(text(".ov")).not.toMatch(/[QA]-\d| text|git push|Permission|Needs you|needs you|can wait|more|Holds|Urgent/);
+  };
 
-  it("each project has its own, straight under its name and release, and no other's; the same ref in two opens each its own, whole", async () => {
+  // A project's page shows its own, those that hold work first: project.test.ts ("shows its release, who runs and ran, what waits…").
+  it("with asks of every kind in every project its cards are what they are with none; the menu has the count", async () => {
+    await open("#overview");
+    const calm = projects();
     world.laptops = [laptop("mbp-1", { pending: [perm] }, [howard])];
-    rows = [row(BOBNET, { release: { ref: "R4", title: "Voice", features: { done: 1, total: 2 } }, done_unclosed: [{ ref: "R3", title: "R3 Before" }] }), row(HELIX), row(SHED)];
-    waits = [held("Q-4", { project: "bobnet", text: "BobNet's" }), held("Q-4", { text: "Helix's" })];
+    rows = PROJECTS.map((p) => row(p, { waits_on_you: "Q-4" }));
+    waits = [wait("Q-4", { blocking: true }), wait("Q-4", { project: "bobnet", blocking: true, urgent: true }), wait("A-2", { project: "shed", kind: "action", urgent: true }), wait("Q-3"), wait("BOB-6", { project: "bobnet", kind: "bug", blocking: true })];
     await open("#overview");
-    expect([asks("bobnet"), asks("helix")]).toEqual([[["Q-4", "hold"]], [["Q-4", "hold"], ["r_1", "hold"]]]);
-    expect([...card("bobnet").children].map((x) => x.className).slice(0, 3)).toEqual(["pj-h", "pj-asks", "pj-w"]);
-    expect([...view().querySelectorAll(".pj-asks a")].map((a) => a.getAttribute("href"))).toEqual(["#needs/Q-4?project=bobnet", "#needs/Q-4?project=helix", "#needs/r_1"]);
-    // One with nothing waiting says nothing of it.
-    expect([card("shed").querySelector(".pj-asks, .pj-ask"), /need|wait/i.test(card("shed").textContent!)]).toEqual([null, false]);
-    // Nothing is answered in place, and the badge is the list's to replace.
-    expect(view().querySelectorAll(".pj-asks button, .pj-asks form, .pj-ask")).toHaveLength(0);
-    // A tap opens the ask, not the project.
-    await click(card("helix").querySelector(".pj-asks .nd-t"));
-    expect(location.hash).not.toMatch(/^#project/);
-    await go("#needs/Q-4?project=helix");
-    expect([...view().querySelectorAll<HTMLElement>("li.need.open")].map((x) => x.dataset["id"])).toEqual(["helix/Q-4"]);
+    expect([projects(), $("needs-n").textContent]).toEqual([calm, "6"]);
+    none();
+    // An agent's own state is no ask, and stays.
+    expect(text(".ov-agents .ag-s")).toBe("waits on you");
   });
 
-  it("holding first, the urgent of them before the rest, then only urgent; oldest first in each; each with its age and what it holds, and not its project's name", async () => {
-    world.laptops = [laptop("mbp-1", { pending: [perm] }, [howard])];
-    waits = [held("A-7", { kind: "action", since: iso(5 * H), holds: { sessions: [], items: [], releases: ["R14"] } }), held("Q-8", { urgent: true, since: iso(10), holds: { sessions: [], items: ["HLX-9"], releases: [] } }), wait("A-2", { project: "shed", kind: "action", urgent: true, since: iso(D + 60) })];
+  it("nor while the asks aren't read, whatever its row says, nor behind", async () => {
+    rows = PROJECTS.map((p) => row(p, { waits_on_you: "Q-4" }));
+    waits = [wait("Q-4", { blocking: true })];
+    world.reads["waits"] = () => ({ waits: null, answered: [] });
     await open("#overview");
-    expect([asks(), asks("shed")]).toEqual([[["Q-8", "hold"], ["A-7", "hold"], ["r_1", "hold"]], [["A-2", "urgent"]]]);
-    expect(texts(".pj-asks .nd-m")).toEqual(["Holds HLX-9UrgentQuestion", "Holds release R14Action", "Holds Howard, on HLX-57 build CPermission", "Urgentholds nothing yetAction"]);
-    expect(texts(".pj-asks .nd-age")).toEqual(["10 min", "5 h", "6 min", "1 d"]);
-    expect([foot(), foot("shed")]).toEqual([null, null]);
-  });
-
-  it("three at most, then how many more; with none of those left, how many can wait; the line opens Needs you with the project picked", async () => {
-    waits = [held("Q-1", { since: iso(50) }), held("Q-2", { since: iso(40) }), wait("Q-3", { urgent: true, since: iso(30) }), wait("Q-4", { urgent: true, since: iso(20) }), wait("Q-5"),
-      held("Q-6", { project: "bobnet" }), wait("Q-7", { project: "bobnet" }), wait("Q-8", { project: "shed" }), wait("Q-9", { project: "shed" })];
-    await open("#overview");
-    expect([asks().map(([ref]) => ref), foot()]).toEqual([["Q-1", "Q-2", "Q-3"], "2 more"]);
-    expect([asks("bobnet"), foot("bobnet")]).toEqual([[["Q-6", "hold"]], "1 can wait"]);
-    expect([asks("shed"), text(".pj-asks", card("shed"))]).toEqual([[], "2 can wait"]);
-    const line = card("shed").querySelector(".ov-foot")!;
-    expect(line.getAttribute("href")).toBe("#needs");
-    await click(line);
-    await go("#needs");
-    expect([text('.seg [aria-pressed="true"]'), [...view().querySelectorAll<HTMLElement>("li.need")].map((x) => x.dataset["ref"])]).toEqual(["Toolshed 2", ["Q-8", "Q-9"]]);
-  });
-
-  it("the ask its All done box names isn't listed, nor counted, a second time", async () => {
-    rows = [row(HELIX, { release: { ref: "R13", title: "One model", features: { done: 2, total: 2 } } })];
-    const approve = held("A-7", { kind: "action", holds: { sessions: [], items: [], releases: ["R14"] } });
-    waits = [approve];
-    await open("#overview");
-    expect([text(".pj-w", card("helix")), card("helix").querySelector(".pj-asks")]).toEqual(["All done. Waits for your approval, A-7", null]);
-    waits = [approve, held("Q-1"), wait("Q-2")];
-    await open("#overview");
-    expect([asks(), foot()]).toEqual([[["Q-1", "hold"]], "1 can wait"]);
-    // While the release goes on no box names it.
-    rows = [row(HELIX, { release: { ref: "R13", title: "One model", features: { done: 1, total: 2 } } })];
-    waits = [approve];
-    await open("#overview");
-    expect(asks()).toEqual([["A-7", "hold"]]);
-  });
-
-  it("what an ask holds is named one way, a session always with its feature, with no dot (BOB-393 m2)", async () => {
-    const holding = async (holds: Record<string, unknown>, over: Record<string, unknown> = {}) => { waits = [held("Q-4", { project: "shed", holds: { sessions: [], items: [], releases: [], ...holds }, ...over })]; await open("#overview"); return text(".pj-asks .nd-h"); };
-    const design = ss("TSH-14", "design", "1"), build = ss("TSH-14", "build", "A");
-    expect(await holding({ sessions: [design] }, { feature: "TSH-14" })).toBe("Holds TSH-14 design 1");
-    expect(await holding({ sessions: [design, build], items: ["TSH-20"] })).toBe("Holds TSH-14 design 1, TSH-14 build A +1 more");
-    expect(await holding({}, { feature: "TSH-14" })).toBe("Holds TSH-14");
-    world.laptops = [laptop("mbp-1", {}, [worker({ id: "w_t", name: "Tess", project: "shed", session: "TSH-14 design 1" }), worker({ id: "w_b", name: "Bea", project: "shed", session: "TSH-14 design 1" })])];
-    expect(await holding({ sessions: [design], items: ["TSH-20"] })).toBe("Holds Tess and Bea, on TSH-14 design 1; TSH-20");
-    expect(view().querySelector(".pj-asks :is(.dot, .sd, .who-live)")).toBeNull();
-    // The Needs you screen keeps its own words, with who is live.
-    await go("#needs");
-    expect(view().querySelectorAll(".holds .who-live")).toHaveLength(2);
-  });
-
-  it("behind, those last read still show, and never how many or that there are none", async () => {
-    waits = [held("Q-9"), wait("Q-3"), held("Q-6", { project: "bobnet" })];
+    none();
+    world.reads["waits"] = () => ({ waits, answered: [] });
     await open("#overview");
     world.reads["waits"] = () => refuse("The board can't be reached");
     changed("helix");
     await settle();
-    expect([asks(), foot(), asks("bobnet"), foot("bobnet")]).toEqual([[["Q-9", "hold"]], "Everything that needs you", [["Q-6", "hold"]], null]);
-    expect(card("shed").querySelector(".pj-asks")).toBeNull();
     expect(text(".ov-proj .ov-say")).toBe("This is from 11:00.");
-    expect(text(".ov")).not.toMatch(/can wait|\d more|Nothing needs|Nothing holds/);
+    none();
   });
 
-  it("not read, a card whose row says something waits has its badge, beside a permission the laptop tells of; no count", async () => {
-    world.laptops = [laptop("mbp-1", { pending: [perm] }, [howard])];
-    world.reads["waits"] = () => ({ waits: null, answered: [] });
-    rows = [row(BOBNET, { waits_on_you: "Q-2" }), row(HELIX), row(SHED)];
-    await open("#overview");
-    expect([text(".pj-ask", card("bobnet")), card("bobnet").querySelector(".pj-ask")!.getAttribute("href"), card("bobnet").querySelector(".pj-asks")]).toEqual(["Waits on you", "#needs/Q-2", null]);
-    expect([asks(), foot(), card("helix").querySelector(".pj-ask"), card("shed").querySelector(".pj-ask")]).toEqual([[["r_1", "hold"]], null, null, null]);
-  });
-
-  it("a permission whose worker has no project is on no card, but in the menu's count and on Needs you", async () => {
+  it("a permission whose worker has no project is in the menu's count and on Needs you", async () => {
     world.laptops = [laptop("mbp-1", { pending: [perm] }, [{ ...howard, project: null, session: null }])];
     await open("#overview");
-    expect([view().querySelector(".pj-asks"), $("needs-n").textContent]).toEqual([null, "1"]);
+    none();
+    expect($("needs-n").textContent).toBe("1");
     await go("#needs");
     expect([...view().querySelectorAll<HTMLElement>("li.need")].map((x) => x.dataset["ref"])).toEqual(["r_1"]);
+  });
+
+  it("a release all done still says it waits for his approval, and its ask's address names the project where another's has the same ref", async () => {
+    rows = [row(HELIX, { release: { ref: "R13", title: "One model", features: { done: 2, total: 2 } } }), row(BOBNET)];
+    waits = [wait("A-7", { kind: "action", blocking: true, holds: { sessions: [], items: [], releases: ["R14"] } }), wait("A-7", { project: "bobnet" })];
+    await open("#overview");
+    expect([...view().querySelectorAll('.ov a[href^="#needs"]')].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["All done. Waits for your approval, A-7", "#needs/A-7?project=helix"]]);
   });
 
   it("the Needs you screen groups them Holds work up, Urgent, When you have time, in the same order", async () => {
@@ -438,7 +383,7 @@ describe("the page (BOB-374 c6; AC 9, 12, 14)", () => {
     // On a day with asks, then with none.
     waits = [wait("Q-1", { blocking: true })];
     await open("#overview");
-    expect([parts(), view().querySelectorAll(".pj-asks")]).toEqual([["ov-agents", "ov-proj", "ov-done"], expect.objectContaining({ length: 1 })]);
+    expect(parts()).toEqual(["ov-agents", "ov-proj", "ov-done"]);
     waits = [];
     await open("#overview");
     // The week is on the band, once, and the screen's name there is only read out.
