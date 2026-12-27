@@ -574,7 +574,7 @@ button.cr-more { width: 44px; min-height: 44px; margin: -10px -12px -10px 0; pad
 .lap-c .mk { grid-area: 1 / 1; } .lap-c .name { grid-area: 1 / 2; align-self: center; font: 700 19px/1.2 var(--font); letter-spacing: -.015em; overflow-wrap: anywhere; } .lap-c :is(.lap-q, .lap-r) { grid-area: 1 / 3; align-self: center; font: var(--t-small); color: var(--muted); } .lap-c[data-state="quiet"] .lap-q { font-weight: 600; color: var(--bad); }
 .lap-c .lap-w { font: var(--t-small); color: var(--muted); } .lap-c .top + .meta > .lap-w:first-child { margin-top: var(--s2); }
 .lap-c > .outbox { order: 2; margin-top: var(--s2); font: var(--t-small); color: var(--bad); overflow-wrap: anywhere; } .lap-c .outbox b { font-weight: 600; }
-.lap-c > * > .fact, .lap-c > .cleanup { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 0 var(--s3); order: 3; padding: 9px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; } .lap-c > .meta > .fact:not(.lap-up) { margin-top: 3px; border-top: 0; }
+.lap-c > * > .fact, .lap-c > .cleanup { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 0 var(--s3); order: 3; padding: 9px 0; border-top: 1px solid var(--line); font: var(--t-body); color: var(--text); overflow-wrap: anywhere; } .lap-c > .meta > .fact:not(.lap-up) { margin-top: 3px; border-top: 0; }
 .lap-c [data-l]::before { content: attr(data-l); content: attr(data-l) / ""; font: var(--t-small); color: var(--muted); padding-top: 1px; } .lap-c > .load > * { order: 4; } .lap-c > .load > .holder { margin: -7px 0 0 84px; padding-bottom: 9px; font: var(--t-small); color: var(--muted); overflow-wrap: anywhere; }
 .lap-c > .cleanup { order: 5; } .lap-c > .meta > .lap-up { order: 6; padding-bottom: 0; } .cleanup > * { grid-column: 2; } .cleanup b { font-weight: inherit; } .cleanup .num { white-space: normal; text-align: left; font-variant-numeric: inherit; } .cleanup ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; font: var(--t-small); color: var(--muted); } .cleanup li { display: grid; } .cleanup li > :is(.fail, .skip) { padding-left: 12px; } .cleanup .fail { color: var(--bad); }
 .lap-c:is([data-state="quiet"], [data-state="unknown"]) .fact, .lap-c:is([data-state="quiet"], [data-state="unknown"]) .cleanup { color: var(--muted); }
@@ -584,11 +584,11 @@ button.cr-more { width: 44px; min-height: 44px; margin: -10px -12px -10px 0; pad
 .rowed td { display: block; min-width: 0; padding: 0; border: 0; white-space: normal; overflow-wrap: anywhere; } .rowed td:empty { display: none; } .rowed td.wide { display: contents; } .rowed .addr { flex: 1 0 100%; min-width: 0; font: var(--t-strong); color: var(--text); overflow-wrap: anywhere; }
 .rowed .wide > :is(.dot, .tile) { position: absolute; left: var(--s4); top: 50%; margin: 0; transform: translateY(-50%); } #agents :is(.team, .client) { order: 1; font: inherit; } .p-up:has(> [data-ago])::before { content: "up "; } .p-up:not(:has(> [data-ago])) { display: none; }
 @media (min-width: 960px) { #agents tbody { display: grid; grid-template-columns: 1fr 1fr; } #agents tr:nth-child(2) { border-top: 0; } #agents tr:nth-child(even) { border-left: 1px solid var(--line); } }
-details.msgs > summary { margin: 0; color: var(--text); }
+.card.msgs { padding: 0 var(--s4); } .msgs[open] { padding-bottom: var(--s4); } details.msgs > summary { min-height: 52px; color: var(--text); }
 .rules { display: grid; gap: var(--gap); align-items: start; grid-template-columns: minmax(0, 1fr); } @media (min-width: 960px) { .rules { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); column-gap: var(--s6); } }
 #global-rules tr { padding-left: 68px; } .adm b { font-weight: 600; color: var(--brand); } .rowed .act { flex: 1 0 100%; margin-top: var(--s2); }
 @media (min-width: 640px) { #global-rules tr { padding-right: 190px; min-height: 76px; } .rowed .act { position: absolute; right: var(--s4); top: 50%; margin: 0; transform: translateY(-50%); } }
-.rules .card { padding: var(--s4); } .rules .card > p { margin: 0; } form.rule-form { display: grid; gap: var(--s2); justify-items: start; margin-top: var(--s2); } form.rule-form label { font: 600 var(--z-small)/1.35 var(--font); } form.rule-form button { margin-top: var(--s1); }
+.rules .empty-card > button { display: flex; } .rules .card { padding: var(--s4); } .rules .card > p { margin: 0; } form.rule-form { display: grid; gap: var(--s2); justify-items: start; margin-top: var(--s2); } form.rule-form label { font: 600 var(--z-small)/1.35 var(--font); } form.rule-form button { margin-top: var(--s1); }
 
 /* Usage: a graph per project, each on its own scale (BOB-121 spec 2.9) */
 .u-bar { gap: var(--s3); } .u-bar > div:not(.u-says) { display: grid; gap: 7px; } .u-bar .u-lab { font: 600 14px/1 var(--font); color: var(--muted); } .u-bar .seg { display: flex; justify-self: stretch; }
@@ -705,7 +705,7 @@ button.u-s[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--accent); }
 .sp-h h3 { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 /* "running" flows after the name, so a narrow head breaks before it, never inside the name, × staying at the top (BOB-223). */
 .sp-h h3 .lb { white-space: nowrap; }
-.sp-h h3 .badge { display: inline-block; margin-left: 8px; font-weight: 400; vertical-align: 1px; }
+.sp-h h3 .badge { min-height: 0; margin-left: 8px; font-weight: 400; vertical-align: -3px; }
 .sp-h .ud-x { flex: none; margin-left: auto; }
 .sp-m { display: grid; gap: 2px; }
 .sp-m p { margin: 0; font-size: var(--z-small); overflow-wrap: anywhere; }
@@ -927,7 +927,7 @@ select.move { position: relative; z-index: 1; min-height: 44px; padding-block: 9
   .runs li:is([data-outcome="done"], [data-outcome="running"]) .r-out { grid-column: auto; grid-row: auto; }
   .card-l, .p-title .back { min-height: 44px; display: inline-flex; align-items: center; }
   .find { min-height: 44px; }
-  .others > summary, .msgs > summary { padding: 13px 0; }
+  .others > summary { padding: 13px 0; }
   /* In running text a link keeps the text's line; its tap grows around it (review D, m2). */
   :is(.prel .warn-t a, .nobody .id, .note a, td .id, td .sub a) { position: relative; }
   :is(.prel .warn-t a, .nobody .id, .note a, td .id, td .sub a)::after { content: ""; position: absolute; inset: -14px 0; }

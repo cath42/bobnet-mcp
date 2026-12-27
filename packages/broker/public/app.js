@@ -3389,7 +3389,7 @@ function sessionPanel(key, series, days, W) {
   const rec = sessionRecord(key, ref) ?? (fd?.item && live.length ? { ...ref, started_at: live.map((w) => w.started_at).sort()[0], ended_at: null, close: null, runs: [], tokens: { input: 0, output: 0, cache_read: 0, cache_write: 0 } } : null);
   const open = rec ? !rec.ended_at : !!part?.live, H = window.innerWidth <= 600 ? 190 : 220;
   const head = h("div", { class: "sp-h" },
-    h("span", { class: "kind", dataset: { kind: ref.kind } }, ref.kind),
+    ui.work(ref.kind),
     ui.heading([h("a", { class: "id", href: featureHref(key, ref.feature), onclick: () => (scrollAfter = stepId(ref)) }, ref.feature), " ", h("span", { class: "lb" }, stepName(ref)),
       open ? ui.standing("session", "running") : null], { level: 3 }),
     h("button", { type: "button", class: "ud-x", "aria-label": `Close ${name}`, "data-fk": `sp-x/${key}`, onclick: () => closeSession(key) }, "×"));
@@ -3799,12 +3799,12 @@ function laptopCard(l) {
 }
 
 /** The one page with the laptops and the rules (BOB-363 2.3): the way back, its name, its two tabs. Both are drawn from what is loaded, so a change of tab reads nothing. */
-function placesScreen(now, sub, body) {
+function placesScreen(now, sub, body, failed = null) {
   if (svc.projects?.length && rules.rows === null && !rules.error) loadRules();
   const tab = (href, words) => h("a", { href, "aria-current": href === now ? "page" : null, "data-fk": `tab/${href}` }, words);
   return ui.screen({ up: ["#agents", "Agents"], title: "Laptops and rules", sub: h("p", null, sub),
     tabs: h("div", { class: "p-tabs" }, h("nav", { "aria-label": "Laptops and rules' pages" }, tab("#laptops", "Laptops"), tab("#rules", "Rules"))) },
-  { banners: [cutBanner(), svc.projects || !svc.error ? null : boardDown(svc.error)], body });
+  { banners: [cutBanner(), svc.projects || !svc.error ? null : boardDown(svc.error), failed], body });
 }
 
 /** Not in the menu: the header's connection and a quiet laptop's banner lead here. */
@@ -3816,7 +3816,7 @@ function viewLaptops() {
     ui.section("Laptops", {}, h("div", { class: "cards laps", id: "laptops" },
       state.laptops.size ? [...state.laptops.values()].map(laptopCard) : down ? ui.failed("The laptops couldn't be read", "BobNet can’t be reached.", { at: "page" })
         : unheard ? ui.reading("Reading the laptops…", "page", 0, [250, 250]) : ui.empty("No laptop has reported in the last 30 days.", null, { at: "cards", ic: "laptop" }))),
-    down ? null : ui.section("On BobNet", { n: unheard ? "" : cut ? peers.length : `${peers.filter((p) => p.online).length} online of ${peers.length}`, countId: "agents-count" },
+    down ? null : ui.section("On BobNet", { n: unheard || !peers.length ? "" : cut ? peers.length : `${peers.filter((p) => p.online).length} online of ${peers.length}`, countId: "agents-count" },
       unheard ? ui.reading("Reading who is on BobNet…") : !peers.length ? ui.empty("No agent is on BobNet.", "One shows here once it connects.", { ic: "agents" })
       : h("div", { class: "table-wrap" }, h("table", { class: "rowed", id: "agents" },
         h("thead", null, h("tr", null, ["Agent", "Status", "Up", "In and out, 24 hours", "Unread"].map((x) => h("th", null, x)))),
@@ -3886,7 +3886,7 @@ function viewRules() {
   return placesScreen("#rules", "What an agent may do on every project.", [h("div", { class: "rules" },
     ui.section("Rules for every project", { n: rules.rows ? String(rows.length) : "" },
       known ?? [
-        rules.error ? ui.failed(rules.rows ? "The rules couldn't be read again" : "The rules couldn't be read", rules.rows ? `What is shown is from ${readWhen(rules.read)}. ${rules.error}` : rules.error, { retry, at: "page" }) : null,
+        rules.error && !rules.rows ? ui.failed("The rules couldn't be read", rules.error, { retry, at: "page" }) : null,
         rows.length
           ? h("div", { class: "table-wrap" }, h("table", { class: "rowed", id: "global-rules" },
             h("thead", null, h("tr", null, ["Agent", "Role", "Reads", "Writes", "Admin", "Change"].map((x) => h("th", null, x)))),
@@ -3905,7 +3905,9 @@ function viewRules() {
         h("form", { class: "rule-form", onsubmit: (e) => { e.preventDefault(); setGlobalAdmin(e.target.elements.who.value, true); } },
           h("label", { for: "rule-who" }, "Agent and laptop"),
           h("input", { id: "rule-who", name: "who", value: rules.who, oninput: (e) => (rules.who = e.target.value), autocomplete: "off", autocapitalize: "off", spellcheck: "false", required: true, pattern: "[^@\\s]+@[^@\\s]+", placeholder: "name@laptop" }),
-          h("button", { type: "submit", class: "primary", disabled: rules.busy || !rules.rows || null }, "Make global admin")))))]);
+          h("button", { type: "submit", class: "primary", disabled: rules.busy || !rules.rows || null }, "Make global admin")))))],
+  // Read once and failed since: what was read stays, under it.
+  rules.error && rules.rows ? ui.failed("The rules couldn't be read again", `What is shown is from ${readWhen(rules.read)}. ${rules.error}`, { retry }) : null);
 }
 
 // ---------- Who runs: their lines, the Agents screen and an agent's page (agents.js) ----------

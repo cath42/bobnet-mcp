@@ -80,7 +80,7 @@ describe("one page, two tabs", () => {
     world.reads["grants"] = () => refuse("The board is down");
     changed("bobnet");
     await settle(700);
-    expect([text('.rules [role="alert"]'), texts("#global-rules .addr")]).toEqual(["The rules couldn't be read again What is shown is from 11:00. The board is down Retry", ["Mario@mbp-1"]]);
+    expect([text(".banner.down"), view().querySelector('.rules [role="alert"]'), texts("#global-rules .addr")]).toEqual(["The rules couldn't be read againWhat is shown is from 11:00. The board is downRetry", null, ["Mario@mbp-1"]]);
   });
 });
 
@@ -186,6 +186,6 @@ describe.each([["ahead", 67], ["behind", -67]])("this device's clock an hour and
     world.reads["grants"] = () => refuse("The board is down");
     changed("bobnet");
     await settle(700);
-    expect(text('.rules [role="alert"]')).toContain("What is shown is from 11:00.");
+    expect(text(".banner.down")).toContain("What is shown is from 11:00.");
   });
 });
