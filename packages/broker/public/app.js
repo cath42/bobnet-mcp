@@ -3580,7 +3580,7 @@ function usageCard(reply, p, W) {
   return h("section", { class: "card ucard", dataset: { project: p.project }, onkeydown: esc },
     h("div", { class: "u-h" }, h("a", { class: "u-name", href: projectHref(p.project) }, p.name),
       h("span", { class: "u-tot" }, h("b", null, fmtTokens(total)), h("span", { class: "muted" }, ` ${tokensWord()}, ${days.length} days`)),
-      h("span", { class: "muted u-today" }, runsToday ? [`today so far ${fmtTokens(vals.at(-1))}`, quietSince(p.project), " · "] : null, `median day ${median === null ? "–" : fmtTokens(median)}`)),
+      h("span", { class: "muted u-today" }, runsToday ? [`today so far ${fmtTokens(vals.at(-1))}`, quietSince(p.project), " · "] : null, h("span", { class: median === null ? null : "u-med" }, `median day ${median === null ? "–" : fmtTokens(median)}`))),
     usageBars(p.project, series, days, W),
     usageDayLine(p.project, series, days, reply.weights),
     state.usageSession.has(p.project) ? sessionPanel(p.project, series, days, W) : dayDetail(p.project, series, days, W),
