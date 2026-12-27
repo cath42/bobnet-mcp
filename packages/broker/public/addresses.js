@@ -31,7 +31,6 @@ export function oldLink(hash, { projects, last }) {
   // A project's Status had its sections as a third part: its Progress has them all.
   if (v === "status") return to(a ? tabHref(a, "progress") : "#overview");
   if (v === "ask") return to(a ? `#needs/${a}` : "#needs");
-  if (v === "rules") return to("#laptops");
   if (v === "roadmap" || v === "features" || v === "triage") return tab(a || last, v, b === "edit");
   if (v === "project") {
     if (a && b === "library") return to(`#library/${[a, ...rest].filter(Boolean).join("/")}`);

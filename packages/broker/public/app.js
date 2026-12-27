@@ -292,18 +292,21 @@ const OUTBOX_STUCK_MS = 5 * 60_000;
 /** A laptop's board reports it couldn't send (BOB-28; design/BOB-48/spec.md §2b): only when stuck, never "0", nothing from an older supervisor. */
 function outboxLine(o) {
   if (!o || !o.count || !o.oldest_at || heardAt() - Date.parse(o.oldest_at) <= OUTBOX_STUCK_MS) return null;
+  // While cut off nothing says how old it is by now (n3).
+  const cut = cutOff();
   return h("div", { class: "outbox", title: `This laptop's supervisor has board reports it couldn't send since ${stamp(o.oldest_at)}. It retries every minute; the board on the dashboard is behind until they go through.` },
-    h("b", null, "Board reports stuck"), ` · ${o.count} waiting · oldest `, lasting(o.oldest_at), o.code ? ` · last error ${o.code}` : null);
+    h("b", null, "Board reports stuck"), ` · ${o.count} waiting`, cut ? null : [" · oldest ", lasting(o.oldest_at)], o.code ? ` · last error ${o.code}` : null);
 }
 
 /** A laptop's last cleanup on its row (BOB-123): when, what started it, what it freed per project (unknown said so), each failed or skipped step. */
 function cleanupLine(c) {
-  if (!c) return h("div", { class: "cleanup" }, "No cleanup yet");
+  const attrs = { class: "cleanup", "data-l": "Disk" }, cut = cutOff(), when = (iso) => (cut ? atTime(iso) : ago(iso));
+  if (!c) return h("div", attrs, "No cleanup yet");
   const why = CLEANUP_TRIGGER[c.trigger] ?? c.trigger;
-  if (c.skipped) return h("div", { class: "cleanup", dataset: { skipped: "" } }, h("span", null, h("b", null, "Cleanup skipped"), ` · ${c.skipped === "busy" ? "the run slot was busy" : c.skipped} · ${why} · `, ago(c.at), " · it tries again at the next check"));
+  if (c.skipped) return h("div", { ...attrs, dataset: { skipped: "" } }, h("span", null, h("b", null, "Cleanup skipped"), ` · ${c.skipped === "busy" ? "the run slot was busy" : c.skipped} · ${why} · `, when(c.at), cut ? null : " · it tries again at the next check"));
   const parts = [...c.projects.map((p) => ({ name: p.project, freed: p.freed_bytes, steps: p.steps })), ...(c.steps?.length ? [{ name: "supervisor logs", freed: c.steps.reduce((a, s) => (a === null || s.freed_bytes === null ? null : a + s.freed_bytes), 0), steps: c.steps }] : [])];
-  return h("div", { class: "cleanup" },
-    h("span", null, h("b", null, "Last cleanup"), " ", ago(c.at), ` · ${why} · freed `, h("span", { class: "num" }, freedText(c.freed_bytes))),
+  return h("div", attrs,
+    h("span", null, h("b", null, "Last cleanup"), " ", when(c.at), ` · ${why} · freed `, h("span", { class: "num" }, freedText(c.freed_bytes))),
     parts.length ? h("ul", null, parts.map((p) => h("li", null,
       h("span", null, p.name, " ", h("span", { class: "num" }, freedText(p.freed))),
       p.steps.filter((s) => !s.ok || s.skipped).map((s) => h("span", { class: s.ok ? "skip" : "fail" }, s.ok ? `${s.step} skipped: ${s.skipped}` : `${s.step} failed: ${s.error ?? "no reason given"}`))))) : null);
@@ -708,7 +711,7 @@ function viewServiceFeature(p, ref) {
           }))) : null,
         ui.section("Sessions", { cls: "chain", n: sessions?.length || undefined },
           !sessions ? h("div", { class: "card" }, fd?.error ? ui.failed("Its sessions couldn't be read.", fd.error, { at: "card" }) : ui.reading(item ? "Reading its sessions…" : "Reading the board…", "card", 4))
-            : sessions.length || nx
+            : sessions.length
               ? h("ol", { class: "steps" }, sessions.map((ss) => stepItem(p, f, id, ss, sessions, tasks, runOf, weights)), nx ? nextItem(nx) : null)
               : ui.empty("No session has run on this yet", `${live.length || f.status !== "Draft" ? "Its first one shows here when it opens." : "It needs criteria first."}`, { ic: "clock" }))),
       h("div", { class: "ft-s" },
@@ -732,7 +735,7 @@ function standsCard(p, f, item, crit, sessions, weights) {
       c ? of(c.met, c.total, "criteria met") : null,
       t?.total ? of(t.done, t.total, "tasks done") : null,
       h("li", null, h("b", null, sessions ? sessions.length : "–"), h("span", null, sessions?.length === 1 ? "session" : "sessions",
-        sessions?.length ? `, ${sum ? `${fmtTokens(sum)}${gaps ? " and some unknown" : ""}` : "tokens unknown"}` : ""))),
+        sessions?.length ? `, ${sum ? `${gaps ? "at least " : ""}${fmtTokens(sum)}` : "tokens unknown"}` : ""))),
     track && (ran || (!done && (f.open_since || track.sessions.length)))
       ? drawing.sessions(track, { done, to: (x) => { const step = stepId(x); return !sessions || sessions.some((ss) => stepId(ss) === step) ? { href: featureHref(p.key, f.ref), "data-fk": `stop/${step}`, onclick: (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); goStep(step); } } : null; } }) : null,
     done || (!f.open_since && !ran && ["Ready", "Draft"].includes(f.status)) ? h("p", { class: "ft-say stands" }, whereStands(f)) : null);
@@ -907,7 +910,7 @@ function taskLi(key, t, withSession, { anchor = false, runOf = () => null, loose
   // Open after a reload too: read then.
   if (opened && !taskItems.has(`${key}/${t.ref}`) && !taskReads.has(tk)) { taskReads.add(tk); loadTask(key, t.ref).finally(() => taskReads.delete(tk)); }
   return h("li", { class: `${ws.length ? "on " : ""}t-row${opened ? " opened" : ""}`, id: anchor ? `task-${t.ref}` : null, onclick: toggle }, h("span", { class: "id" }, t.ref), h("button", { type: "button", class: "tt", title: t.title, "aria-expanded": String(opened), "data-fk": `${anchor ? "all/" : ""}${tk}` }, t.title), ui.icon("down"),
-    h("span", { class: "t-m" }, ui.standing("task", t.status), total ? h("span", { class: "ac", title: `${checked} of ${plural(total, "criterion", "criteria")} met` }, `${checked}/${total}`) : null, left && left !== t.status ? h("span", { class: "t-left" }, `left ${left.toLowerCase()} here`) : null, loose ? h("span", { class: "no-s" }, "in no session yet") : null),
+    h("span", { class: "t-m" }, ui.standing("task", t.status), total ? h("span", { class: "ac", title: `${checked} of ${plural(total, "criterion", "criteria")} met` }, `${checked}/${total}`) : null, left && left !== t.status ? h("span", { class: "t-left" }, `left ${left.toLowerCase()} here`) : null, loose ? h("span", { class: "no-s" }, t.status === "Done" ? "in no session" : "in no session yet") : null),
     // One state per agent: the same state, dot and colour as On it now (spec, BOB-4 as built).
     ws.length ? h("span", { class: "on-it" }, ws.map((w) => { const st = agentViews.stateOf(w, runOf(w)); return h("span", { class: "who", dataset: { tone: st.tone } }, dotOf(st), whoName(w), ` ${w.role} · `, stateSpan(st), ` · ${fmtTokens(workerTokens(w))} tokens`, withSession && sessionOf(w) ? ` · ${declaredStep(w)}` : ""); })) : null,
     opened ? taskMore(key, t) : null);
@@ -1231,7 +1234,7 @@ function ranges(ns) {
   if (a !== null) out.push(a === b ? `${a}` : `${a} to ${b}`);
   return out.join(", ");
 }
-/** Read once and failed since: what shows is from then. */
+/** Read once and failed since: what shows is from then, `data.at` by the broker's clock. */
 const readAgain = (data, retry) => ui.failed("The board couldn't be read again", `What is shown is from ${stClock(new Date(data.at).toISOString())}. ${data.error}`, { retry });
 /** A roadmap's read failed: what shows is what it last said, if anything, and Retry. */
 const roadmapDown = (key, data) => (!data.error ? null : data.features.length || data.releases.length ? readAgain(data, () => { loadRoadmap(key); render(); }) : boardDown(data.error, () => { loadRoadmap(key); render(); }));
@@ -2416,7 +2419,7 @@ function viewTriage(p, edit, ready) {
   const ages = all.map((d) => passed(d.created_at)).sort((a, c) => a - c);
   const bugs = all.filter(isBug).length;
   out.push(health(h("div", { class: "totals" },
-    h("div", null, h("b", null, all.length), h("span", null, "backlog items")),
+    h("div", null, h("b", null, all.length), h("span", null, "to triage")),
     h("div", { class: bugs ? "hot" : "" }, h("b", null, bugs), h("span", null, "open bugs")),
     h("div", null, h("b", null, ageWords(ages.at(-1))), h("span", null, "oldest")),
     h("div", null, h("b", null, ageWords(ages[Math.floor(ages.length / 2)])), h("span", null, "median age")),
@@ -2893,9 +2896,10 @@ const weighSwitch = () => h("span", { class: "seg weigh", role: "group", "aria-l
 
 /** The graph's drawing width in a column of the page (`cols` of them), so its text stays at its set size. */
 function usageWidth(cols) {
-  const pad = window.innerWidth <= 760 ? 24 : 32;
-  const page = Math.min(1320, $("view")?.clientWidth || 760) - pad;
-  return Math.max(260, Math.round((page - 14 * (cols - 1)) / cols) - 30);
+  // tokens.css's --page and --gutter, .ugrid's gap and a card's own room.
+  const gutter = window.innerWidth >= 1200 ? 32 : window.innerWidth >= 760 ? 24 : 16;
+  const page = Math.min(1240, ($("view")?.clientWidth || 760) - 2 * gutter);
+  return Math.max(260, Math.round((page - 16 * (cols - 1)) / cols) - 32);
 }
 /** Picks a day on a project's graph, or lets it go: a tap or Enter on its bar, or its spike's button. On Usage the day is in the link. */
 function pickDay(key, day) {
@@ -2973,7 +2977,7 @@ function stepDay(key, days, by) {
 /** A session's id in a day's parts and in Usage's link: "<feature>/<kind>/<label>". */
 const partId = (ss) => `${ss.feature}/${ss.kind}/${ss.label}`;
 /** The strength of a bar's parts: its three sessions, biggest first, and the rest (BOB-211 §2.1). */
-const PART_SHADE = { 0: 1, 1: 0.68, 2: 0.46, rest: 0.26 };
+const PART_SHADE = { 0: 1, 1: 0.66, 2: 0.42, rest: 0.34 };
 /**
  * A day's bar in parts, bottom up (BOB-211 §2.1): the 3 biggest of `top` by the figure shown, then the
  * rest of the day, clamped at 0 (the read rounds each entry). Work outside any session among the three
@@ -2986,9 +2990,9 @@ function dayParts(pt) {
 }
 /** The room at a chart's left for its scale: "800.0M" in the page's font, whole. 46 cut its first digit (BOB-403). */
 const SCALE_W = 54;
-/** One project's days as bars, on its own scale, each in its sessions' parts: a spike in warn with its value, today's lighter, the picked one outlined. */
+/** One project's days as bars, on its own scale, each in its sessions' parts: a spike with an amber foot and its value, today's lighter, the picked one outlined; the median day dashed. */
 function usageBars(key, series, days, W) {
-  const { vals, spikes } = usageFigures(series, days);
+  const { vals, spikes, median } = usageFigures(series, days);
   const max = Math.max(1, ...vals) * 1.12, step = niceStep(max, 4), top = Math.ceil(max / step) * step;
   const H = 160, L = SCALE_W, R = 8, B = 22, T = 18, bw = (W - L - R) / days.length;
   const x = (i) => L + i * bw, y = (v) => T + (1 - v / top) * (H - T - B);
@@ -3046,6 +3050,7 @@ function usageBars(key, series, days, W) {
       ...(fine ? [] : [s("title", null, said)]),
       s("rect", { class: "hit", x: x(i), y: 0, width: bw, height: H }),
       ...segs,
+      ...(spike ? [s("rect", { class: "foot", x: x(i) + bw * 0.15, y: y(0), width: bw * 0.7, height: 4 })] : []),
       s("rect", { class: "b", x: x(i) + bw * 0.15, y: y(v), width: bw * 0.7, height: Math.max(v > 0 ? 1 : 0, y(0) - y(v)), rx: Math.min(2, bw * 0.2) }),
       ...hits);
     // Up and Down go through the day's parts, bottom up, the tip naming each; the part the keyboard is on.
@@ -3084,6 +3089,7 @@ function usageBars(key, series, days, W) {
   wrap.append(s("svg", { viewBox: `0 0 ${W} ${H}`, role: "group", "aria-label": `${series.name}: ${tokensWord()} per day, the last ${days.length} days, each day in its sessions` },
     s("g", { class: "grid" }, ...ticks.map((v) => s("line", { x1: L, x2: W - R, y1: y(v), y2: y(v) }))),
     ...bars,
+    ...(median === null ? [] : [s("line", { class: "med", x1: L, x2: W - R, y1: y(median), y2: y(median) }, s("title", null, `the median day, ${fmtTokens(median)}`))]),
     s("g", { class: "axis" }, ...ticks.map((v) => s("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" }, fmtTick(v))),
       ...days.map((d, i) => ((days.length - 1 - i) % every ? "" : s("text", { x: Math.min(W - 18, x(i) + bw / 2), y: H - 5, "text-anchor": "middle" }, d === today ? "today" : shortDay(d))))),
     ...labelled.map((l) => s("text", { class: "spike-lab", x: l.cx, y: y(l.v) - 4, "text-anchor": "middle" }, fmtTokens(l.v)))), tip);
@@ -3167,7 +3173,7 @@ function usageNotes(key, series, days) {
   const { spikes } = usageFigures(series, days);
   const unknown = series.points.reduce((n, pt) => n + pt.unknown, 0);
   return [
-    spikes.length ? h("p", { class: "u-spike" }, h("b", null, plural(spikes.length, "spike")), " over twice the median day: ", spikes.map((sp, i) => h("span", { class: "big-s" },
+    spikes.length ? h("p", { class: "u-spike" }, h("b", { class: "fl", dataset: { t: "you" } }, ui.icon("rise"), plural(spikes.length, "spike")), " over twice the median day: ", spikes.map((sp, i) => h("span", { class: "big-s" },
       h("button", { type: "button", class: "more-t", "data-fk": `spike/${key}/${sp.day}`, "aria-pressed": String(state.usageDay.get(key) === sp.day), onclick: () => pickDay(key, sp.day) }, `${shortDay(sp.day)} ${fmtTokens(sp.v)}`), i < spikes.length - 1 ? h("span", { class: "sep" }, ", ") : null))) : null,
     unknown ? h("p", { class: "muted u-unk" }, `${fmtTokens(unknown)} tokens on an unnamed model, counted at ×1`) : null,
     series.lost ? h("p", { class: "muted u-lost" }, `${plural(series.lost, "run")} lost, tokens unknown: not counted`) : null,
@@ -3333,7 +3339,7 @@ function dayDetail(key, series, days, W) {
 /** A session's record from its feature's read (the feature page's), or null before that is read. */
 const sessionRecord = (key, ref) => feats.get(`${key}/${ref.feature}`)?.sessions?.find((x) => x.kind === ref.kind && x.label === ref.label) ?? null;
 /** An agent's colour in a session's panel, by its place in the spend chart (biggest first); a 7th and on are idle. */
-const agentColor = (i) => (i < 6 ? `var(--ag-${i + 1})` : "var(--idle)");
+const agentColor = (i) => (i < 6 ? `var(--ag-${i + 1})` : "var(--idle-fill)");
 /** A run's figure as the switch shows it, a running one's weighed from its laptop's report; null for a lost run, whose tokens are unknown. */
 function spendFigure(key, r, raw) {
   if (r.outcome === "lost") return null;
@@ -3559,7 +3565,7 @@ function sessionCtx(key, ref, rec, fd, sp, pick, set, W, H) {
 /** Today's figure is short by what a quiet laptop's workers used since it last reported: which laptop's, and as of when (review D; Peach). */
 function quietSince(key) {
   const on = new Set(liveWorkers(key).filter((w) => w.started_at).map((w) => w.laptop));
-  return [...state.laptops.values()].filter((l) => on.has(l.laptop) && staleReport(l)).sort((a, b) => a.at.localeCompare(b.at)).map((l) => h("span", { class: "warn-t" }, `, ${l.laptop}'s as of `, ago(l.at)));
+  return [...state.laptops.values()].filter((l) => on.has(l.laptop) && staleReport(l)).sort((a, b) => a.at.localeCompare(b.at)).map((l) => h("span", { class: "bad-t" }, `, ${l.laptop}'s as of `, cutOff() ? h("span", { title: stamp(l.at) }, stClock(l.at)) : ago(l.at)));
 }
 /** A project's card on Usage: its total, its days, the picked day, its spikes. */
 function usageCard(reply, p, W) {
@@ -3583,17 +3589,18 @@ function usageCard(reply, p, W) {
 
 function viewUsage() {
   // A first read waits for the socket; a list that failed doesn't hold it back.
-  if (!svc.projects && !svc.error) return ui.screen({ title: "Usage" }, { body: [overview.week(), unread()] });
+  // Where the Overview's week line leads (BOB-359 AC 17).
+  const head = { title: "Usage", under: overview.week() };
+  if (!svc.projects && !svc.error) return ui.screen(head, { body: [unread()] });
   const r = usageRead(null, state.span), weights = r.reply?.weights;
   const retry = () => { usageRead(null, state.span, true); render(); };
-  return ui.screen({ title: "Usage" }, { banners: [cutBanner(), svc.projects ? null : boardDown(svc.error)], body: [
-    // Where the Overview's week line leads (BOB-359 AC 17).
-    overview.week(),
-    h("div", { class: "bar-row u-bar" }, h("span", { class: "u-lab" }, "Weigh by model"), weighSwitch(),
-      h("span", { class: "seg", role: "group", "aria-label": "Span" }, SPANS.map((n) => h("button", { type: "button", "aria-pressed": String(state.span === n), "data-fk": `span/${n}`, onclick: () => setSpan(n) }, `${n} days`)))),
-    r.error ? ui.failed("Usage couldn't be read", r.reply ? `${r.error} What shows is from ${clock(new Date(r.read).toISOString())}.` : r.error, { retry }) : null,
-    weights ? h("div", { class: "u-says" }, h("p", null, weighSays(weights)), whatsFactored(weights)) : null,
-    r.reply ? h("div", { class: "ugrid" }, r.reply.projects.map((p) => usageCard(r.reply, p, usageWidth(window.innerWidth >= 1200 ? 2 : 1)))) : r.error ? null : ui.reading("Reading usage…"),
+  return ui.screen(head, { banners: [cutBanner(), svc.projects ? null : boardDown(svc.error),
+    r.error ? ui.failed("Usage couldn't be read", r.reply ? `${r.error} What shows is from ${readWhen(r.read)}.` : r.error, { retry }) : null], body: [
+    h("section", { class: "card u-bar", "aria-label": "How usage is shown" },
+      h("div", null, h("span", { class: "u-lab" }, "Weigh by model"), weighSwitch()),
+      h("div", null, h("span", { class: "u-lab" }, "Days"), h("span", { class: "seg", role: "group", "aria-label": "Span" }, SPANS.map((n) => h("button", { type: "button", "aria-pressed": String(state.span === n), "data-fk": `span/${n}`, onclick: () => setSpan(n) }, `${n} days`)))),
+      weights ? h("div", { class: "u-says" }, h("p", null, weighSays(weights)), whatsFactored(weights)) : null),
+    r.reply ? h("div", { class: "ugrid" }, r.reply.projects.map((p) => usageCard(r.reply, p, usageWidth(window.innerWidth >= 1100 ? 2 : 1)))) : r.error ? null : h("div", { class: "u-wait" }, ui.reading("Reading usage…", "page", 0, (svc.projects ?? []).map(() => 330))),
     r.reply && !r.reply.projects.length ? ui.empty("No project's board is in the service yet.") : null,
     r.reply ? h("p", { class: "note" }, "Each bar is its day's sessions, the biggest at its foot: point at a part, or tap the day, to see which session it is; open one for its agents. A run's tokens are spread over the days it ran; today's include the workers running now, so far.") : null,
   ] });
@@ -3762,60 +3769,76 @@ const atTime = (iso) => { const says = stClock(iso); return [/^\d/.test(says) ? 
 /** A laptop's load and run slot (BOB-295; ADR 0020 §5): each line only when its fields are all there, nothing for an older supervisor; holders dropped when the report is stale. */
 function loadBlock(sup, stale) {
   const platform = sup.platform === "darwin" ? "macOS" : sup.platform === "linux" ? "Linux" : sup.platform;
+  // Its line's name stands before it (style.css, data-l): the words that would say it twice are there for a screen reader.
+  const said = (words) => h("span", { class: "vh" }, words);
   const load = sup.load_per_core != null && sup.cpus != null
-    ? h("span", null, [`load ${sup.load_per_core.toFixed(2)}/core`, plural(sup.cpus, "core"), platform].filter(Boolean).join(" · "))
+    ? h("span", { class: "fact", "data-l": "Load" }, h("span", null, said("load "), [`${sup.load_per_core.toFixed(2)}/core`, plural(sup.cpus, "core"), platform].filter(Boolean).join(" · ")))
     : null;
   const s = sup.slots;
-  const slot = s ? h("span", null, [s.size > 1 ? `run slots ${s.busy} of ${s.size} busy` : `run slot ${s.busy ? "busy" : "free"}`, s.queued ? `${s.queued} queued` : null].filter(Boolean).join(" · ")) : null;
+  const slot = s ? h("span", { class: "fact", "data-l": s.size > 1 ? "Run slots" : "Run slot" }, h("span", null, said(s.size > 1 ? "run slots " : "run slot "), [s.size > 1 ? `${s.busy} of ${s.size} busy` : s.busy ? "busy" : "free", s.queued ? `${s.queued} queued` : null].filter(Boolean).join(" · "))) : null;
   if (!load && !slot) return null;
   const holders = s && !stale ? (s.holders ?? []).map((x) => h("span", { class: "holder" }, `${x.label} · `, lasting(x.since))) : [];
   return h("div", { class: "load", dataset: stale ? { stale: "" } : {} }, load, slot, holders);
 }
 
+/** A laptop: its disc, its name and when it reported, then a line for each of its facts. */
 function laptopCard(l) {
   // While the page is cut off whether it still reports isn't known, nor who holds its slots now.
   const sup = l.snapshot.supervisor, cut = cutOff(), stale = !cut && staleReport(l), n = livePending(l).length, version = supervisorVersion(l.laptop);
-  return h("div", { class: "card" },
-    h("div", { class: "top" }, h("span", { class: "name" }, l.laptop), cut ? ui.badge("unknown") : stale ? ui.badge("quiet", "no recent report") : ui.badge("online", "supervisor up")),
-    h("div", { class: "meta" }, h("span", null, `${sup.active} of ${sup.concurrency} slots busy`), h("span", null, `${sup.queued} queued`), cut ? null : h("span", null, "up ", lasting(sup.started_at)), h("span", null, "reported ", cut ? atTime(l.at) : ago(l.at)),
-      version ? h("span", null, version) : null,
-      stale && n ? h("span", null, `${plural(n, "request")} wait${n === 1 ? "s" : ""} until it reports again`) : null),
+  const said = (words) => h("span", { class: "vh" }, words), state = cut ? "unknown" : stale ? "quiet" : "online";
+  return h("div", { class: "card lap-c", dataset: { state } },
+    h("div", { class: "top" }, h("span", { class: "name" }, l.laptop), h("span", { class: "badge", dataset: { state, t: stale ? "bad" : "idle" } }, ui.mark(state), stale ? h("span", { class: "lap-q" }, "quiet for ", lasting(l.at)) : cut ? h("span", { class: "lap-q" }, "not known") : said("supervisor up"))),
+    h("div", { class: "meta" }, stale ? null : h("span", { class: cut ? "lap-w" : "lap-r" }, "reported ", cut ? atTime(l.at) : ago(l.at)),
+      stale ? h("span", { class: "lap-w" }, "What follows is from its last report.") : null,
+      stale && n ? h("span", { class: "lap-w" }, `${plural(n, "request")} wait${n === 1 ? "s" : ""} until it reports again`) : null,
+      h("span", { class: "fact", "data-l": "Slots" }, h("span", null, `${sup.active} of ${sup.concurrency}`, said(" slots"), ` busy · ${sup.queued} queued`)),
+      cut && !version ? null : h("span", { class: "fact lap-up", "data-l": cut ? "Version" : "Up" }, h("span", null, cut ? null : [said("up "), lasting(sup.started_at), version ? " · " : null], version))),
     loadBlock(sup, cut || stale),
     outboxLine(l.snapshot.board_outbox),
     cleanupLine(l.snapshot.cleanup ?? null));
 }
 
-/** Not a tab: the header's connection and a quiet laptop's banner lead here. */
+/** The one page with the laptops and the rules (BOB-363 2.3): the way back, its name, its two tabs. Both are drawn from what is loaded, so a change of tab reads nothing. */
+function placesScreen(now, sub, body) {
+  if (svc.projects?.length && rules.rows === null && !rules.error) loadRules();
+  const tab = (href, words) => h("a", { href, "aria-current": href === now ? "page" : null, "data-fk": `tab/${href}` }, words);
+  return ui.screen({ up: ["#agents", "Agents"], title: "Laptops and rules", sub: h("p", null, sub),
+    tabs: h("div", { class: "p-tabs" }, h("nav", { "aria-label": "Laptops and rules' pages" }, tab("#laptops", "Laptops"), tab("#rules", "Rules"))) },
+  { banners: [cutBanner(), svc.projects || !svc.error ? null : boardDown(svc.error)], body });
+}
+
+/** Not in the menu: the header's connection and a quiet laptop's banner lead here. */
 function viewLaptops() {
   const peers = [...state.peers].sort((a, c) => Number(c.online) - Number(a.online) || a.address.localeCompare(c.address));
   // Before the first read there is nothing to say of them, not even none.
-  const unheard = state.refreshed === null, cut = cutOff();
-  return ui.screen({ up: ["#agents", "Agents"], title: "Laptops and rules", sub: h("p", null, "The laptops' supervisors, the agents on BobNet, and the rules for every project.") }, { banners: cutBanner(), body: [
-    ui.section("Laptops", {}, h("div", { class: "cards", id: "laptops" },
-      state.laptops.size ? [...state.laptops.values()].map(laptopCard) : unheard ? ui.reading("Reading the laptops…", "cards", 2) : ui.empty("No laptop has reported in the last 30 days.", null, { at: "cards", ic: "laptop" }))),
-    ui.section(cut ? "On BobNet" : "Agents", { n: unheard ? "" : cut ? peers.length : `${peers.filter((p) => p.online).length} online of ${peers.length}`, countId: "agents-count" },
-      h("div", { class: "table-wrap" }, h("table", { class: "stack", id: "agents" },
-        h("thead", null, h("tr", null, h("th", null, "Agent"), h("th", null, "Status"), h("th", { class: "num" }, "Up"), h("th", { class: "num" }, "In / out 24h"), h("th", { class: "num" }, "Inbox"))),
+  const unheard = state.refreshed === null, cut = cutOff(), down = unheard && $("conn").dataset.state === "down";
+  return placesScreen("#laptops", "Where agents run, and who is on BobNet.", [
+    ui.section("Laptops", {}, h("div", { class: "cards laps", id: "laptops" },
+      state.laptops.size ? [...state.laptops.values()].map(laptopCard) : down ? ui.failed("The laptops couldn't be read", "BobNet can’t be reached.", { at: "page" })
+        : unheard ? ui.reading("Reading the laptops…", "page", 0, [250, 250]) : ui.empty("No laptop has reported in the last 30 days.", null, { at: "cards", ic: "laptop" }))),
+    down ? null : ui.section("On BobNet", { n: unheard ? "" : cut ? peers.length : `${peers.filter((p) => p.online).length} online of ${peers.length}`, countId: "agents-count" },
+      unheard ? ui.reading("Reading who is on BobNet…") : !peers.length ? ui.empty("No agent is on BobNet.", "One shows here once it connects.", { ic: "agents" })
+      : h("div", { class: "table-wrap" }, h("table", { class: "rowed", id: "agents" },
+        h("thead", null, h("tr", null, ["Agent", "Status", "Up", "In and out, 24 hours", "Unread"].map((x) => h("th", null, x)))),
         h("tbody", null, peers.map((p) => h("tr", null,
-          h("td", { class: "wide" }, ui.dot(cut ? "unknown" : p.online ? "online" : "off", "peer"), h("span", { class: "addr" }, p.address), p.team ? h("div", { class: "team" }, p.team) : null, h("div", { class: "client" }, clientLabel(p.client))),
-          h("td", { "data-label": "Status" }, p.status ?? (p.online ? "" : ["last seen ", cut && p.last_seen ? atTime(p.last_seen) : ago(p.last_seen)])),
-          h("td", { class: "num", "data-label": "Up" }, !cut && p.online && p.connected_at ? lasting(p.connected_at) : "–"),
-          h("td", { class: "num", "data-label": "In / out 24h" }, `${p.stats.received_24h} / ${p.stats.sent_24h}`),
-          h("td", { class: "num", "data-label": "Inbox" }, p.stats.inbox ? String(p.stats.inbox) : "–"))))))),
-    ...rulesSections(),
-    details("messages", { class: "card msgs" },
+          h("td", { class: "wide" }, ui.dot(cut ? "unknown" : p.online ? "online" : "off", "peer"), h("span", { class: "addr" }, p.address), !cut && p.online ? h("span", { class: "is-on" }, "online") : null, p.team ? h("div", { class: "team" }, p.team) : null, h("div", { class: "client" }, clientLabel(p.client))),
+          h("td", { class: "p-st" }, p.status ?? (p.online ? "" : ["last seen ", cut && p.last_seen ? atTime(p.last_seen) : ago(p.last_seen)])),
+          h("td", { class: "p-up" }, !cut && p.online && p.connected_at ? lasting(p.connected_at) : "–"),
+          h("td", null, `${p.stats.received_24h} in, ${p.stats.sent_24h} out`),
+          h("td", null, p.stats.inbox ? `${p.stats.inbox} unread` : ""))))))),
+    down ? null : details("messages", { class: "card msgs" },
       ui.summary("Messages in the last 24 hours ", h("span", { class: "count" }, unheard ? "" : state.traffic.length < TRAFFIC_MAX ? state.traffic.length : `the latest ${TRAFFIC_MAX}`)),
       h("ul", { class: "feed", id: "traffic" }, state.traffic.length
         ? state.traffic.map((t) => h("li", null, h("time", { datetime: t.at, title: t.at }, clock(t.at)), h("span", null, t.from, t.type === "broadcast" ? ` broadcast to ${t.to.length}` : ` → ${t.to.join(", ")}`, t.urgent ? " (urgent)" : "")))
         : unheard ? ui.reading("Reading the messages…", "feed") : ui.empty("No messages in the last 24 hours.", null, { at: "feed" })),
       h("p", { class: "note" }, "Who messaged whom, never what was said.")),
-  ] });
+  ]);
 }
 
 // ---------- Rules for every project: Casper makes an agent global admin (BOB-118) ----------
 
 /** The '*' rules, read through the first project's grants (every project's answer includes them). */
-const rules = { rows: null, error: null, loading: false, busy: false, who: "poe@mbp-1" };
+const rules = { rows: null, error: null, loading: false, busy: false, read: null, who: "poe@mbp-1" };
 
 async function loadRules() {
   if (rules.loading) return;
@@ -3824,7 +3847,7 @@ async function loadRules() {
   rules.loading = true;
   try {
     rules.rows = (await boardOp({ op: "grants", project: key })).grants.filter((g) => g.project === "*");
-    rules.error = null;
+    Object.assign(rules, { error: null, read: Date.now() });
   } catch (err) {
     rules.error = err.message;
   } finally {
@@ -3852,33 +3875,37 @@ async function setGlobalAdmin(who, admin) {
   await loadRules();
 }
 
-function rulesSections() {
-  if (!svc.projects?.length) return [ui.section("Rules for every project", {}, noProjects())];
-  if (rules.rows === null && !rules.error) loadRules();
-  const rows = rules.rows ?? [];
-  const yes = (b) => (b ? "yes" : "no");
-  return [
+/** What a rule lets its agent write, by the board's own word for it. */
+const WRITES = { all: "writes every item", open_feature: "writes items of the feature it is on", any_open_feature: "writes items of any open feature", not_open_feature: "writes items outside open features", none: "writes no items" };
+
+/** The other tab: a row per rule for every project, then the form that makes one. */
+function viewRules() {
+  const rows = rules.rows ?? [], retry = () => { void loadRules(); render(); };
+  const known = !svc.projects ? (svc.error ? null : unread()) : !svc.projects.length ? noProjects() : null;
+  const turn = (g) => { const b = button(g.admin ? "Take admin away" : "Make admin", "", () => setGlobalAdmin(`${g.agent}@${g.laptop}`, !g.admin)); b.disabled = rules.busy; b.dataset.fk = `rule/${g.agent}@${g.laptop}`; return b; };
+  return placesScreen("#rules", "What an agent may do on every project.", [h("div", { class: "rules" },
     ui.section("Rules for every project", { n: rules.rows ? String(rows.length) : "" },
-      rules.error ? h("p", { class: "note bad" }, rules.error) : null,
-      rows.length
-        ? h("div", { class: "table-wrap" }, h("table", { class: "stack", id: "global-rules" },
-          h("thead", null, h("tr", null, h("th", null, "Agent"), h("th", null, "Role"), h("th", null, "Reads"), h("th", null, "Items"), h("th", null, "Admin"), h("th", null, ""))),
-          h("tbody", null, rows.map((g) => h("tr", null,
-            h("td", { class: "wide" }, h("b", null, `${g.agent}@${g.laptop}`)),
-            h("td", { "data-label": "Role" }, g.role),
-            h("td", { "data-label": "Reads" }, yes(g.read)),
-            h("td", { "data-label": "Items" }, g.items, g.fields.length ? h("div", { class: "muted" }, g.fields.join(", ")) : null),
-            h("td", { "data-label": "Admin" }, g.admin ? h("b", null, "yes") : "no"),
-            h("td", { class: "full" }, rules.busy ? null : button(g.admin ? "Take admin away" : "Make admin", g.admin ? "" : "primary", () => setGlobalAdmin(`${g.agent}@${g.laptop}`, !g.admin))))))))
-        : rules.rows ? ui.empty("No rule for every project yet.", null, { ic: "rules" }) : ui.reading("Reading the rules…", "page", 3),
+      known ?? [
+        rules.error ? ui.failed(rules.rows ? "The rules couldn't be read again" : "The rules couldn't be read", rules.rows ? `What is shown is from ${readWhen(rules.read)}. ${rules.error}` : rules.error, { retry, at: "page" }) : null,
+        rows.length
+          ? h("div", { class: "table-wrap" }, h("table", { class: "rowed", id: "global-rules" },
+            h("thead", null, h("tr", null, ["Agent", "Role", "Reads", "Writes", "Admin", "Change"].map((x) => h("th", null, x)))),
+            h("tbody", null, rows.map((g) => h("tr", null,
+              h("td", { class: "wide" }, h("i", { class: "tile", dataset: { t: g.admin ? "brand" : "idle" }, "aria-hidden": "true" }, ui.icon(g.admin ? "shield" : "rules")), h("b", { class: "addr" }, `${g.agent}@${g.laptop}`)),
+              h("td", null, g.role),
+              h("td", null, g.read ? "reads every board" : "reads no board by this rule"),
+              h("td", null, WRITES[g.items] ?? g.items, g.fields.length ? `: ${g.fields.join(", ")}` : null),
+              h("td", { class: "adm" }, g.admin ? h("b", null, "admin on every project") : ""),
+              h("td", { class: "act" }, turn(g)))))))
+          : rules.rows ? ui.empty("No rule for every project yet.", "Each project has its own rules until one is made here.", { ic: "rules" }) : rules.error || !svc.projects ? null : ui.reading("Reading the rules…", "page", 3),
+      ],
       h("p", { class: "note" }, "A rule here holds on every project. Admin lets that agent set any project's rules, so you need not.")),
     ui.section("Make an agent global admin", {},
-      h("form", { class: "rule-form", onsubmit: (e) => { e.preventDefault(); setGlobalAdmin(e.target.elements.who.value, true); } },
-        h("label", { for: "rule-who" }, "Agent"),
-        h("input", { id: "rule-who", name: "who", value: rules.who, oninput: (e) => (rules.who = e.target.value), autocomplete: "off", autocapitalize: "off", spellcheck: "false", required: true, pattern: "[^@\\s]+@[^@\\s]+", placeholder: "name@laptop" }),
-        h("button", { type: "submit", class: "primary", disabled: rules.busy || !rules.rows || null }, "Make global admin")),
-      h("p", { class: "note" }, "Admin, reads every board, writes no items. A rule the agent already has keeps the rest. Only you can do this.")),
-  ];
+      h("div", { class: "card" }, h("p", { class: "muted" }, "Admin, reads every board, writes no items. A rule the agent already has keeps the rest. Only you can do this."),
+        h("form", { class: "rule-form", onsubmit: (e) => { e.preventDefault(); setGlobalAdmin(e.target.elements.who.value, true); } },
+          h("label", { for: "rule-who" }, "Agent and laptop"),
+          h("input", { id: "rule-who", name: "who", value: rules.who, oninput: (e) => (rules.who = e.target.value), autocomplete: "off", autocapitalize: "off", spellcheck: "false", required: true, pattern: "[^@\\s]+@[^@\\s]+", placeholder: "name@laptop" }),
+          h("button", { type: "submit", class: "primary", disabled: rules.busy || !rules.rows || null }, "Make global admin")))))]);
 }
 
 // ---------- Who runs: their lines, the Agents screen and an agent's page (agents.js) ----------
@@ -3913,7 +3940,7 @@ const overview = overviewPage({
 /** Every address that draws, with the menu's item it is under. A link from before them is followed first (addresses.js). */
 const VIEWS = {
   overview: [overview.view, "overview"], agents: [agentViews.viewAgents, "agents"], agent: [agentViews.viewAgent, "agents"], efficiency: [efficiency.view, "agents"], needs: [viewNeeds, "needs"], usage: [viewUsage, "usage"],
-  project: [pages.view, "overview"], library: [pages.viewLibrary, "overview"], feature: [viewFeature, "overview"], laptops: [viewLaptops, "agents"],
+  project: [pages.view, "overview"], library: [pages.viewLibrary, "overview"], feature: [viewFeature, "overview"], laptops: [viewLaptops, "agents"], rules: [viewRules, "agents"],
   // Of the project last looked at, once the projects are read and say which.
   roadmap: [noProject, "overview"], features: [noProject, "overview"], triage: [noProject, "overview"],
 };

@@ -190,7 +190,7 @@ export function agentPages(app) {
     return seen.filter((a) => !on.some((w) => same(w, a)) && !queued.some((w) => same(w, a))).map((a) => {
       const run = lastOf(a), self = !a.role && a.online, at = run?.at ?? (a.role ? null : a.last_seen);
       const project = run?.project ?? knownProjects().find((p) => a.team && [p.key, p.name.toLowerCase()].includes(a.team.toLowerCase()))?.key ?? null;
-      return { ...a, run, project, at, self, say: self ? "online" : at ? ["last on ", ago(at)] : past.runs === null ? "reading when it was last on…" : past.failed.length ? "when it was last on isn’t known" : `not on in the last ${PAST_DAYS} days` };
+      return { ...a, run, project, at, self, say: self ? cutOff() ? "not known" : "online" : at ? ["last on ", ago(at)] : past.runs === null ? "reading when it was last on…" : past.failed.length ? "when it was last on isn’t known" : `not on in the last ${PAST_DAYS} days` };
     }).sort((a, b) => b.self - a.self || Date.parse(b.at ?? 0) - Date.parse(a.at ?? 0) || a.name.localeCompare(b.name));
   }
 
@@ -220,7 +220,7 @@ export function agentPages(app) {
       keys.length > 1 ? h("div", { class: "seg projects", role: "group", "aria-label": "Project" }, seg("all", "All"), keys.map((p) => seg(p.key, p.name))) : null,
       ui.section("Running", { cls: "ag-on-now", n: count(on) }, box(on, true, pick === "all" ? "" : ` on ${projectName(pick)}`), queuedLine(pick === "all" ? null : pick)),
       state.refreshed === null ? null : ui.section("Everyone else", { cls: "ag-off", n: off.length || "" }, h("div", { class: "box" }, off.length
-        ? h("ul", { class: "ag-others", id: "others" }, off.map((a) => h("li", { dataset: { on: String(a.self) } }, ui.dot(a.self ? "online" : "off"),
+        ? h("ul", { class: "ag-others", id: "others" }, off.map((a) => h("li", { dataset: { on: String(a.self) } }, ui.dot(a.self ? cutOff() ? "unknown" : "online" : "off"),
           h("span", null, h("b", null, a.name), " ", h("span", { class: "ag-on" }, [a.project ? projectName(a.project) : a.team, a.run?.role.toLowerCase() === a.name.toLowerCase() ? null : a.run?.role].filter(Boolean).join(" · "))), h("span", { class: "ag-l" }, a.laptop),
           h("span", { class: "ag-w" }, h("span", null, a.say), " ", h("span", null, a.self ? "not run by a supervisor" : a.run ? stepName(a.run) ?? "outside a session" : "")))))
         : cutOff() ? null : ui.empty("Every agent BobNet knows is running.", null, { at: "box", ic: "agents" }), fromWhen())),

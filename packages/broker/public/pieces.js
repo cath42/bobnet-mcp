@@ -50,16 +50,16 @@ export function piecesOn({ h, s, button }) {
    * A whole screen, as the parts #view holds: the band with its head, its banners, then its body. Never wrapped: a library's
    * frame stays in the page only while it is #view's own child.
    * `head`: `at` is `page` (an agent's or Efficiency's body is one part), `card` (a feature's) or neither. `up`: [href, name] of
-   * where it hangs from; `face`: what stands on the band in the name's place, the name then only for a screen reader; `sub`: what is said under its name; `aside`: beside it; `tabs`: the band's foot, a part of its own; a feature's `line`, under
+   * where it hangs from; `face`: what stands on the band in the name's place, the name then only for a screen reader; `sub`: what is said under its name; `aside`: beside it; `under`: under them, the band's whole width; `tabs`: the band's foot, a part of its own; a feature's `line`, under
    * its title, and its state `aside`; `open`: a session is on it;
    * `flat`: its body is no card, so nothing of it stands over the band.
    * `over`, `banners`: under the band; `attrs`: of the part that holds a `page`'s body; `after`: under everything.
    */
   function screen(head, { over = null, banners = null, body = [], attrs = {}, after = [] } = {}) {
-    const { at, up = null, title, face = null, sub = null, aside = null, tabs = null, flat = false } = head, card = at === "card", said = [over, banners].flat(Infinity).filter(Boolean);
+    const { at, up = null, title, face = null, sub = null, aside = null, under = null, tabs = null, flat = false } = head, card = at === "card", said = [over, banners].flat(Infinity).filter(Boolean);
     const band = h("div", { class: `band p-top${at === "page" ? " pg" : ""}${tabs ? " has-foot" : flat && !said.length ? " flat" : ""}` }, up && back(up), face ? [h("h2", { class: "p-h vh" }, title), face] : h("div", { class: `band-h p-top${card ? ` feature-head${head.open ? " is-open" : ""}` : ""}`, id: card ? "feature-head" : null },
       h("div", { class: `band-t ${card ? "" : at === "page" ? "pg-h" : "p-title"}` }, nameOf(title),
-        card ? h("div", { class: "band-s fh-top" }, head.line) : sub ? h("div", { class: "band-s" }, sub) : null), aside));
+        card ? h("div", { class: "band-s fh-top" }, head.line) : sub ? h("div", { class: "band-s" }, sub) : null), aside), under);
     if (at === "page") return [band, h("div", { ...attrs, class: `pg${attrs.class ? ` ${attrs.class}` : ""}` }, said, body), ...after];
     return [band, tabs, ...said, ...(card ? [h("div", { class: "feat" }, body)] : body), ...after];
   }
