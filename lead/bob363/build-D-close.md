@@ -5,10 +5,10 @@
 | What | Item | v2 | Live (broker) | Review |
 |---|---|---|---|---|
 | Step 9 | BOB-409, 428, 429 | 221a520 | 07035c5d, 27 Dec 03:05 CST | Daisy yes |
-| Her review's mends | BOB-414 | OPEN | OPEN | Daisy yes, no new look needed |
-| Our tests' temp folders | BOB-436 | OPEN | tests only | Mario, the diff |
+| Her review's mends | BOB-414 | 798ad68 | 20a4e54d, 03:56 | Daisy yes, no new look needed |
+| Our tests' temp folders | BOB-436 | 798ad68 | tests only | Mario, the diff |
 
-Review: design/BOB-363/review-step-9.md: 0 blockers, 1 major (mended), 13 minors (5 mended, 8 can stay). Rollback, from OPEN: 07035c5d (step 9), efc07e2f (steps 1 to 8).
+Review: design/BOB-363/review-step-9.md: 0 blockers, 1 major (mended), 13 minors (5 mended, 8 can stay). Rollback, from 20a4e54d: 07035c5d (step 9), efc07e2f (steps 1 to 8).
 
 ## What to know
 
@@ -19,7 +19,10 @@ Review: design/BOB-363/review-step-9.md: 0 blockers, 1 major (mended), 13 minors
 - **The board's backup, first night as files:** 8e975e2, 27 Dec 03:00 CST: whole, 5 projects, 54 files, none over 5 MB. BOB-384 and 379 are Done.
   BOB-387 stays open: its second criterion isn't built.
 - **The backup's new form broke our real-board check**, which read one file. It now goes through board-restore, tried on last night's backup.
-- **Tests under load:** OPEN
+- **A busy Mac fails our page tests:** with helix's tests beside it, dashboard.test.ts failed 25: the first ran past its 5 s, and the rest followed. Alone
+  all 146 pass, and on ubu1. The page's tests still have vitest's 5 s; the other packages have 30.
+- **BOB-436's proof:** the land. A run of tests now fails when it leaves anything in the temp folder, and it passed on ubu1. A count around a full
+  supervisor run on the Mac: OPEN. The folders from before (about 2 GB on the Mac) are untouched: Casper decides, poe has the list.
 - **Not looked at by anyone:** a real phone, Safari, a screen reader, 200% zoom; the real Library (a backup doesn't hold it); the last mends in a browser.
 - The minors that stay: 3 to 6 and 10 to 13 in the review.
 
