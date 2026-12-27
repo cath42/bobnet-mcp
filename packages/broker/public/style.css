@@ -439,7 +439,7 @@ pre.handoff { margin: 0; max-height: 60vh; overflow: auto; white-space: pre-wrap
 .tasks { list-style: none; margin: 0; padding: 0; } .tasks > li { position: relative; display: grid; grid-template-columns: auto auto minmax(0, 1fr) 18px; gap: 1px 10px; align-items: baseline; padding: 13px var(--s4) 11px; font: var(--t-small); color: var(--muted); cursor: pointer; } .tasks > li + li { border-top: 1px solid var(--line); } .tasks > li:hover { background: var(--hover); } .tasks > li.on { background: var(--work-tint); }
 .tasks > li > .id { grid-column: 1; grid-row: 1; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; } .tasks .tt { grid-column: 2 / 4; grid-row: 1; display: block; min-height: 0; padding: 0; background: none; box-shadow: none; border-radius: 0; font: 500 15px/1.4 var(--font); color: var(--text); text-align: left; overflow-wrap: anywhere; } .tasks .tt::after { content: ""; position: absolute; inset: 0; } .tasks .tt:focus-visible { outline: none; } .tasks .tt:focus-visible::after { outline: 2.5px solid var(--brand); outline-offset: -3px; border-radius: var(--r-m); }
 .tasks > li > .i { grid-column: 4; grid-row: 1 / span 2; align-self: center; width: 18px; height: 18px; color: var(--idle-fill); } .tasks > li.opened > .i { transform: rotate(180deg); } .tasks .t-m { grid-column: 1 / 4; grid-row: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
-.tasks .ac { padding: 0; font: inherit; } .t-m .badge { text-transform: lowercase; } .t-m .ac::after { content: " criteria"; } .tasks .on-it { grid-column: 1 / -1; display: grid; gap: 2px; } .tasks .t-more { grid-column: 1 / -1; position: relative; z-index: 1; display: grid; gap: var(--s3); padding: var(--s3) 0 4px; cursor: auto; min-width: 0; color: var(--text); } .t-more .card { padding: 0; box-shadow: none; background: none; }
+.tasks .ac { display: block; padding: 0; font: inherit; white-space: nowrap; } .t-m .badge { text-transform: lowercase; } .t-m .ac::after { content: " criteria"; } .tasks .on-it { grid-column: 1 / -1; display: grid; gap: 2px; } .tasks .t-more { grid-column: 1 / -1; position: relative; z-index: 1; display: grid; gap: var(--s3); padding: var(--s3) 0 4px; cursor: auto; min-width: 0; color: var(--text); } .t-more .card { padding: 0; box-shadow: none; background: none; }
 #all-tasks { gap: 0; padding: 0; } #all-tasks > .t-done > summary { padding: 0 var(--s4); min-height: 48px; } .t-done > summary > span { display: inline-flex; align-items: center; gap: 6px; } .t-done > summary b { color: var(--text); } .tasks + .t-done { border-top: 1px solid var(--line); } .t-done > .tasks { border-top: 1px solid var(--line); } #all-tasks > .st-empty { margin: 0; padding: 14px var(--s4); } .fos .tasks { margin-inline: calc(-1 * var(--s4)); }
 /* Criteria: a disc or a ring, the text, its evidence under it; a met one's long text is cut until it is tapped. */
 .crit-list p { margin: 0; font: var(--t-small); } .crit-list ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; } .crits .crit-list { padding: 4px var(--s4); }
@@ -634,7 +634,7 @@ button.cr-more { width: 44px; min-height: 44px; margin: -10px -12px -10px 0; pad
 .u-step:disabled { color: var(--muted); opacity: .5; }
 .u-none { margin: 0; font-size: var(--z-small); color: var(--muted); background: var(--sunk); border-radius: var(--r-m); padding: 12px; }
 .ud-frame.short { padding: 10px 12px; }
-.u-spike .more-t[aria-pressed="true"] { color: var(--on-brand); } .u-spike .more-t[aria-pressed="true"]::before { background: var(--brand); }
+.u-spike .more-t[aria-pressed="true"]::before { box-shadow: inset 0 0 0 2px var(--brand); }
 @media (max-width: 600px) {
   .factored > summary, .puse .u-retry { min-height: 44px; display: inline-flex; align-items: center; }
   .u-step { min-width: 44px; min-height: 44px; }
@@ -704,7 +704,7 @@ button.u-s[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--accent); }
 .sp-h { display: flex; gap: 8px 10px; align-items: center; }
 .sp-h h3 { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 /* "running" flows after the name, so a narrow head breaks before it, never inside the name, × staying at the top (BOB-223). */
-.sp-h h3 .lb { white-space: nowrap; }
+.sp-h h3 .lb { white-space: nowrap; } .sp-h h3 .id { position: relative; } .sp-h h3 .id::after { content: ""; position: absolute; inset: -13px 0; }
 .sp-h h3 .badge { min-height: 0; margin-left: 8px; font-weight: 400; vertical-align: -3px; }
 .sp-h .ud-x { flex: none; margin-left: auto; }
 .sp-m { display: grid; gap: 2px; }
@@ -731,7 +731,7 @@ button.sp-row:hover { background: color-mix(in srgb, var(--k) 8%, var(--surface)
 .sp-spend .note { margin-top: 4px; }
 
 /* Context per call: All agents or one; the picker is the same choice as the rows. */
-.sp-ctx { display: grid; gap: 6px; min-width: 0; }
+.sp-ctx { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
 .sp-ctx figure { margin: 0; }
 .sp-ctx-h { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; }
 .sp-ctx-h h4 { margin: 0; }

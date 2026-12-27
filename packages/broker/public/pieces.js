@@ -140,6 +140,8 @@ export function piecesOn({ h, s, button }) {
     const [state, look = is.toLowerCase()] = STANDING[what][is] ?? ["unknown"], [tone, name] = STATE[state];
     return what === "release" ? chip(tone, name, words, "badge", { state: look }) : h("span", { class: "badge st", dataset: { state: look, t: tone } }, mark(state, "s"), words);
   }
+  /** A laptop's state on its card: its disc, then its words, `hidden` where the card says it otherwise. */
+  const onCard = (state, words, hidden = false) => h("span", { class: "badge", dataset: { state: LOOK[state] ?? state, t: STATE[state][0] } }, mark(state), h("span", { class: hidden ? "vh" : "lap-q" }, words));
   /** A state on the band, beside a screen's name; `size` s: small, in a list. */
   const stands = (state, size = "m") => h("span", { class: "badge st", dataset: { state: LOOK[state] ?? state, t: STATE[state][0] } }, mark(state, size), STATE[state][2]);
   /** What kind of thing waits: a permission, a question, a bug. Not a state: its icon in a square, its word beside it. A bug is red; else its colour is how much it matters, by the row (style.css). */
@@ -173,6 +175,8 @@ export function piecesOn({ h, s, button }) {
   const criterion = (state) => { const [tone, name, say] = CRITERION[state]; return h("span", { class: "mark mk mk-s", dataset: { t: tone }, role: "img", "aria-label": say }, name && icon(name)); };
   /** Not a state but a flag: the release that is `current`, the option that is `recommended`. */
   const tag = (words) => chip(words === "current" ? "work" : "brand", words === "current" ? "play" : null, words, `badge ${words === "current" ? "cur-tag" : "rec-tag"}`);
+  /** How many days are far over the median, on Usage. */
+  const spikes = (words) => h("b", { class: "fl", dataset: { t: "you" } }, icon("rise"), words);
   /** What stands out on an agent. `flag`: which one. */
   const flag = (tone, name, words) => h("span", { class: "fl", dataset: { tone, t: { warn: "you" }[tone] ?? tone, flag: name } }, icon({ context: "stack", growth: "rise", tokens: "bolt" }[name]), words);
 
@@ -181,5 +185,5 @@ export function piecesOn({ h, s, button }) {
   /** The line that opens a fold; `details` and `fold` (app.js) keep it open over a redraw. */
   const summary = (...kids) => h("summary", null, h("span", null, ...kids), icon("down"));
 
-  return { ...iconsOn(h, s), tile, back, screen, docHead, heading, more, section, empty, reading, failed, dated, banner, says, badge, standing, stands, kind, bug, caution, about, work, dot, word, ci, criterion, tag, flag, summary };
+  return { ...iconsOn(h, s), tile, back, screen, docHead, heading, more, section, empty, reading, failed, dated, banner, says, badge, standing, onCard, stands, kind, bug, caution, about, work, dot, word, ci, criterion, tag, spikes, flag, summary };
 }

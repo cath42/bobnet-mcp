@@ -3173,7 +3173,7 @@ function usageNotes(key, series, days) {
   const { spikes } = usageFigures(series, days);
   const unknown = series.points.reduce((n, pt) => n + pt.unknown, 0);
   return [
-    spikes.length ? h("p", { class: "u-spike" }, h("b", { class: "fl", dataset: { t: "you" } }, ui.icon("rise"), plural(spikes.length, "spike")), " over twice the median day: ", spikes.map((sp, i) => h("span", { class: "big-s" },
+    spikes.length ? h("p", { class: "u-spike" }, ui.spikes(plural(spikes.length, "spike")), " over twice the median day: ", spikes.map((sp, i) => h("span", { class: "big-s" },
       h("button", { type: "button", class: "more-t", "data-fk": `spike/${key}/${sp.day}`, "aria-pressed": String(state.usageDay.get(key) === sp.day), onclick: () => pickDay(key, sp.day) }, `${shortDay(sp.day)} ${fmtTokens(sp.v)}`), i < spikes.length - 1 ? h("span", { class: "sep" }, ", ") : null))) : null,
     unknown ? h("p", { class: "muted u-unk" }, `${fmtTokens(unknown)} tokens on an unnamed model, counted at ×1`) : null,
     series.lost ? h("p", { class: "muted u-lost" }, `${plural(series.lost, "run")} lost, tokens unknown: not counted`) : null,
@@ -3389,7 +3389,7 @@ function sessionPanel(key, series, days, W) {
   const rec = sessionRecord(key, ref) ?? (fd?.item && live.length ? { ...ref, started_at: live.map((w) => w.started_at).sort()[0], ended_at: null, close: null, runs: [], tokens: { input: 0, output: 0, cache_read: 0, cache_write: 0 } } : null);
   const open = rec ? !rec.ended_at : !!part?.live, H = window.innerWidth <= 600 ? 190 : 220;
   const head = h("div", { class: "sp-h" },
-    ui.work(ref.kind),
+    h("span", { class: "kind", dataset: { kind: ref.kind } }, ref.kind),
     ui.heading([h("a", { class: "id", href: featureHref(key, ref.feature), onclick: () => (scrollAfter = stepId(ref)) }, ref.feature), " ", h("span", { class: "lb" }, stepName(ref)),
       open ? ui.standing("session", "running") : null], { level: 3 }),
     h("button", { type: "button", class: "ud-x", "aria-label": `Close ${name}`, "data-fk": `sp-x/${key}`, onclick: () => closeSession(key) }, "×"));
@@ -3787,7 +3787,7 @@ function laptopCard(l) {
   const sup = l.snapshot.supervisor, cut = cutOff(), stale = !cut && staleReport(l), n = livePending(l).length, version = supervisorVersion(l.laptop);
   const said = (words) => h("span", { class: "vh" }, words), state = cut ? "unknown" : stale ? "quiet" : "online";
   return h("div", { class: "card lap-c", dataset: { state } },
-    h("div", { class: "top" }, h("span", { class: "name" }, l.laptop), h("span", { class: "badge", dataset: { state, t: stale ? "bad" : "idle" } }, ui.mark(state), stale ? h("span", { class: "lap-q" }, "quiet for ", lasting(l.at)) : cut ? h("span", { class: "lap-q" }, "not known") : said("supervisor up"))),
+    h("div", { class: "top" }, h("span", { class: "name" }, l.laptop), stale ? ui.onCard(state, ["quiet for ", lasting(l.at)]) : cut ? ui.onCard(state, "not known") : ui.onCard(state, "supervisor up", true)),
     h("div", { class: "meta" }, stale ? null : h("span", { class: cut ? "lap-w" : "lap-r" }, "reported ", cut ? atTime(l.at) : ago(l.at)),
       stale ? h("span", { class: "lap-w" }, "What follows is from its last report.") : null,
       stale && n ? h("span", { class: "lap-w" }, `${plural(n, "request")} wait${n === 1 ? "s" : ""} until it reports again`) : null,
