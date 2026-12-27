@@ -199,7 +199,7 @@ async function open(hash, state, width, scheme = "light", from = base) {
 }
 /** Its reads have come and are drawn: no redraw is on its way. */
 async function drawn(page, state, say) {
-  if (!["reading", "failed", "partial"].includes(state)) await page.waitForFunction(() => document.getElementById("view").childElementCount && !/Reading (the|its|what|who|usage)\b/.test(document.getElementById("view").innerText), null, { timeout: 8000 }).catch(() => fail("still reading", say()));
+  if (!["reading", "failed", "partial"].includes(state)) await page.waitForFunction(() => document.getElementById("view").childElementCount && !document.querySelector(".doc-page .bones") && !/Reading (the|its|what|who|usage)\b/.test(document.getElementById("view").innerText), null, { timeout: 8000 }).catch(() => fail("still reading", say()));
   // A feature whose sessions are still read: its own figures stand over the bones.
   if (state === "partial") await page.locator(".ft-w").waitFor({ timeout: 8000 }).catch(() => fail("where it stands isn't drawn", say()));
   // A viewer in its frame has said it is ready once the architecture's views can be picked, or the data model's tables are counted.

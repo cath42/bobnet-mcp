@@ -342,7 +342,7 @@ export function libraryPages(app) {
   // ---------- the page ----------
 
   /** The page's cache: the same address and the same reads draw the same element, so a live redraw keeps its state. */
-  const drawn = { key: null, el: null, scrolled: null, scrolling: null };
+  const drawn = { key: null, at: null, el: null, scrolled: null, scrolling: null };
 
   /**
    * The Library tab's body for a project (`p`: its record, `name` its name). null until the route is a library's.
@@ -374,8 +374,10 @@ export function libraryPages(app) {
       : [hashTo(sec && ["decisions", "usecases", "ux"].includes(sec.id) ? 4 : 3), read.read,
         ...pages.map((x) => (x ? `${x.read}:${x.error ?? ""}` : "-")), Boolean(md.lib), md.error ?? ""].join("|");
     if (drawn.key !== pageKey) {
-      drawn.key = pageKey;
-      drawn.el = frame(key, name, read.reply, lib, sec, r, pages);
+      const open = drawn.at === location.hash && drawn.el?.querySelector(".lib-rail.open");
+      Object.assign(drawn, { key: pageKey, at: location.hash, el: frame(key, name, read.reply, lib, sec, r, pages) });
+      // The list of sections he opened stays open over a redraw.
+      if (open) drawn.el.querySelector(".secs-pick").click();
     }
     // The architecture's view is the address's: Back, a link or a pick moves the frame there, without drawing it again.
     if (sec?.id === "architecture") drawn.el.viewer?.setFocus(r.item);
@@ -448,7 +450,7 @@ export function libraryPages(app) {
       const on = rail.classList.toggle("open");
       pick.setAttribute("aria-expanded", String(on));
     } }, h("span", null, h("span", { class: "muted" }, "Section: "), sec ? sec.label : "Home"), h("span", { class: "vh", "aria-hidden": "true" }, "▾"), ui.icon("down"));
-    rail.append(pick, h("div", { class: "lab" }, `${title} library`),
+    rail.append(pick,
       h("div", { class: "secs-nav" },
         h("a", { href: libHref(key), "aria-current": !r.section ? "page" : null }, ui.icon("book"), h("span", null, "Home")),
         sectionsOf(read).map((s) => {

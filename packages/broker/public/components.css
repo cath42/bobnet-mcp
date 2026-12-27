@@ -80,7 +80,7 @@ main > .band:not(.has-foot, .flat) + section > .sec-h :is(h2, .count, .h-link) {
 @media (min-width: 760px) { main > .band:not(.has-foot, .flat) + .bar-row { flex-wrap: nowrap; } main > .band:not(.has-foot, .flat) + .bar-row > .muted { color: var(--on-band-2); flex: none; } }
 
 /* ---------- States: the disc, the word, the chip, the tile ---------- */
-.mk, span.dot { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--f); color: var(--on-fill); flex: none; } .mk .i, span.dot .i { width: 66%; height: 66%; stroke-width: 2.4; } .mk-s, span.dot { width: 20px; height: 20px; vertical-align: -5px; }
+.mk, span.dot { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--f); color: var(--on-fill); flex: none; } .mk .i, span.dot .i { width: 66%; height: 66%; stroke-width: 2.4; } .mk-s, span.dot { width: 20px; height: 20px; vertical-align: -5px; } .mk-l { width: 38px; height: 38px; }
 .mk[data-t="plan"] { background: var(--surface); box-shadow: inset 0 0 0 2px var(--line-2); } .mk[data-t="idle"], span.dot[data-t="idle"] { background: var(--b); color: var(--k); }
 .badge { display: inline-flex; align-items: center; gap: 5px; min-height: 25px; padding: 3px 9px 3px 7px; border-radius: var(--r-s); font: var(--t-label); background: var(--b); color: var(--k); white-space: nowrap; } .badge > .i { width: 15px; height: 15px; stroke-width: 2.2; }
 .badge.st { padding: 0; background: none; gap: 7px; font: 600 var(--z-small)/1.35 var(--font); } .badge.kd { padding: 0; background: none; gap: 9px; font: var(--t-small); color: var(--muted); }
