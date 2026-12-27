@@ -452,7 +452,7 @@ button.cr-more { width: 44px; min-height: 44px; margin: -10px -12px -10px 0; pad
 .item-details ul.deps { list-style: none; margin: 0; padding: 0; } .deps a { display: inline-block; min-height: 44px; padding: 11px 0; color: var(--text); text-decoration: none; } .deps a:hover { text-decoration: underline; } .deps .id { margin-right: 6px; } .deps a .id { color: var(--brand); }
 .who { display: block; font-size: var(--z-label); color: var(--muted); }
 .who b { color: var(--text); font-size: var(--z-small); margin-right: 4px; }
-.who .dot { margin-right: 4px; } .on-it .who > .dot { vertical-align: -4px; }
+.who .dot { margin-right: 4px; } .on-it .who > .dot { vertical-align: -2px; }
 .who[data-tone="warn"] { color: var(--you); } .who[data-tone="bad"] { color: var(--bad); }
 .tref { margin-right: 8px; } .tref .id { margin-right: 4px; } .two .l-m > .i { width: 14px; height: 14px; vertical-align: -2px; }
 /* An agent's line opens its detail row: one at a time (spec, BOB-3 gap 2) */
