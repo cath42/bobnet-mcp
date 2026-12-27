@@ -4,7 +4,7 @@
 // the names in public/library.js to match.
 //   node packages/broker/tools/vendor-library.mjs
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,6 +15,7 @@ const PINS = [
 ];
 const out = fileURLToPath(new URL("../public/vendor/", import.meta.url));
 const tmp = mkdtempSync(join(tmpdir(), "bobnet-vendor-"));
+process.on("exit", () => rmSync(tmp, { recursive: true, force: true })); // also when it fails
 const licences = [];
 for (const p of PINS) {
   const tgz = execFileSync("npm", ["pack", "--silent", `${p.name}@${p.version}`], { cwd: tmp, encoding: "utf8" }).trim().split("\n").pop();

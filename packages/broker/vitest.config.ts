@@ -20,7 +20,7 @@ const toolshed = walk(join(SAMPLE, "library")).sort().map((f) => ({ path: relati
 // A land runs every package's suite at once; under that load the board fixtures here have outrun
 // vitest's 5 s test and 10 s hook defaults (BOB-124's board.test cases), as the supervisor's did.
 export default defineConfig({
-  test: { setupFiles: ["./test/setup.ts"], include: ["test/**/*.test.ts"], testTimeout: 30_000, hookTimeout: 30_000 },
+  test: { globalSetup: ["../test-temp/run.ts"], setupFiles: ["./test/setup.ts"], include: ["test/**/*.test.ts"], testTimeout: 30_000, hookTimeout: 30_000 },
   plugins: [
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },

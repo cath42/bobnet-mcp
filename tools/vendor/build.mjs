@@ -133,10 +133,10 @@ const erdHtml = `<!doctype html><html lang="en"><head><meta charset="utf-8"><met
 const dbml = readFileSync(join(SAMPLE, "data-model.dbml"), "utf8");
 const ddl = require("@dbml/core").exporter.export(dbml, "postgres");
 const tmp = mkdtempSync(join(tmpdir(), "bobnet-vendor-"));
+process.on("exit", () => rmSync(tmp, { recursive: true, force: true })); // also when it fails
 writeFileSync(join(tmp, "schema.sql"), ddl);
 execFileSync(join(here, "node_modules/.bin/liam"), ["erd", "build", "--format", "postgres", "--input", join(tmp, "schema.sql"), "--output-dir", join(tmp, "out")], { cwd: tmp, stdio: "pipe" });
 const cliSchema = readFileSync(join(tmp, "out/schema.json"), "utf8");
-rmSync(tmp, { recursive: true, force: true });
 if (Object.keys(JSON.parse(cliSchema).tables).length !== 9) throw new Error("the Liam CLI didn't read the sample's 9 tables");
 
 // ---------- write ----------

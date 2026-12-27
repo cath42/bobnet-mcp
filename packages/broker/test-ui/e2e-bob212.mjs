@@ -43,6 +43,8 @@ const quiet = { debug() {}, info() {}, warn: (m, x) => console.log("warn", m, x 
 
 // ---------- the fixtures: one git repo per project, each with an origin and the clone the supervisor reads ----------
 const root = mkdtempSync(join(tmpdir(), "bob212-e2e-"));
+const clean = () => rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+process.on("exit", clean); // also when it fails
 function fixture(key, make) {
   const work = join(root, key, "work"), origin = join(root, key, "origin.git"), clone = join(root, key, "clone");
   const git = (cwd, ...a) => execFileSync("git", a, { cwd, encoding: "utf8" }).trim();
@@ -121,6 +123,7 @@ wrangler.stderr.on("data", (d) => (wlog += d));
 const stop = () => {
   wrangler.kill();
   access.close();
+  clean(); // again: wrangler wrote there until now
 };
 process.on("exit", stop);
 for (let i = 0; ; i++) {
