@@ -21,8 +21,9 @@ Review: design/BOB-363/review-step-9.md: 0 blockers, 1 major (mended), 13 minors
 - **The backup's new form broke our real-board check**, which read one file. It now goes through board-restore, tried on last night's backup.
 - **A busy Mac fails our page tests:** with helix's tests beside it, dashboard.test.ts failed 25: the first ran past its 5 s, and the rest followed. Alone
   all 146 pass, and on ubu1. The page's tests still have vitest's 5 s; the other packages have 30.
-- **BOB-436's proof:** the land. A run of tests now fails when it leaves anything in the temp folder, and it passed on ubu1. A count around a full
-  supervisor run on the Mac: OPEN. The folders from before (about 2 GB on the Mac) are untouched: Casper decides, poe has the list.
+- **BOB-436's proof:** a run of tests now fails when it leaves anything in the temp folder; the land passed with that on ubu1. On the Mac the
+  supervisor's 38 test files ran in parts: 8 by Luigi, the other 30 at 04:01 CST (673 tests passed), with 5,656 folders of ours in the temp folder
+  before and after. Those are from before the fix and untouched: Casper decides, poe has the list. /tmp/l/sw, a copy of Luigi's, can go too.
 - **Not looked at by anyone:** a real phone, Safari, a screen reader, 200% zoom; the real Library (a backup doesn't hold it); the last mends in a browser.
 - The minors that stay: 3 to 6 and 10 to 13 in the review.
 
