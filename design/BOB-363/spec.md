@@ -316,7 +316,7 @@ Phone, in this order; from 960 the first four at the left (7 twelfths), the rest
 
 1. **Band:** "‹ ‹BobNet›'s features", the title, "‹BOB-121› in ‹R3 Dashboard revamp›, ‹BobNet›", its state as a disc and word. The head card goes.
 2. **What waits on him**, amber edge, with Answer. Today's "Next" otherwise: a plain row, "Next ‹build C›", to its place in the list.
-3. **Where it stands:** criteria met, tasks done, sessions and their tokens, as three figures. Under them **BOB-373's drawing of its sessions**, from the same function, fed by the item's `track` (the read has it already), on `--surface` instead of `--sunk`, with its sentence.
+3. **Where it stands:** criteria met, tasks done, sessions and their tokens, as three figures. With the tokens of some run unknown: "sessions, at least ‹178.9M›", since the sum is then a floor; which session it is, its own row says. With none known: "sessions, tokens unknown". Under them **BOB-373's drawing of its sessions**, from the same function, fed by the item's `track` (the read has it already), on `--surface` instead of `--sunk`, with its sentence.
 
 | The feature is | Drawing | Sentence |
 |---|---|---|
@@ -325,7 +325,7 @@ Phone, in this order; from 960 the first four at the left (7 twelfths), the rest
 | ready or draft, no session | none | where it stands, as today ("draft, ‹5› criteria written") |
 | read from an older broker, without `track` | none | none; the three figures stay |
 
-A stop leads to its session below. Its touch area is the stop with its name, 44 px at least. A name that is too long for its stop takes two lines at every width; no stop stands alone on a phone's second row: then six to a row.
+A stop leads to its session below. Its touch area is the stop with its name, 44 px at least. **A name that is too long for its stop is broken, not cut, at every width**, with a hyphen where the browser knows one ("proto-type-2"): what tells two sessions apart is often at its end. After its kind it has three lines at most, then "…"; no stop stands alone on a phone's second row: then six to a row.
 
 4. **On it now**, then **Sessions ‹12›**, in the order they ran, on one line of discs. Each: "Build A", its kind's icon and day with the time in `title`, tokens, bold; **needed nothing**, **needed an answer**, or **needed an answer from you (‹Q-13›)** in place of "need: …"; what it found, majors and blockers in bold; its summary, cut at two lines, whole on a tap; and behind a word each: **Who ran ‹8›**, **Tasks closed ‹2›** (or moved), **What it found**, **Handoff**, **Context ‹310 calls›**, and Closed at ‹fb18a12› and Remote Control with `out`. All shut, but on a session he came to by a link, which has Who ran and its tasks open. One that somebody is on has them named in its card, and its tasks open. **Who ran** begins with its times, "22 Nov 14:50 to 15:24, 33 min": a phone shows no `title`. **A task in a session has the state the board has now**, never the one the session left it in without saying so: when they differ, "left ‹in review› here" after it. What is open stays open as today (`state.open`, `state.ctxOpen`).
 5. **Criteria ‹3 of 8 met›**, each a disc or ring, its text, its evidence under it (today only in a `title`, which a phone never shows), and his words as built.

@@ -8,6 +8,8 @@ Daisy, 2026-12-26, on v2 7cafe94, live as broker 57f50e56. Measured against the 
 | **Step 7**, the tabs, the gates, the dialog | **Yes** | 0 | 0 | 5 |
 | **Step 8**, a feature's page | **Not yet: M1** | 0 | 1 | 10 |
 
+**Later the same day: step 8 is a yes too, M1 is mended.** See "Second look" at the end.
+
 **0 blockers, 1 major, 21 minors.** 17 minors and the major now, in build C; 4 in step 9. All can stay live meanwhile.
 
 **Is it the one he approved? Yes, all three.** Beside 14 to 19, 22 and 23, at every width, light and dark, the layout, type, discs and colours are the prototype's. The major is about what is said.
@@ -118,3 +120,44 @@ All accepted: the oldest done first in Features; a closed release's count only t
 - Roadmap and Features failed, Roadmap and Features reading; the dialog at 768; Progress cut off above 390; the lower half of Progress in dark at 1024.
 - Taps, keys, the focus over a redraw, Back. What a gate sends.
 - Minors 1, 7, 9 to 16 and 18 to 21, and M1, are ruled from the code and the pictures; I didn't try the changes.
+
+## Second look, 2026-12-26: M1, minors 1 and 2, two questions
+
+**Step 8: yes.** No blocker, no major. M1 and minors 1 and 2 are mended. Judged from Mario's pictures of the real board (that morning's copy) on c962990, live as broker efc07e2f, and from the code; no browser. Three minors, all for step 9 (BOB-409, build D).
+
+| | Seen |
+|---|---|
+| **M1** | BOB-363, "Design spec", its 14 tasks open, at 390 and 1440: the 8 done ones have the green tick, "Done", their criteria and "left ready here"; the 6 that are still Ready say "Ready" and nothing more. The same 6 are Ready in Tasks on the same page |
+| **Minor 1** | Its three open sessions: blue disc, "going on now", how long it has been open, "nobody on it now", at 390 and 1440, and the same in Progress. The drawing and its sentence agree and don't say it |
+| **Minor 2** | Who ran and the tasks are shut on all six. 5,281 px at 390, 3,254 at 1440 |
+| **By the way** | Mended as asked: 3, 4, 6, 7, 8, and 5 from 520 px of room |
+
+### A. The third figure (minor 16): shorter words, no third line
+
+3lh would leave a hole of one or two lines on every feature whose tokens are all known, and most are. And "178.9M and some unknown" says in four words what two can: when some runs aren't known, the sum is a floor. Which session it is, its row says ("tokens unknown", Build C).
+
+### B. The names under 520 px of room (minor 5): whole, with a hyphen, three lines at most
+
+As it is, BOB-359 has "prototy…" twice, and what tells the two apart is just what is cut. Whole as tried they can be told apart, but "answer / s" and "prototyp / e" read badly. The browser can hyphenate English, and the page says it is in English: "an-swers", "proto-type", "proto-type-2". Where it can't, it looks as in `tried-*.png`, which is still better than today. The row gets 15 px higher, only where a name is that long. A label may have 40 characters, hence the cap.
+
+### The exact changes, all in step 9
+
+| | Where | Exact change |
+|---|---|---|
+| **22** (B) | `style.css`, 871, the second rule. Every drawing: a feature, Progress, the Overview | `.ss-n > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; padding: 0 2px; overflow: hidden; white-space: normal; overflow-wrap: anywhere; -webkit-hyphens: auto; hyphens: auto; }`. `text-overflow` and `nowrap` go. The block from 520 px (875) stays as it is: it comes later and sets its own `display` and `overflow` |
+| **23** (A) | `app.js`, `standsCard`, 735 | **"sessions, at least 178.9M"**: `` `, ${sum ? `${gaps ? "at least " : ""}${fmtTokens(sum)}` : "tokens unknown"}` ``. With one session "session, at least …". Plain spaces, so that it may break anywhere. `min-height: 2lh` stays. Tests: feature 70 and 83, "2sessions, 4.0M and some unknown" becomes **"2sessions, at least 4.0M"**; Mario's word |
+| **24** (new) | On it now, and the same line in a session's card; 390, BOB-359 | "tokens" and "build B" stand under the disc, not under the name. `.a-btn { padding-left: 26px; }` and `.a-btn .l-who > :first-child { margin-left: -26px; }`, 26 px being the disc and the space after it |
+
+**To see in step 9's shots:** BOB-363 and BOB-359 at 390 and 1024, no "…" in the drawing, and the third figure in two lines at 390. I look at both in BOB-414.
+
+**What I know and what I expect.** Measured with the page's own font, not in a page: "sessions, at" and "least 178.9M" are about 71 and 75 px in a column of 101 at 390 and 91 at 360, so two lines; whole, about 150 px, so one line at 1440, and just one at 1024 (161). The hyphens are what macOS gives for these words, the same that Chrome asks there; a phone may give others. "tokens unknown", when no run at all is known, may still take three lines at 390: rare, left as it is.
+
+`spec.md` 2.3, a feature, says both now.
+
+### Not looked at this time
+
+- Anything in a browser: no change of 22 to 24 was tried as written. The tried pictures have the names whole without hyphens and without the cap.
+- The pictures of Roadmap, Features, Triage and Agents, BOB-359 whole, BOB-363 in dark but for one screen; `log.json`.
+- The Overview's drawing with a name on three lines: no picture of it.
+- Minors 9 to 15 and 17 on the new code: none of these pictures shows them, or I didn't look for them. Luigi drew them.
+- Still a real phone, Safari, a screen reader, zoom, Helix's board.
