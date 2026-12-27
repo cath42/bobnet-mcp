@@ -18,7 +18,7 @@
 //   node test-ui/shots-bob363.mjs --same f875092      draws every address, state and shot as the page was at a commit and as it
 //                                              is here, at every width, light and dark, and compares them by pixel; no checks.
 //                                              Each that differs is named, with both pictures in bob363-shots. With --only, of those
-//   … --one                                    one page at a time, for a laptop in use
+//   … --one                                    one page at a time, for a laptop in use; --pages 3: so many at once, not six
 // A tap or a contrast in bob363-older.json was there before step 1: it is counted, not failed. A step that mends one takes it out
 // (--older writes the list anew); step 9 leaves it empty. A next step adds its screens to SHOTS.
 import { execFileSync } from "node:child_process";
@@ -82,13 +82,13 @@ function socket() {
 const KEY = "helix", FEATURE = "#feature/helix/HLX-57";
 /** Every screen, by its address; what their links lead to is found from them. */
 const ADDRESSES = [
-  "#overview", "#agents", "#agent/Marvin@ubu1", "#agent/Rosa@ubu1", "#agent/Ines@ubu1", "#agent/Finn@mini-1", "#agent/Nils@ubu1", "#efficiency", "#efficiency/all", "#needs", "#needs/Q-12", "#needs/Q-8?project=helix", "#usage", `#usage/${KEY}`, "#laptops",
+  "#overview", "#agents", "#agent/Marvin@ubu1", "#agent/Rosa@ubu1", "#agent/Ines@ubu1", "#agent/Finn@mini-1", "#agent/Nils@ubu1", "#efficiency", "#efficiency/all", "#needs", "#needs/Q-12", "#needs/Q-8?project=helix", "#usage", `#usage/${KEY}`, "#laptops", "#rules",
   ...["progress", "roadmap", "roadmap/edit", "features", "triage", "triage/edit"].map((t) => `#project/${KEY}/${t}`), "#project/fieldnotes/progress", "#project/harbor/roadmap", "#project/harbor/roadmap/edit", "#project/harbor/triage", "#project/fieldnotes/roadmap", FEATURE, "#feature/helix/HLX-38", "#feature/helix/HLX-61",
   "#library/toolshed", ...["overview", "architecture", "data", "decisions", "usecases", "ux", "glossary"].map((s) => `#library/toolshed/${s}`), "#library/helix",
 ];
 const STATES = ["calm", "nothing", "reading", "failed", "again", "cut", "mute"];
 /** The screens whose states are gone through; the rest have no read of their own. */
-const STATED = ["#overview", "#agents", "#agent/Marvin@ubu1", "#efficiency", "#needs", `#usage/${KEY}`, "#laptops", ...["progress", "roadmap", "features", "triage"].map((t) => `#project/${KEY}/${t}`), FEATURE, "#library/toolshed"];
+const STATED = ["#overview", "#agents", "#agent/Marvin@ubu1", "#efficiency", "#needs", `#usage/${KEY}`, "#laptops", "#rules", ...["progress", "roadmap", "features", "triage"].map((t) => `#project/${KEY}/${t}`), FEATURE, "#library/toolshed"];
 const tap = (sel) => async (page) => { await page.locator(sel).first().click(); await page.waitForTimeout(350); };
 /** Everything of the first ask open: its text, its edits, its context with the block, its form with the options. */
 const openAsk = async (page) => { await tap('[data-ref="Q-12"] .l-t')(page); await tap('[data-ref="Q-12"] .edits summary')(page); await tap('[data-ref="Q-12"] .ctx-row button')(page); await tap('[data-ref="Q-12"] .answer-btn')(page); await page.waitForTimeout(300); };
@@ -120,6 +120,8 @@ const saidCut = async (page) => {
   await page.setViewportSize({ width, height });
   await page.waitForTimeout(400);
 };
+/** Helix's card on Usage, and the day of its first spike opened. */
+const HELIX_CARD = '.ucard[data-project="helix"]', pickSpike = tap(`${HELIX_CARD} .u-spike button`);
 const SHOTS = [
   // Step 5: Needs you, its states, its forms, what the page asks before it sends, Capture, the toast.
   ["5-needs", "#needs"], ...["nothing", "reading", "failed", "cut"].map((x) => [`5-needs-${x}`, "#needs", x]), ["5-needs-open", "#needs", "", async (page) => { for (const x of [".l-t", ".edits summary", ".ctx-row button"]) await tap(`[data-ref="Q-12"] ${x}`)(page); }, '[data-ref="Q-12"]'],
@@ -133,12 +135,17 @@ const SHOTS = [
   ...["overview", "agents", "efficiency"].map((x) => [`4-${x}`, `#${x}`]), ["4-overview-calm", "#overview", "calm"], ["4-overview-hot", "#overview", "hot"], ["4-overview-quiet-day", "#overview", "none"], ["4-problems-all", "#overview", "", tap(".ov-prob .ov-all"), ".ov-prob"],
   ["4-agents-calm", "#agents", "calm", readShare], ["4-agent", "#agent/Ines@ubu1", "calm"], ["4-agent-waits-on-you", "#agent/Rosa@ubu1", "calm"], ["4-agent-waits-on-lead", "#agent/Marvin@ubu1"], ["4-agent-off", "#agent/Nils@ubu1"], ["4-efficiency-all", "#efficiency/all", "", tap(".ef-l button")],
   ...[["overview", "#overview"], ["agents", "#agents"], ["efficiency", "#efficiency"]].flatMap(([name, hash]) => ["nothing", "reading", "failed", "cut"].map((x) => [`4-${name}-${x}`, hash, x])), ["4-agent-reading", "#agent/Ines@ubu1", "reading"], ["4-agent-cut", "#agent/Ines@ubu1", "cut"],
-  // The week's line with an old reading or none (BOB-422), on the Overview's band and Usage's card.
-  ...["old", "old-one", "old-hot", "old-hot-two", "old-zero", "first", "used", "none", "unread"].flatMap((x) => [["overview", "band"], ["usage", "wk"]].map(([on, part]) => [`4-week-${x}-${on}`, `#${on}`, `week-${x}`, null, `main > .${part}`])),
+  // The week's line with an old reading or none (BOB-422), on the Overview's band and Usage's.
+  ...["old", "old-one", "old-hot", "old-hot-two", "old-zero", "first", "used", "none", "unread"].flatMap((x) => ["overview", "usage"].map((on) => [`4-week-${x}-${on}`, `#${on}`, `week-${x}`, null, "main > .band"])),
   // No plan recorded (BOB-423).
   ["4-no-plan-overview", "#overview", "no-plan", null, ".ov-proj .pj"], ["6-progress-no-plan", `#project/${KEY}/progress`, "no-plan", null, ".prel"],
   // Step 3: every other screen in the new look, its states, what opens over it.
-  ...["usage", "laptops"].map((x) => [`3-${x}`, `#${x}`]),
+  // Step 9: Usage, with a day and a session opened, Laptops and rules, their states.
+  ...["usage", "laptops", "rules"].flatMap((x) => [[`9-${x}`, `#${x}`], ...["nothing", "reading", "failed", "cut"].map((y) => [`9-${x}-${y}`, `#${x}`, y])]),
+  ["9-usage-day", "#usage", "", pickSpike, HELIX_CARD], ["9-usage-session", "#usage", "", async (page) => { await pickSpike(page); await tap(`${HELIX_CARD} button.u-s`)(page); }, HELIX_CARD], ["9-usage-factored", "#usage", "", tap(".factored summary"), ".u-bar"],
+  ["9-laptops-messages", "#laptops", "", tap(".msgs summary"), ".msgs"], ["9-laptops-top", "#laptops", "", null, "screen"], ["9-rules-again", "#rules", "again"],
+  // What step 9 mends elsewhere: a folded request (BOB-429), Agents cut off, a feature of one session or none, a quiet laptop and a failed read at once.
+  ["9-agent-folded", "#agent/Ines@ubu1", "led", null, ".dt-lead"], ["9-progress-again", `#project/${KEY}/progress`, "again", null, "screen"],
   ["6-progress", `#project/${KEY}/progress`], ["6-progress-all", `#project/${KEY}/progress`, "", async (page) => { for (const x of [".pwaits .all", ".pdone", ".others > summary"]) await tap(x)(page); }], 
   // Step 8: a feature's page whole, done, with nothing on it, its states; a session's words opened, one come to by its stop, a criterion and a task opened, a tablet's fold of tasks.
   ["8-feature", FEATURE], ["8-feature-done", "#feature/helix/HLX-38"], ["8-feature-nothing", "#feature/helix/HLX-62"], ...["reading", "partial", "failed", "again"].map((x) => [`8-feature-${x}`, FEATURE, x]),
@@ -152,14 +159,13 @@ const SHOTS = [
   ["7-close-release", `#project/${KEY}/roadmap/edit`, "", tap("#rel-R13 .gate button.danger"), "screen"], ["7-close-all-done", "#project/harbor/roadmap", "", tap(".gate button.primary"), "screen"],
   ["7-features-none", `#project/${KEY}/features`, "", async (page) => { await page.locator("#find").fill("zeppelin"); await page.waitForTimeout(200); }, "screen"], ["7-triage-captured", `#project/${KEY}/triage`, "", captured, ".triage li.is-open"],
   // Where each opens, the chosen one in view; the board drawn anew after the tap.
-  ["7-features-done", `#project/${KEY}/features`, "", chooseDone, "screen"], ["3-laptops-top", "#laptops", "", null, "screen"],
+  ["7-features-done", `#project/${KEY}/features`, "", chooseDone, "screen"], 
   ["3-library", "#library/toolshed", "calm"], ...["overview", "architecture", "data", "decisions", "usecases", "ux", "glossary"].map((x) => [`3-library-${x}`, `#library/toolshed/${x}`]),
-  ...[["progress", `#project/${KEY}/progress`], ["laptops", "#laptops"], ["usage", "#usage"]].flatMap(([name, hash]) => ["nothing", "reading", "failed"].map((x) => [`${name === "progress" ? 6 : 3}-${name}-${x}`, hash, x])),
-  ...[["progress", `#project/${KEY}/progress`], ["laptops", "#laptops"]].map(([name, hash]) => [`${name === "progress" ? 6 : 3}-${name}-cut`, hash, "cut", null, "screen"]),
+  ...["nothing", "reading", "failed", "cut"].map((x) => [`6-progress-${x}`, `#project/${KEY}/progress`, x, null, x === "cut" ? "screen" : null]),
 ];
 /** What opens on a tap, and states no other look has: gone through as the shots' are, and kept as no picture. */
 const LOOKED = [["needs-open", "#needs", "", openAsk], ...["two", "four", "five"].map((n) => [`problems-${n}`, "#overview", n])];
-const SIZE = { 360: 800, 390: 844, 768: 1024, 1024: 768, 1440: 900 };
+const SIZE = { 320: 640, 360: 800, 390: 844, 768: 1024, 1024: 768, 1440: 900 };
 
 // ---------- opening one ----------
 
@@ -200,7 +206,7 @@ async function drawn(page, state, say) {
 /** Runs jobs a few at a time: one after another (`--one`, for a laptop in use) the whole takes half an hour. */
 async function each(jobs, job) {
   const left = [...jobs];
-  await Promise.all(Array.from({ length: process.argv.includes("--one") ? 1 : 6 }, async () => { while (left.length) await job(...left.shift()); }));
+  await Promise.all(Array.from({ length: process.argv.includes("--one") ? 1 : Number(arg("--pages")) || 6 }, async () => { while (left.length) await job(...left.shift()); }));
 }
 
 // ---------- the checks, run in the page ----------
@@ -327,7 +333,7 @@ if ((check || !only) && !same) {
   // What opens on a tap; by its name, a state only a shot has too.
   const opened = [...SHOTS, ...LOOKED].filter(([name, , state, tapped]) => (tapped || (only && state)) && wanted(name));
   if (!first.length && !states.length && !opened.length) fail("nothing has this in its name, so nothing is checked", only);
-  if (first.length) await each([[390, "light"], [390, "dark"], [360, "light"], [768, "light"], [1440, "light"], [1440, "dark"]], async (width, scheme) => {
+  if (first.length) await each([[390, "light"], [390, "dark"], [320, "light"], [360, "light"], [768, "light"], [1440, "light"], [1440, "dark"]], async (width, scheme) => {
     const page = await open("#overview", "", width, scheme), seen = new Set(), todo = [...first];
     while (todo.length) {
       const hash = todo.shift(), id = like(hash);

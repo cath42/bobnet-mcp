@@ -21,18 +21,6 @@
   ]
  },
  {
-  "what": "tap: div.u-h a.u-name",
-  "example": "\"Helix\" 40×25",
-  "screens": [
-   "#usage",
-   "#usage/fieldnotes",
-   "#usage/harbor",
-   "#usage/helix",
-   "#usage/orchard",
-   "#usage/toolshed"
-  ]
- },
- {
   "what": "tap: div.vf-crumb a",
   "example": "\"Context\" 56×30",
   "screens": [
