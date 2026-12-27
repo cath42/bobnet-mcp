@@ -165,6 +165,12 @@ describe.each([["ahead", 67], ["behind", -67]])("this device's clock an hour and
     expect(text(".banner.down")).toContain("What is shown is from 11:00.");
   });
 
+  it("Triage: what is ready to start", async () => {
+    world.reads["list"] = (op: Op) => (op["of"] === "releases" ? { releases: [], total: 0, cursor: null } : { items: [], total: 0, cursor: null });
+    await failsAgain("#project/bobnet/triage");
+    expect(text(".h-ready span")).toContain("(as of 11:00; it couldn't be read again)");
+  });
+
   it("a feature's page", async () => {
     const f = { ref: "BOB-9", kind: "feature", type: "increment", status: "Ready", title: "Nine", parent: null, release: null, ord: 1, labels: [], progress: { checked: 0, total: 0 }, own: null, tasks: { done: 0, total: 0 }, open_since: null, archived_at: null, created_at: iso(D, NOW), done_at: null };
     world.reads["list"] = (op: Op) => (op["of"] === "releases" ? { releases: [], total: 0, cursor: null } : op["of"] === "tasks" ? { items: [], total: 0, cursor: null } : { items: [f], total: 1, cursor: null });
