@@ -452,7 +452,7 @@ button.cr-more { width: 44px; min-height: 44px; margin: -10px -12px -10px 0; pad
 .item-details ul.deps { list-style: none; margin: 0; padding: 0; } .deps a { display: inline-block; min-height: 44px; padding: 11px 0; color: var(--text); text-decoration: none; } .deps a:hover { text-decoration: underline; } .deps .id { margin-right: 6px; } .deps a .id { color: var(--brand); }
 .who { display: block; font-size: var(--z-label); color: var(--muted); }
 .who b { color: var(--text); font-size: var(--z-small); margin-right: 4px; }
-.who .dot { margin-right: 4px; }
+.who .dot { margin-right: 4px; } .on-it .who > .dot { vertical-align: -4px; }
 .who[data-tone="warn"] { color: var(--you); } .who[data-tone="bad"] { color: var(--bad); }
 .tref { margin-right: 8px; } .tref .id { margin-right: 4px; } .two .l-m > .i { width: 14px; height: 14px; vertical-align: -2px; }
 /* An agent's line opens its detail row: one at a time (spec, BOB-3 gap 2) */
@@ -1000,7 +1000,7 @@ body.vf-lock { overflow: hidden; } body.vf-lock main > .lib { z-index: auto; }
 .doc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; padding-bottom: var(--s2); border-bottom: 1px solid var(--line); font: var(--t-small); color: var(--muted); }
 .doc-meta a { display: inline-flex; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
 .lede { margin: 0; max-width: 62ch; color: var(--muted); font: 400 var(--z-head)/1.45 var(--font); }
-.who, .lib-how { margin: 0; font: var(--t-small); color: var(--muted); } .lib-how { max-width: 72ch; }
+.lib-about .who, .lib-how { margin: 0; font: var(--t-small); color: var(--muted); } .lib-how { max-width: 72ch; }
 .doc { min-width: 0; font-size: var(--z-body); line-height: 1.6; overflow-wrap: break-word; } .paper .doc { font-size: var(--z-read); }
 .doc > :first-child { margin-top: 0; }
 .doc h1 { display: none; }

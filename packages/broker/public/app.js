@@ -3913,7 +3913,7 @@ function viewRules() {
 // ---------- Who runs: their lines, the Agents screen and an agent's page (agents.js) ----------
 
 const agentViews = agentPages({
-  h, s, ui, button, state, ov, boardOp, scheduleRender, render, endButton, leadButtons, brokerNow, staleReport, cutOff, heardAt, heardWhen, readWhen, cutBanner, running, workers, workerTokens, pendingAll, knownProjects, projectName, projectHref,
+  h, s, ui, button, state, ov, boardOp, scheduleRender, render, endButton, leadButtons, brokerNow, atTime, staleReport, cutOff, heardAt, heardWhen, readWhen, cutBanner, running, workers, workerTokens, pendingAll, knownProjects, projectName, projectHref,
   whoOnly, waitsOnName, sessionOf, declaredStep, sessionLink, refsOf, spawnedLine, queuedLine, askOf, permId, permText, quietLaptops, usageTz, liveLine, callAt, modelLabel, fmtTokens, plural, clock, stClock, ago, age, lasting, efficiencyShare: () => efficiency.shareRead(),
 });
 

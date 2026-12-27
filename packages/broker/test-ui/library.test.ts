@@ -412,6 +412,18 @@ describe("the architecture (spec §10; ADR 0016 §6, 0017 §7)", () => {
     expect(hrefs(".vf-fail .files a")).toEqual(C4().map((f) => `${GH}/blob/${COMMIT}/${f.path}`));
   });
 
+  it("has each section's icon on its tile and in the list, the text on a card, and closes the list anywhere outside it", async () => {
+    await at("#library/toolshed");
+    expect([view().querySelectorAll(".lib-tile > svg").length, view().querySelectorAll(".secs-nav a > svg").length, view().querySelector(".lib.home") !== null]).toEqual([7, 8, true]);
+    await at("#library/toolshed/overview");
+    expect(view().querySelector(".doc-page.paper .doc")).not.toBeNull();
+    const pick = view().querySelector<HTMLButtonElement>(".secs-pick")!;
+    await click(pick);
+    expect(pick.getAttribute("aria-expanded")).toBe("true");
+    await click(view().querySelector(".doc"));
+    expect(pick.getAttribute("aria-expanded")).toBe("false");
+  });
+
   it("opens the sections from the folded title, and closes them on a click outside or Escape, the focus back on the title", async () => {
     await at("#library/toolshed/architecture");
     const pick = view().querySelector<HTMLButtonElement>(".lib-rail.folded .secs-pick")!;

@@ -214,6 +214,16 @@ describe("the Agents screen (BOB-375 c2; AC 16, 17)", () => {
     expect([text("#running"), texts("#others b")]).toEqual(["No agent is running on Helix. One shows here as soon as it starts.", ["Piet", "Kamek"]]);
   });
 
+  it("says at what time the others were last on while it is cut off, as nothing counts on then", async () => {
+    await shows("#agents", laptop("mbp-1", [agent(), agent({ id: "w_r", name: "Rosa", project: "helix", role: "qa", state: "done", session: "HLX-57 review 1", ended_at: iso(4) })]));
+    FakeSocket.last.dispatchEvent(new Event("close"));
+    vi.setSystemTime(NOW + 20 * 60_000);
+    await settle(1100);
+    $("conn").dataset["state"] = "down";
+    await settle(100);
+    expect(texts("#others .ag-w")).toEqual([expect.stringMatching(/^last on at \d\d:\d\d HLX-57 review 1$/)]);
+  });
+
   it("takes an agent that ended from its laptop's report, before the board says it, and one no longer on BobNet", async () => {
     await shows("#agents", laptop("mbp-1", [agent(), agent({ id: "w_r", name: "Rosa", project: "helix", role: "qa", state: "done", session: "HLX-57 review 1", ended_at: iso(4) })]));
     expect(texts("#others .ag-w")).toEqual(["last on 4 min ago HLX-57 review 1"]);

@@ -88,7 +88,7 @@ const ADDRESSES = [
 ];
 const STATES = ["calm", "nothing", "reading", "failed", "again", "cut", "mute"];
 /** The screens whose states are gone through; the rest have no read of their own. */
-const STATED = ["#overview", "#agents", "#agent/Marvin@ubu1", "#efficiency", "#needs", `#usage/${KEY}`, "#laptops", "#rules", ...["progress", "roadmap", "features", "triage"].map((t) => `#project/${KEY}/${t}`), FEATURE, "#library/toolshed"];
+const STATED = ["#overview", "#agents", "#agent/Marvin@ubu1", "#efficiency", "#needs", `#usage/${KEY}`, "#laptops", "#rules", ...["progress", "roadmap", "features", "triage"].map((t) => `#project/${KEY}/${t}`), FEATURE, "#library/toolshed", "#library/toolshed/overview"];
 const tap = (sel) => async (page) => { await page.locator(sel).first().click(); await page.waitForTimeout(350); };
 /** Everything of the first ask open: its text, its edits, its context with the block, its form with the options. */
 const openAsk = async (page) => { await tap('[data-ref="Q-12"] .l-t')(page); await tap('[data-ref="Q-12"] .edits summary')(page); await tap('[data-ref="Q-12"] .ctx-row button')(page); await tap('[data-ref="Q-12"] .answer-btn')(page); await page.waitForTimeout(300); };
@@ -160,7 +160,11 @@ const SHOTS = [
   ["7-features-none", `#project/${KEY}/features`, "", async (page) => { await page.locator("#find").fill("zeppelin"); await page.waitForTimeout(200); }, "screen"], ["7-triage-captured", `#project/${KEY}/triage`, "", captured, ".triage li.is-open"],
   // Where each opens, the chosen one in view; the board drawn anew after the tap.
   ["7-features-done", `#project/${KEY}/features`, "", chooseDone, "screen"], 
-  ["3-library", "#library/toolshed", "calm"], ...["overview", "architecture", "data", "decisions", "usecases", "ux", "glossary"].map((x) => [`3-library-${x}`, `#library/toolshed/${x}`]),
+  // Step 9, its second half: the Library, its states, a card, and its sections opened on a phone.
+  ["9-library", "#library/toolshed", "calm"], ...["overview", "architecture", "data", "decisions", "usecases", "ux", "glossary"].map((x) => [`9-library-${x}`, `#library/toolshed/${x}`]),
+  ...["reading", "failed", "again", "cut"].map((x) => [`9-library-${x}`, "#library/toolshed", x]), ["9-library-page-reading", "#library/toolshed/overview", "reading"], ["9-library-none", "#library/helix"],
+  ["9-library-decision", "#library/toolshed/decisions/0001"], ["9-library-usecase", "#library/toolshed/usecases/0001"], ["9-library-design", "#library/toolshed/ux/0001"], ["9-library-no-card", "#library/toolshed/decisions/9999"],
+  ["9-library-sections", "#library/toolshed/overview", "", async (page) => { if (await page.locator(".secs-pick").isVisible()) await tap(".secs-pick")(page); }, "screen"],
   ...["nothing", "reading", "failed", "cut"].map((x) => [`6-progress-${x}`, `#project/${KEY}/progress`, x, null, x === "cut" ? "screen" : null]),
 ];
 /** What opens on a tap, and states no other look has: gone through as the shots' are, and kept as no picture. */
