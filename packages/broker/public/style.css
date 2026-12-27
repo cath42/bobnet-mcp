@@ -1069,7 +1069,7 @@ a.cref { text-decoration: none; } a.cref .ct { text-decoration: underline; }
 /* A chip's room to tap is 44 px high, and wrapped rows keep theirs apart (Daisy, review A 3). */
 .uc-links { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 6px; font: var(--t-small); } .uc-links .chip-b { position: relative; display: inline-flex; align-items: center; min-height: 28px; padding: 2px 10px; border-radius: var(--r-s); text-decoration: none; background: var(--brand-tint); } .uc-links .chip-b::before { content: ""; position: absolute; inset: -9px -3px; }
 .ux-v { display: grid; gap: 2px; font: var(--t-small); } .ux-v.none { color: var(--muted); } .ux-v.wait { color: var(--you); font-weight: 600; } .ux-card .actions { margin-top: 2px; }
-.child-head { display: grid; gap: 8px; } .child-head .back, .child-head .back:hover { color: var(--brand); } .eyebrow { font: var(--t-label); color: var(--muted); }
+.child-head { display: grid; gap: 8px; } .lib .back, .lib .back:hover { color: var(--brand); } .eyebrow { font: var(--t-label); color: var(--muted); }
 .head-box { padding: 6px 14px; border-radius: var(--r-m); background: var(--sunk); grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 0 24px; } .head-box > div { align-items: start; min-height: 44px; } .head-box :is(dt, dd) { padding: 12px 0; }
 .head-box a { position: relative; display: inline-flex; gap: 6px; align-items: baseline; padding: 12px 0; margin: -12px 0; min-width: 44px; } .head-box a.cref + br { display: none; } .head-box a.cref { display: flex; }
 
