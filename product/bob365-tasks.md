@@ -1,34 +1,44 @@
 # BOB-365: build tasks and design gaps (Peach, 2026-12-28)
 
-All Draft. Nothing is built before Casper approves the scope (Q-43), Guppy's R2 closes and he approves
-Guppy R2 and R4. Design: ADR 0023 and `architecture/bob365/` (Toad). Criteria are on the board only.
+Scope approved (Casper, Q-43: C, 2026-12-28). The builds wait for Guppy's R2 to close and for his
+approval of Guppy's R2 and R4. All Draft until then: Ready would let the lead take them (and offer a
+build start), and they may not start yet. Design: ADR 0023 and `architecture/bob365/` (Toad).
+Criteria are on the board only.
 
 ## Tasks, in landing order
 
 | # | Ref | What | Size | Session | Depends on |
 |---|---|---|---|---|---|
 | 1 | BOB-441 | a name that only runs tools (`tools_for`) | S | A | |
-| 2 | BOB-442 | the right and the voice answer in the broker | M | A | 441 |
-| 3 | BOB-443 | undo, and what counts as a ruling | S | A | 442 |
-| 4 | BOB-444 | what the reads lack | S | B | 443 |
-| 5 | BOB-445 | the MCP program | M | B | 441, 442, 444 |
-| 6 | BOB-416 | back within 2 minutes of a silent connection or attempt (slotted; ADR test 13) | S | B | |
-| 7 | BOB-446 | "by voice" and Undo on the dashboard | S | C | 443, 444 |
-| 8 | BOB-447 | poe's line and `board_grants` text | S | C | 442 |
-| 9 | BOB-262 | a ruling says its answer changed (slotted; only with 24 h) | S | C | 443 |
-| 10 | BOB-448 | library and README Security | S | beside C | 442 |
-| 11 | BOB-449 | live | S | Live | all but 262 |
+| 2 | BOB-442 | the right (yes or no) and the voice answer in the broker | M | A | 441 |
+| 3 | BOB-443 | undo, 24 hours | S | A | 442 |
+| 4 | BOB-451 | asking poe in the broker (`tools_ask`) | S | A | 441 |
+| 5 | BOB-444 | what the reads lack | S | B | 443 |
+| 6 | BOB-445 | the MCP program | M | B | 441, 442, 444 |
+| 7 | BOB-452 | `ask_poe` and `poe_replies` in the program | S | B | 445, 451 |
+| 8 | BOB-416 | back within 2 minutes of a silent connection or attempt (ADR test 13) | S | B | |
+| 9 | BOB-446 | "by voice" and Undo on the dashboard | S | C | 443, 444 |
+| 10 | BOB-447 | poe's line and `board_grants` text | S | C | 442 |
+| 11 | BOB-262 | a ruling says its answer changed | S | C | 443 |
+| 12 | BOB-448 | library and README Security | S | beside C | 442 |
+| 13 | BOB-449 | live | S | Live | all the others |
 
-Task 5's silent-broker test and task 6's test 13 need each other's code; both are Build B. A review by an agent that didn't build
-comes after C. BOB-262 is not among task 11's dependencies, so leaving it out changes nothing there.
+Task 6's silent-broker test and task 8's test 13 need each other's code; both are Build B, the
+fullest session. If it runs over, BOB-452 can move to C. A review by an agent that didn't build
+comes after C.
 
-## Criteria that follow open questions
+## Casper's answers (2026-12-28 15:33 CST, to poe)
 
-| Question | Worded as | If answered otherwise |
-|---|---|---|
-| Q-43 | A: 24 hours (BOB-365 AC 4, BOB-443, BOB-262) | B: two minutes; AC 4, BOB-443 change and BOB-262 leaves. C or D: more scope, new design and criteria |
-| Q-44 | B: per project, never a locked phone (AC 5, BOB-443) | A: no locked-phone exception. C: no `rule` level |
-| Q-45 | A: this Mac's credential (BOB-445) | B: one more broker task. C: A for now; BOB-450 is the later release |
+- **Q-43, C:** the scope, 24 hours of undo, and a tool that sends poe a request and brings back the
+  reply. His words are on BOB-365.
+- **Q-44, "A always":** every voice answer counts as his acceptance, from a locked phone too.
+- **Q-45, "A":** this Mac's credential. BOB-450 stays the later release.
+
+## Open
+
+- Finn hasn't agreed `ask_poe` and `poe_replies`; BOB-452's criteria follow the contract as it is.
+- poe's instructions for a spoken request are settled between poe and Casper before Guppy's entry
+  is added (a criterion of BOB-449).
 
 ## Where the design doesn't fully meet a requirement
 
@@ -40,12 +50,14 @@ comes after C. BOB-262 is not among task 11's dependencies, so leaving it out ch
 4. **AC 2, "by voice" in the notice:** a laptop whose supervisor isn't upgraded leaves it out of its
    message to poe. mbp-1 is upgraded as part of going live.
 5. **AC 3, "can be taken away":** by poe or another admin on Casper's word, as two rules (`guppy` and
-   `guppy-tools`). There is no switch on the dashboard, though Q-43 says "you can take that away".
-   A switch would be one more small task, not planned.
-6. **AC 5:** an agent with the `questions` right may cite a voice answer's words as text (ADR 0018),
-   which gets around the level. Only the refusal's wording speaks against it. Whether the phone was
-   locked, and that Casper spoke, rest on Guppy's word.
-7. **AC 5, what a refused ruling doesn't stop:** agents act on a locked phone's answer at once. Q-44
-   tells him so.
+   `guppy-tools`). There is no switch on the dashboard. A switch would be one more small task, not
+   planned. It doesn't stop asking poe: that takes a deploy of the setting, or taking the entry out
+   of Guppy.
+6. **AC 5:** nobody checks who speaks, and that Casper spoke rests on Guppy's word. He accepted it
+   (Q-44).
+7. **AC 7:** there is no undo for a request, and what a voice near the microphone can cause is decided
+   by poe's instructions. poe may reply wrongly (to `guppy` instead), and Guppy then hears it only as
+   a heads-up. A request is gone after 30 days, and lost if poe deregisters. `poe_connected` doesn't
+   mean poe has read it.
 8. **Not checked:** whether macOS asks Casper to let the new program read the credential, and where
    mbp-1's releases are (the path in Guppy's entry). Confirm the path before Finn builds on it.
