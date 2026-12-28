@@ -89,10 +89,22 @@ before it refuses a document with a value it doesn't know (`supervisor/src/board
 - **BobNet away:** it starts, initializes and lists its tools all the same. The connection comes back by itself. Each call answers
   within 8 s, `unreachable` if need be. For that BOB-416 must come with it: today the client never gives up a connection that went
   silent. Guppy works around this for its own connection; this program would need the same.
+- **Back within 2 minutes** of the network's return, after a connection that went silent (network changed, Mac slept), without a
+  restart. Finn's one condition for the contract (`m_e443cda7`). BOB-416 has two parts for it:
+  1. A missing pong counts the connection as lost at once. Today `client/src/connection.ts:348` calls `ws.close(4000)` and waits
+     for a close event that a dead network doesn't bring.
+  2. An attempt with no `welcome` within 15 s is given up the same way. Today `connect()` (`:217`) sets no limit and pings start
+     only at `welcome` (`:279`), so an attempt that goes silent can hold the client long, or for good.
+
+  Then: a silence is noticed within 40 s (a ping every 30 s, 10 s for the pong, `:19-20`); the pause between attempts is 30 s at
+  most (`:23`, `:310`). So the worst is about 40 s when the loss wasn't noticed yet, and 45 s (15 + 30) when an attempt was
+  under way as the network came back, each plus the connect itself. The name doesn't add to it: a reconnect sends the same
+  `instance` (`:84`, `:283`), and the broker lets it take over at once (`broker/src/broker.ts:249`). A program started again has
+  another, and waits until the old socket has been silent for 90 s (`:41`, `:875`), trying every 5 s: still within the limit.
 - **stdin closed:** it closes its connection and ends, whatever is running. Guppy's death closes the pipe too. A write that was
   on its way may be on the board; the retry finds out.
 - **The name taken:** it stays up, tries again every 5 s, and answers `unreachable` with `reason: "name_taken"`. After a clean end the
-  name is free at once. After a lost network it can take 90 s.
+  name is free at once. After a lost network a program **started again** can wait 90 s; a running one takes its own name back.
 - **One client, one process.** The brain has the only client, hands the model the reads, and calls `record_answer` from its code alone.
   So there is no variant without the write any more: Guppy's gate is what keeps it from the model.
 - **No new way in from the internet**, and no port: it listens only on its own stdin.
@@ -263,6 +275,8 @@ Tests:
 12. The program as a real process: it lists its tools without a broker; it answers within 8 s when the broker is away or silent, or the
     name is taken, and is well again afterwards without a restart; it ends when stdin closes and when its parent is killed; it ends when
     `current` moves, but not in the middle of a call; stdout has nothing but MCP.
+13. A broker that goes silent without closing the socket, and then leaves the next attempt without a `welcome`: the program is
+    connected again within 2 minutes of the broker answering, without a restart. The test may move the clock.
 
 ### 8. What changes, where
 
@@ -276,7 +290,7 @@ Tests:
 | Broker, `board/export.ts` | The three board columns out and in |
 | Broker, `public/app.js` | "By voice, through Guppy"; undo from the broker's word; the list's title "Answered today"; the purpose of a tools name under Agents |
 | Protocol | The operation and its result; `answers` on a grant; `tools_for` on `register`, its reply and a peer; `version`, `running`, `via`, `through`, `undo`; the columns in the export. All optional |
-| Client | `tools.ts` and `voice-tools.ts`; `boardOp`'s optional key; a silent connection given up (BOB-416); `board_grants`' description |
+| Client | `tools.ts` and `voice-tools.ts`; `boardOp`'s optional key; a silent connection and a silent attempt given up (BOB-416); `board_grants`' description |
 | Supervisor | `boardAnswerText` (`supervisor.ts:5180`) says "by voice, through Guppy". No new behaviour |
 | Guppy | An entry for the server, its gate, `record_answer` from code (GUP-3, GUP-5). No new copy of BobNet's client |
 

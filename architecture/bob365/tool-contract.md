@@ -1,6 +1,8 @@
 # BobNet's MCP tools for a voice agent: the contract
 
-Toad, 2026-12-28, for BOB-365. Draft 2: proposed, nothing is built. For Finn (GUP-3) to build against without
+Toad, 2026-12-28, for BOB-365. Draft 2: proposed, nothing is built. **Agreed by Finn on 2026-12-28** (`m_e443cda7`), with the
+limit after a silent connection under "Starting it"; **still subject to Casper's calls Q-43, Q-44 and Q-45** on the `bobnet`
+board. For Finn (GUP-3) to build against without
 reading anything else. Why it is so: `library/decisions/0023-mcp-tools-for-a-voice-agent.md`.
 
 **Changed since draft 1:**
@@ -40,6 +42,9 @@ reading anything else. Why it is so: `library/decisions/0023-mcp-tools-for-a-voi
   own, and call `record_answer` from your code. A second program with the same name can't join BobNet while the first is there.
 - **It starts without BobNet.** `initialize` and `tools/list` answer at once, whether the network is there or not. macOS may ask Casper
   for the Keychain when it first connects; until he answers, calls are `unreachable`.
+- **It comes back by itself from a connection that went silent** (the network changed, the Mac slept), **within 2 minutes after
+  the network is back**, without a restart. Until then calls are `unreachable`. The 2 minutes include the 90 s for which
+  `name_taken` can last; that happens only to a program started again, since a running one takes its own name back at once.
 - **It ends** when its stdin closes, and so also when the brain dies. It then drops what it is doing.
 - **It also ends by itself, with exit code 0, when BobNet was upgraded** and no call is running. **Start it again whenever it has ended**:
   after 1 s, then doubling up to 30 s. List the tools again after each start.

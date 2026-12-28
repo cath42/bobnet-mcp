@@ -85,7 +85,7 @@ Sizes: S is a part of a session, M is most of one.
 | 3 | Undo of a voice answer, and what counts as a ruling | Tests 6 and 7 | S | A |
 | 4 | What the reads lack: `version`, `running` on the overview, voice answers with `via` and `undo` in `waits.answered` | Each has a test; an older reader still parses the replies | S | B |
 | 5 | The program: `tools.ts`, `voice-tools.ts`, the key on `boardOp`, example results as JSON | Each tool matches the contract against a local broker; tests 4 and 10 to 12; the time of each read and the memory are written down | M | B |
-| 6 | BOB-416: the client gives up a connection that went silent | A pretend broker that stops answering: connected again without a restart | S | B |
+| 6 | BOB-416: the client gives up a connection that went silent | A broker that goes silent without closing the socket, also during an attempt: connected again within 2 minutes of its return, without a restart of the program (ADR test 13) | S | B |
 | 7 | "By voice" on the dashboard, with Undo that survives a reload | Screenshots on phone and desktop; an answer from the dashboard works as before | S | C |
 | 8 | The supervisor's line to poe says "by voice, through Guppy"; `board_grants` describes `answers` | Test on the text; an older notice still reads the same | S | C |
 | 9 | **Only with 24 hours:** BOB-262, and the undo's notice names the criteria ticked on the answer | A ruling whose answer was undone, or given again, says so | S | C |
