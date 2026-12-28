@@ -9,7 +9,7 @@
 | Scope, approved by Casper, and what isn't in it | BOB-365 on the board; product/requirements/mcp-for-guppy.md |
 | The design, accepted | library/decisions/0023-mcp-tools-for-a-voice-agent.md |
 | The contract of the eight tools, agreed by Finn (m_e443cda7, m_012206f0) | architecture/bob365/tool-contract.md |
-| The build tasks | product/bob365-tasks.md |
+| The 13 build tasks, all Draft until the builds may start | product/bob365-tasks.md |
 
 In short: BobNet installs a small program on the Mac, and Guppy starts it like any other MCP server. Five tools read, one records Casper's answer, and two
 ask poe and bring back its replies. Only Guppy's code can call the last three, after the read-back. The phone talks to Guppy on the Mac, so nothing new
@@ -48,5 +48,5 @@ name that speaks for Casper.
 
 ## Next
 
-Build A (Luigi: BOB-441, 442, 443 and asking poe in the broker), once Guppy's R2 has closed and Casper has approved Guppy's R2 and R4. Finn would like the example
+Build A (Luigi: BOB-441, 442, 443 and 451), once Guppy's R2 has closed and Casper has approved Guppy's R2 and R4. Finn would like the example
 results as JSON as early as they exist (build B).

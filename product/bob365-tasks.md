@@ -36,7 +36,7 @@ comes after C.
 
 ## Open
 
-- Finn hasn't agreed `ask_poe` and `poe_replies`; BOB-452's criteria follow the contract as it is.
+- Nothing with Finn: all eight tools agreed on 2026-12-28 (m_012206f0).
 - poe's instructions for a spoken request are settled between poe and Casper before Guppy's entry
   is added (a criterion of BOB-449).
 
