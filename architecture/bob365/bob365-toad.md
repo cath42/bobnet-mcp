@@ -36,7 +36,7 @@ Nothing in `packages/` changed, nothing is landed, and nothing here was run: the
 **What to know:**
 
 1. **There is no undo for a request.** poe has it at once, and poe is an admin on every project. What a voice near the microphone can cause is decided by poe's
-   instructions alone. They must be settled with Casper **before going live**; without them poe's client says that a message from an agent isn't an instruction.
+   instructions alone. Casper has settled them since (2026-12-28; the ADR's §9); without them poe's client says that a message from an agent isn't an instruction.
 2. **Taking Guppy off every project doesn't stop it from asking poe.** That takes a change of the setting and a deploy, or taking the entry out of Guppy.
 3. `poe_connected: true` means that poe's session is connected, not that poe has read it.
 4. If poe calls `deregister`, requests that wait for it are lost, like any message today.

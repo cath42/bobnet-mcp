@@ -256,7 +256,7 @@ that would count, with a store that only the right program can open. It is BOB-4
 | Who or what | Could | Held by |
 |---|---|---|
 | Somebody near the microphone, at his desk, or with his phone, locked or not | Answer for him, so that it counts. From Guppy 0.9 he can go on for 20 s without the wake word, so **the "yes, send it" may be heard from anyone in the room** | Accepted by him (Q-44). Guppy's code matches the yes to that one read-back, so it can confirm nothing else. Undo, "by voice" on it, the message to the lead |
-| The same people | Send poe a request, and hear the reply. **There is no undo: poe has it at once** | The read-back. The message says that nobody verified the speaker. What poe does with it is settled between poe and Casper |
+| The same people | Send poe a request, and hear the reply. **There is no undo: poe has it at once** | The read-back. The message says that nobody verified the speaker. What poe does with it is settled (§9): his own decisions come back to him as questions |
 | A confused model | Answer the wrong question, or make up words | Guppy's gate doesn't let it call `record_answer`. Guppy's code reads back from `question`, not from the model's words |
 | A text on a board or in a reply of poe's, written to steer the model | Make Guppy say something false | It can't record or send: same as above, and what goes to poe is what he said, not what the model wrote. It could still mislead him, so the read-back must hold the option's real text |
 | A bad connection, a retry, a restart | Record or send twice, or claim that it failed when it didn't | `request_id`; `unreachable` says "may have been recorded", or sent |
@@ -313,7 +313,7 @@ Tests:
 | Client | `tools.ts` and `voice-tools.ts`; `boardOp`'s optional key; a silent connection and a silent attempt given up (BOB-416); `board_grants`' description |
 | Supervisor | `boardAnswerText` (`supervisor.ts:5180`) says "by voice, through Guppy". No new behaviour |
 | Guppy | An entry for the server, its gate, `record_answer`, `ask_poe` and `poe_replies` from code (GUP-3, GUP-5). No new copy of BobNet's client |
-| poe | No new client. Its instructions for a spoken request, which poe settles with Casper |
+| poe | No new client. Its instructions for a spoken request, settled with Casper (§9) |
 
 **A supervisor release is needed for it to work.** The program comes with a release, and `current` moves only when mbp-1's supervisor
 upgrades to it, which restarts that supervisor. Other laptops needn't upgrade: an older supervisor takes the
@@ -324,7 +324,7 @@ notice (`via` is a free string, `protocol/src/remote.ts:259`) and the backup doc
 1. The broker's deploy. Every connection drops and comes back.
 2. The release tag, and poe's upgrade of mbp-1 to it, with its restart.
 3. The rule for `guppy-tools@mbp-1` on `bobnet`, by poe or another admin, on Casper's word.
-4. poe's instructions for a spoken request, settled between poe and Casper. Without them poe's client tells it that a message from an agent is
+4. poe's instructions have what Casper settled for a spoken request (§9). Without them poe's client tells it that a message from an agent is
    information, not an instruction.
 5. Guppy's entry, and the spoken checks, one request to poe with a late reply among them. Then the other projects.
 
@@ -336,6 +336,10 @@ start, and Guppy has heads-ups only.
 ### 9. Asking poe
 
 For a question or request that no other tool fits (Q-43). It delivers the request and brings back the replies; what poe does is not BobNet's.
+
+**What poe does with it is settled** (Casper to poe, 2026-12-28, option A; passed on in `m_fda53ca8`): a spoken request that comes through here counts as his
+typed words, within poe's authority. Decisions that are his own still come back to him as questions. poe answers with `in_reply_to` and starts with a sentence that can
+be spoken. This no longer holds the go-live. That nobody can verify who spoke stays as it is (§6).
 
 **Two tools, both for Guppy's code:** `ask_poe` sends and returns at once, `poe_replies` gives the replies that wait. Nothing waits inside a call, so
 the 60 s of GUP-3 are Guppy's to count.

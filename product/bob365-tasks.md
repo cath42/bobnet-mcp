@@ -37,8 +37,8 @@ comes after C.
 ## Open
 
 - Nothing with Finn: all eight tools agreed on 2026-12-28 (m_012206f0).
-- poe's instructions for a spoken request are settled between poe and Casper before Guppy's entry
-  is added (a criterion of BOB-449).
+- Nothing with poe: Casper settled on 2026-12-28 what poe does with a spoken request (ADR 0023, section 9);
+  it no longer holds going live.
 
 ## Where the design doesn't fully meet a requirement
 

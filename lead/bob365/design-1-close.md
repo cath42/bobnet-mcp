@@ -28,10 +28,11 @@ is opened to the internet.
 **The extra tool doesn't change the sessions: still 5** (builds A, B and C, a review, going live). It adds two small tasks, so 13 in place of 11, and no
 migration or deploy of its own. "A always" takes a little work out of build A. Build B is the fullest.
 
-## To settle before it goes live
+## What poe does with a spoken request: settled
 
-**What poe may do on a spoken request** is between poe and Casper. A request can't be undone, poe is admin on every project, and nobody can verify
-who spoke; so poe's instructions decide what a voice near the microphone can cause. Taking Guppy off a project doesn't stop it from asking poe.
+Casper to poe, 28 December, option A (m_fda53ca8): it counts as his typed words, within poe's authority; decisions that are his own still come back to
+him as questions. It no longer holds the go-live. What stays true: a request can't be undone, nobody can verify who spoke, and taking Guppy off a project
+doesn't stop it from asking poe.
 
 ## Not known yet
 
