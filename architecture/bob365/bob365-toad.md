@@ -1,132 +1,99 @@
 # BOB-365 design 1: what Toad hands to Mario
 
-2026-12-28, draft 2, after Finn's reply and your rulings (`lead/bob365/rulings-1.md`). Design only. Nothing in `packages/` changed,
-nothing is landed.
+2026-12-28, draft 3, after Casper's answers (`lead/bob365/rulings-2.md`) and Finn's needs for asking poe (`finn-needs-poe.md`). Design only.
+Nothing in `packages/` changed, nothing is landed, and nothing here was run: the claims about the queue come from the broker's code and its tests.
 
 | File | What |
 | --- | --- |
-| `library/decisions/0023-mcp-tools-for-a-voice-agent.md` | The ADR, `proposed` |
-| `architecture/bob365/tool-contract.md` | The tools, for Finn. Reads on its own; what changed is at its top |
+| `library/decisions/0023-mcp-tools-for-a-voice-agent.md` | The ADR, **accepted**. New: §9, asking poe |
+| `architecture/bob365/tool-contract.md` | The tools, for Finn. What changed, and what isn't agreed yet, is at its top |
 | `architecture/bob365/bob365-toad.md` | This file |
 
-## What differs from draft 1
+## What differs from draft 2
 
-| | Draft 1 | Now |
+| | Draft 2 | Now |
 | --- | --- | --- |
-| Where the tools run | A module inside Guppy's brain | A program in BobNet's release, `packages/client/src/tools.ts`. Guppy starts it over stdio through `current` |
-| Name | `guppy@mbp-1` | `guppy-tools@mbp-1` reads and answers. `guppy@mbp-1` keeps heads-ups, "ask poe" and `read` |
-| Upgrade | Finn takes a new copy | The program ends when `current` moves, Guppy starts it again |
-| Messages to and from the name | Open, as for any agent | The broker refuses both, and takes nothing from the name but reads and voice answers |
-| Unknown project | `no_right` | `unknown_project`, with the ones Guppy may read |
-| Locked phone | `rule` only once a decision couldn't start there | It may start there; `record_only` keeps the answer from counting |
-| **Supervisor release** | Not needed for it to work | **Needed**, with mbp-1's upgrade and restart |
-| Build sessions | 2 | 3 |
+| Tools | Six | Eight: `ask_poe` sends his words to poe, `poe_replies` gives the replies |
+| The right to answer | `none`, `record` or `rule` | Yes or no, for each project |
+| A voice answer as his acceptance | By level, never from a locked phone | Always. The authorisation of AC 5 is the right itself: without it the answer is refused |
+| `record_only`, `counts`, `questions.voice` | There | Gone. The ruling check needs no change at all |
+| Undo | His call | 24 hours, BOB-262 in |
+| What the broker takes from `guppy-tools` | Reads and voice answers | Those, a request to poe, and acks. In: poe's replies to those requests only |
+| Credential | His call | This Mac's |
+| Tasks | 11 | 13. Still 5 sessions, one deploy, one release, and no migration for asking poe |
 
-I agree with option B. It costs a name and a process, but it gives something draft 1 couldn't: the broker can hold the name that answers
-to answering alone.
+## Asking poe, in short
 
-**The broker does change for the second name:** one optional field at `register`, `tools_for`. Without it a message to `guppy-tools` would
-be reported as delivered, and nobody would read it. The same field is where "through Guppy" comes from. We need a broker deploy anyway.
+- **The recipient** is a setting in the broker, `guppy-tools@mbp-1` → `poe@mbp-1`. Nobody who calls can name another.
+- **Finn's eight needs are met**, with one difference: a reply's text is never cut, so there is no mark for it.
+- **Need 5 needs no table.** The broker keeps a message until it is acked, and delivers it again at each connection. The program acks only when Guppy says
+  that the reply was told. Two limits: 30 days, and a told reply can come once more if the program dies in that moment.
+- **The retry needs no table either:** the message's id is made from Guppy's `request_id`, so the same request can't be stored twice.
+- **A new message instead of a reply** is refused, and the refusal tells poe how to do it right. If poe writes to `guppy@mbp-1`, it is a heads-up as today.
+- **poe's client needs no change.** Its instructions do.
+- **No right per agent.** Any name can message poe today, so a right would stop nobody. The setting holds this one name to one recipient.
 
-**The retry survives in full.** The id is kept on the board for 24 hours under the program's name, so restarting the program changes nothing.
-Over a restart of the brain, it works if Guppy wrote the id down first.
+**What to know:**
 
-## Casper's calls
+1. **There is no undo for a request.** poe has it at once, and poe is an admin on every project. What a voice near the microphone can cause is decided by poe's
+   instructions alone. They must be settled with Casper **before going live**; without them poe's client says that a message from an agent isn't an instruction.
+2. **Taking Guppy off every project doesn't stop it from asking poe.** That takes a change of the setting and a deploy, or taking the entry out of Guppy.
+3. `poe_connected: true` means that poe's session is connected, not that poe has read it.
+4. If poe calls `deregister`, requests that wait for it are lost, like any message today.
 
-| # | Question | Options | I recommend |
-| --- | --- | --- | --- |
-| 1 | The credential, below | | **A** |
-| 2 | **Does a voice answer count as his acceptance on a gated criterion?** (AC 5) | **A.** Always. **B.** Only on projects where he gives Guppy that level, and never from a locked phone. **C.** Never | **B** |
-| 3 | **How long can he undo a voice answer?** | Two minutes, as his own (Peach's scope text). Or 24 hours, with BOB-262 in the release | **24 hours**; Finn supports it |
+## For Peach: the tasks
 
-Call 3 changes a sentence in Peach's question for him ("Undo lasts two minutes"), so settle it before that goes out.
+Sizes: S is a part of a session, M is most of one. In landing order. The test numbers are the ADR's §7; 1 to 13 kept their numbers.
 
-### Call 1, as he could read it
-
-> In Q-13 you let Guppy use this Mac's BobNet credential to listen. To record your answers, a second program, BobNet's own, would use the same
-> credential under the name guppy-tools. Is that all right?
->
-> **A. Yes, the same credential (recommended).** Nothing for you to do. While Guppy is off, any program running as you on this Mac could
-> answer in your name. Such a program can already do more than that today, by posing as poe while poe is off. You see every voice answer
-> on the dashboard, and can undo it.
->
-> **B. A credential of its own.** You make a token in Cloudflare and store it on the Mac; a small task for us. If it expires, asking and
-> answering by voice stop until you renew it. It helps little: a program running as you could still start ours, which reads the token.
->
-> **C. Credentials for every name that may speak for you**, poe's too. It closes more, and is a release of its own. Until then, A.
-
-### Risks he should hear with call 2
-
-- From Guppy 0.9 he can go on for 20 s without the wake word, so anyone in the room can say the "yes, send it". It can confirm only the one
-  answer that was just read back.
-- A phone that Smart Lock keeps unlocked counts as unlocked. The desk has no lock.
-- An answer from a locked phone doesn't count as acceptance, but **agents start work on it at once**, like on any answer.
-
-## For Peach
-
-- **AC 3** can now be shown at the broker, "or message an agent" too, for the name that answers. `guppy@mbp-1` can still message
-  ("ask poe"), and can't answer.
-- **AC 6** holds as written.
-- **A project granted to Guppy is two rules**: `guppy` reads, `guppy-tools` reads and answers. Taking both away is what "take Guppy off this
-  project" means.
-- **AC 5** should name the locked phone, if Casper takes B.
-- **BOB-416** comes into the release (task 6). BOB-262 too, with 24 hours.
-- As before: permission requests are out. Reviews and bugs that wait for him are counted in `waiting`, not listed. Taking the right away is
-  for poe or another admin, on his word; a switch on the dashboard would be one more small task, not in the list below.
-
-## The build: tasks in landing order
-
-Sizes: S is a part of a session, M is most of one.
-
-| # | Task | Done when | Size | Session |
+| # | Task | What changes on the board | Size | Session |
 | --- | --- | --- | --- | --- |
-| 1 | A name that only runs tools: `tools_for` at `register`, no messages in or out | ADR tests 2 (the messages) and 8 | S | A |
-| 2 | The right and the answer in the broker: migration 14, `answers` on a rule, `answer_by_voice` with `record_only`, export and import | Tests 1 to 5 and 9. A `grant` without `answers` leaves it alone | M | A |
-| 3 | Undo of a voice answer, and what counts as a ruling | Tests 6 and 7 | S | A |
-| 4 | What the reads lack: `version`, `running` on the overview, voice answers with `via` and `undo` in `waits.answered` | Each has a test; an older reader still parses the replies | S | B |
-| 5 | The program: `tools.ts`, `voice-tools.ts`, the key on `boardOp`, example results as JSON | Each tool matches the contract against a local broker; tests 4 and 10 to 12; the time of each read and the memory are written down | M | B |
-| 6 | BOB-416: the client gives up a connection that went silent | A broker that goes silent without closing the socket, also during an attempt: connected again within 2 minutes of its return, without a restart of the program (ADR test 13) | S | B |
-| 7 | "By voice" on the dashboard, with Undo that survives a reload | Screenshots on phone and desktop; an answer from the dashboard works as before | S | C |
-| 8 | The supervisor's line to poe says "by voice, through Guppy"; `board_grants` describes `answers` | Test on the text; an older notice still reads the same | S | C |
-| 9 | **Only with 24 hours:** BOB-262, and the undo's notice names the criteria ticked on the answer | A ruling whose answer was undone, or given again, says so | S | C |
-| 10 | Library: `data-model.dbml`, Guppy in the `.c4` model, use case 0003; README's Security | The library check finds nothing | S (Toad) | beside C |
-| 11 | Live: the four steps below | AC 1, 2 and 4 with real evidence; the memory after a day | S | Live, waits for Guppy |
+| 1 | BOB-441, a name that only runs tools | Title and AC 2: "no messages in or out" but for asking poe (new A). AC 3: the purpose is "BobNet's tools for <name>; takes only poe's replies". Also refused: `deregister` | S | A |
+| 2 | BOB-442, the right and the answer | `answers` is yes or no; no `record_only`. AC 1: "with the right" for "with record". Notes: Q-44 is A | M, a little less | A |
+| 3 | BOB-443, undo | Title loses "and what counts as a ruling". AC 1: 24 hours. AC 2 becomes ADR test 7: a gated criterion is ticked with a voice answer, and stays so after the right is taken away | S | A |
+| 4 | **New A: asking poe in the broker** (`tools_ask`, the setting, poe's replies let through) | New. ADR tests 14 to 16 and 18. Depends on 441 | S | A |
+| 5 | BOB-444, what the reads lack | Nothing | S | B |
+| 6 | BOB-445, the program | "Its six tools": the title and AC 1 stay right for the six. AC 4: "on every tool that looks into a board". Notes: Q-45 is A | M | B |
+| 7 | **New B: `ask_poe` and `poe_replies` in the program**, with example results | New. ADR test 17, and 15 from a new process; the contract's "Asking poe". Depends on 445 and new A | S | B |
+| 8 | BOB-416 | Nothing | S | B |
+| 9 | BOB-446, the dashboard | AC 1 loses "says so when it doesn't count as his acceptance" | S | C |
+| 10 | BOB-447, the texts | AC 2: what the right to answer allows, with no levels | S | C |
+| 11 | BOB-262 | In for certain; its note about Q-43 can go | S | C |
+| 12 | BOB-448, library | Also: asking poe in use case 0003 and in README's Security | S (Toad) | beside C |
+| 13 | BOB-449, live | AC 1: "the right to answer" for "its answers level". New criterion: poe's instructions are settled, one spoken request reaches poe, and a late reply is spoken. Depends on new A, new B and BOB-262 too | S | Live |
 
-Luigi builds A to C. The review comes after C, by an agent that didn't build it, with the refusals and the retry tried against a local broker.
+**The release:** 13 tasks, two M and eleven S, in the same 5 sessions: Build A, B, C, a review, live. Asking poe adds the two new tasks and no migration, session or
+deploy. The simpler right gives a little back in Build A. **Build B is now the fullest** (M and three S); if it runs over, new B can move to C.
 
-**Size of the release:**
+On BOB-365 itself:
 
-| | Tasks | Sessions |
-| --- | --- | --- |
-| **24 hours of undo** | 11: two M, nine S | 5: three builds, a review, live |
-| Two minutes | 10: two M, eight S | 5, with a lighter Build C |
+- **AC 3:** `guppy-tools` may also send a request to poe, to nobody else, and get poe's replies to it. "The right can be taken away" is about answering and
+  reading; asking poe isn't under it.
+- **AC 5:** the level and the locked phone go. With the right a voice answer counts, from a locked phone too; without it, it is refused and not recorded.
+- **New AC 7**, asking poe: a request that no other tool fits reaches poe with his words, marked as by voice and not verified; poe's reply comes back, also late and after a
+  restart; a retry doesn't send it twice.
+- "Not in scope" loses "messages to poe". Other agents stay out.
+- `product/requirements/mcp-for-guppy.md` still has the scope as not approved, and Q-44 as open.
+- **BOB-440:** asking poe moves here; approvals and heads-ups over MCP stay. **BOB-380** stays as it is: its "ask" is about raising questions on a board.
 
-So 24 hours costs one small task, and no extra session, migration or deploy. Compared with draft 1, option B costs one more build session.
+## Live, in order
 
-**Live, in order:** the broker's deploy; the release tag and mbp-1's upgrade, with its restart; the rule for `guppy-tools@mbp-1` on `bobnet`;
-Guppy's entry and the spoken checks, then the other projects. The first two can swap.
+1. The broker's deploy, with the setting.
+2. The release tag, and mbp-1's upgrade with its restart. 1 and 2 can swap.
+3. The rule for `guppy-tools@mbp-1` on `bobnet`.
+4. poe's instructions for a spoken request, settled between poe and Casper.
+5. Guppy's entry and the spoken checks, then the other projects.
 
-Finn can start at once against the contract with a pretend server. Daisy: "by voice, through Guppy", "doesn't count as your acceptance" and
-"Answered today" are wordings in a list that exists. A look is enough, no spec.
+## What I doubt
 
-## What I tried, and what I doubt
-
-Tried on this Mac with small scripts: a program notices that its link moved; it ends when its stdin closes or its parent is killed;
-today's client with the MCP SDK, connected to nothing, takes 47 MB. The real program will take more.
-
-1. **Speed.** "Under 1 s" is an aim. I measured nothing. `waits` and `overview` do many small queries for each project, and `progress`
-   without a project uses both. If the live board is slower, a leaner read is an extra task.
-2. **The Keychain.** I didn't check whether a sandboxed worker can reach it, nor which programs macOS lets read BobNet's items without
-   asking. It bears on call 1. Bender or Casper can look; I didn't want to touch a credential for it.
-3. **Q-13 itself.** I may not read guppy's board. What I say about it comes from Guppy's files and from you.
-4. **`running` can be stale** for a laptop that went off, and it doesn't know poe or other sessions started by hand.
-5. **Where releases live.** The path in the contract is the default; I may not look into that folder. If mbp-1's settings name another
-   one, only the path in Guppy's entry changes. Please confirm it before Finn builds on it.
-6. **Citing his words as text** (ADR 0018) can get around level B of call 2. Only the refusal's wording speaks against it.
-7. **The specification** was read through a helper that quoted it. The part on hints came to me partly as a summary.
-8. The line numbers are from `1e1716c` and Guppy's `e2e3d69`.
+1. **Whether poe replies as asked** every time. The message says how, and the broker refuses a wrong one to `guppy-tools`. A reply to `guppy@mbp-1` instead
+   comes as a heads-up, and Guppy goes on saying that there is no reply. The live check should try both a quick and a late reply.
+2. **Speed.** "Under 1 s" for a read is an aim; nothing is measured.
+3. **The Keychain:** whether macOS asks once for the new program, and whether a sandboxed worker can reach the items, isn't checked.
+4. **Where releases live:** the path in the contract is the default. Please confirm it before Finn builds on it.
+5. `running` can be stale for a laptop that went off, and it doesn't know poe or other sessions started by hand.
+6. I haven't read guppy's board; Q-13 comes from Guppy's files and from you.
 
 ## Next
 
-Mario: take the contract to Finn, put the three calls to Casper, give Peach the points above. When the calls are made, I put them in the
-ADR and set it to `accepted`.
+Mario: take "Asking poe" and the shorter `record_answer` to Finn, give Peach the table, and tell poe that its instructions for spoken requests are needed before live.
+If Finn wants a change, only the contract and §9 of the ADR change.

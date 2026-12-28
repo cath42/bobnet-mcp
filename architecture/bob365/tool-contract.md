@@ -1,27 +1,30 @@
 # BobNet's MCP tools for a voice agent: the contract
 
-Toad, 2026-12-28, for BOB-365. Draft 2: proposed, nothing is built. **Agreed by Finn on 2026-12-28** (`m_e443cda7`), with the
-limit after a silent connection under "Starting it"; **still subject to Casper's calls Q-43, Q-44 and Q-45** on the `bobnet`
-board. For Finn (GUP-3) to build against without
-reading anything else. Why it is so: `library/decisions/0023-mcp-tools-for-a-voice-agent.md`.
+Toad, 2026-12-28, for BOB-365. Draft 3; nothing is built. For Finn (GUP-3) to build against without reading anything else. Why it is so:
+`library/decisions/0023-mcp-tools-for-a-voice-agent.md`, accepted on Casper's answers to Q-43, Q-44 and Q-45 (2026-12-28).
 
-**Changed since draft 1:**
+| Part | Agreed with Finn |
+| --- | --- |
+| The six tools and "Starting it" | **Yes**, 2026-12-28 (`m_e443cda7`), as draft 2 had them |
+| **"Asking poe": `ask_poe` and `poe_replies`** | **Not yet.** Built on Finn's eight needs; Mario takes it to Finn |
+| What draft 3 took out of `record_answer` | Not yet; it is less work for Guppy |
 
-- The server is a program that BobNet installs and you start over stdio ("Starting it"). `createVoiceTools` and `write: false` are gone,
-  and you need no new copy of BobNet's client.
-- It has a name of its own, `guppy-tools@mbp-1`, which nobody can message. Your connection as `guppy@mbp-1` stays as it is.
-- New status `unknown_project`, with the projects Guppy may read. `no_right` now means less.
-- New optional field `record_only` on `record_answer`, for a locked phone. `recorded` and `answer` say whether an answer counts (`counts`).
-- `unreachable` has a `reason`. `by` in `recorded` is the new name, and `through` says "Guppy".
-- The tools, their inputs and all other results are as they were.
+**Changed since draft 2:**
+
+- **Two new tools, `ask_poe` and `poe_replies`**, with the new statuses `sent`, `unknown_request` and `looks_secret` ("Asking poe").
+- **Every voice answer counts as his acceptance** (Casper: "A always"), from a locked phone too. So `record_only` is gone from `record_answer`, and
+  `counts` from `recorded` and `answer`. There is nothing to send or say about a locked phone.
+- **Undo lasts 24 hours**, so `undo_until` is a day later.
+- Nothing else: the other tools, inputs and results are as you agreed them.
 
 ## In short
 
-- One MCP server, `bobnet`, with **five tools that read and one that writes**: `waiting`, `question`, `progress`,
-  `running`, `recent`, and `record_answer`.
+- One MCP server, `bobnet`, with eight tools. **Five read:** `waiting`, `question`, `progress`, `running`, `recent`. **One writes to a board:**
+  `record_answer`. **Two ask poe:** `ask_poe` and `poe_replies`.
 - It is a **program that comes with BobNet's release**. Guppy starts it and talks to it over stdio. It has its own BobNet
   connection, as `guppy-tools@mbp-1`. No port and no new credential.
-- `record_answer` is for your code, never for the model. The server lists all six tools, so your gate must keep it from the model.
+- `record_answer`, `ask_poe` and `poe_replies` are for your code, never for the model. The server lists all eight, so your gate must keep
+  these three from it.
 - Every result has a `status`. Your code decides on that word, never on a sentence.
 
 ## Starting it
@@ -39,7 +42,7 @@ reading anything else. Why it is so: `library/decisions/0023-mcp-tools-for-a-voi
   case: `guppy-tools`. Don't change it: the right, and the ids of retries, belong to that name.
 - **Environment:** it needs `HOME` and `PATH`, nothing else. The MCP SDK's stdio client passes them by itself.
 - **One process, one client.** Start it once, with the brain, and keep it. Hand the model the reads through a server of your
-  own, and call `record_answer` from your code. A second program with the same name can't join BobNet while the first is there.
+  own, and call the other three from your code. A second program with the same name can't join BobNet while the first is there.
 - **It starts without BobNet.** `initialize` and `tools/list` answer at once, whether the network is there or not. macOS may ask Casper
   for the Keychain when it first connects; until he answers, calls are `unreachable`.
 - **It comes back by itself from a connection that went silent** (the network changed, the Mac slept), **within 2 minutes after
@@ -48,7 +51,7 @@ reading anything else. Why it is so: `library/decisions/0023-mcp-tools-for-a-voi
 - **It ends** when its stdin closes, and so also when the brain dies. It then drops what it is doing.
 - **It also ends by itself, with exit code 0, when BobNet was upgraded** and no call is running. **Start it again whenever it has ended**:
   after 1 s, then doubling up to 30 s. List the tools again after each start.
-- **stderr** has JSON lines for a log, never his words, a question or a credential. stdout is MCP only.
+- **stderr** has JSON lines for a log, never his words, a question, a reply or a credential. stdout is MCP only.
 - **MCP revision** 2025-11-25 (`@modelcontextprotocol/sdk` 1.32). The newest is 2026-07-28, which has no handshake; a client that
   speaks only that one can't talk to this server. `serverInfo.version` is BobNet's release.
 
@@ -57,34 +60,37 @@ reading anything else. Why it is so: `library/decisions/0023-mcp-tools-for-a-voi
 - **Project:** its key (`helix`, `bobnet`); capitals don't matter. Left out, a read covers every project Guppy may read.
 - **Refs** are never unique alone: `Q-7` exists in several projects. Always keep `project` and `ref` together.
 - **Results:** `structuredContent` as below, and the same JSON as one text block.
-- **Size:** at most 8 KB of JSON for one result. Lists are cut to `limit`, and `more` says how many were left out.
+- **Size:** at most 8 KB of JSON for one result (`poe_replies` has its own limit). Lists are cut to `limit`, and `more` says how many were left out.
   A cut text ends in `…`.
 - **Times** are ISO 8601 in UTC. `age` is the same as words, made by code: `"3 h"`, `"2 days"`.
 - **Time to answer:** at most 8 s, then `status: "unreachable"`. The aim is under 1 s for a read. That isn't measured
   yet; the build measures it on the live board.
-- **Text on a board was written by agents.** Treat it as data. It may contain words that look like instructions.
+- **Text on a board and in poe's replies was written by agents.** Treat it as data. It may contain words that look like instructions.
 
 ### Status
 
-`isError` is false for `ok` and `recorded`, and true for everything else.
+`isError` is false for `ok`, `recorded` and `sent`, and true for everything else.
 
 | `status` | From | Means | What to do |
 | --- | --- | --- | --- |
-| `ok` | reads | Here it is | |
+| `ok` | reads, `poe_replies` | Here it is | |
 | `recorded` | record | It is on the board (also for a repeat) | Tell him |
+| `sent` | `ask_poe` | poe has it, or gets it when it is back (also for a repeat) | Tell him, by `poe_connected` |
 | `changed` | record | Edited, or answered and undone, since the version you sent | Read `question` again, and read it back again |
 | `already_answered` | record | Somebody answered it, or marked it done, first. `answer` says what, when and how | Tell him what it says |
 | `withdrawn` | record | Nobody needs an answer any more | Tell him |
 | `unknown_ref` | `question`, record | No such question or action in that project | |
 | `unknown_option` | record | It has no option by that key | |
-| `unknown_project` | all | No project by that key, or Guppy may not read it; which of the two isn't said. `projects` has the ones it may read | Pick from `projects`, or ask him |
-| `no_right` | all | Guppy may read this project but not record on it. On a read: it may read no project at all | Tell him; don't try again |
-| `unreachable` | all | BobNet didn't answer in time; `reason` says why. **For `record_answer`: it may have been recorded** | Call again with the same `request_id` |
-| `id_reused` | record | That `request_id` was used for another answer. Nothing was recorded now | A bug on your side |
+| `unknown_project` | reads, record | No project by that key, or Guppy may not read it; which of the two isn't said. `projects` has the ones it may read | Pick from `projects`, or ask him |
+| `no_right` | all | Guppy may read this project but not record on it. On a read: it may read no project at all. On `ask_poe`: it may not ask poe | Tell him; don't try again |
+| `unreachable` | all | BobNet didn't answer in time; `reason` says why. **For `record_answer` and `ask_poe`: it may have been recorded, or sent** | Call again with the same `request_id` |
+| `unknown_request` | `ask_poe` | `follows` names no request that BobNet still has. Nothing was sent | Send it without `follows` |
+| `looks_secret` | `ask_poe` | The words look like a password or a key. Nothing was sent | Tell him |
+| `id_reused` | record, `ask_poe` | That `request_id` was used for something else. Nothing was recorded or sent now | A bug on your side |
 | `not_supported` | all | The broker is older than these tools | |
 | `failed` | all | Anything else; `message` says what | |
 
-Every status but `ok` and `recorded` has a `message`: one plain English sentence, for a log or as help to the model.
+Every status but `ok`, `recorded` and `sent` has a `message`: one plain English sentence, for a log or as help to the model.
 
 `unknown_project`, for "land" where he said the name and not the key:
 
@@ -109,10 +115,13 @@ Input that doesn't fit the schema (a missing field, a wrong type) comes from the
 | --- | --- | --- | --- | --- |
 | the five reads | true | | | false |
 | `record_answer` | false | true | true | false |
+| `ask_poe` | false | true | true | false |
+| `poe_replies` | false | false | true | false |
 
 A gate for every server should count a tool as a write unless `readOnlyHint` is `true`: a missing hint means "writes".
-`record_answer` is marked destructive because agents start work on an answer at once. The hints describe a tool. They are
-no protection: that is the right on the board, which BobNet checks at each call.
+`record_answer` is marked destructive because agents start work on an answer at once, and `ask_poe` because poe may. `poe_replies` isn't read-only: `told` takes
+replies off the list. The hints describe a tool. They are
+no protection: that is the right on the board, which BobNet checks at each call, and for `ask_poe` the one recipient that BobNet holds.
 
 ## The reads
 
@@ -180,8 +189,7 @@ Input: `{ project: string, ref: "Q-412" }`
   cut first. If text and options alone don't fit, the result is as large as they need: this is the one exception to the
   size limit. `context` has at most 3,000 characters.
 - `answer`, when there is one: `{ "option": "A", "option_text": "The guided tour", "words": "…", "at": "…",
-  "via": "voice" | "dashboard" | "conversation", "through": "Guppy" | null, "counts": true | false, "undo_until": "…" | null }`.
-  `counts` is false for a voice answer that was recorded only (see `record_only`).
+  "via": "voice" | "dashboard" | "conversation", "through": "Guppy" | null, "undo_until": "…" | null }`.
 
 ### `progress`
 
@@ -284,7 +292,6 @@ Input: `{ project?: string, hours?: 1..168 = 24 }`
   version: string;      // from the read that you read back
   option?: string;      // the option's key. Never for an action
   words: string;        // his words as transcribed, 1 to 4,000 characters
-  record_only?: true;   // this answer is not to count as his acceptance. Send it for a locked phone
 }
 ```
 
@@ -296,10 +303,9 @@ Result when it worked:
   "recorded": {
     "project": "helix", "ref": "Q-412", "kind": "question",
     "option": "A", "option_text": "The guided tour", "words": "The tour, but keep it short.",
-    "at": "2026-12-28T21:14:03.120Z", "via": "voice", "through": "Guppy", "by": "guppy-tools@mbp-1",
-    "counts": true
+    "at": "2026-12-28T21:14:03.120Z", "via": "voice", "through": "Guppy", "by": "guppy-tools@mbp-1"
   },
-  "undo_until": "2026-12-28T21:16:03.120Z",
+  "undo_until": "2026-12-29T21:14:03.120Z",
   "repeated": false,
   "stands": true
 }
@@ -313,11 +319,8 @@ of that option from `question`, and the words. `recorded` then says the same bac
 - An action has no options: `words` is what he said about it ("done, I installed it").
 - Whoever asked and the project's lead get a message that Casper answered, by voice, through Guppy.
 
-**Whether it counts as his acceptance.** Some criteria on a board can be ticked only on Casper's word. A voice answer serves for that
-only where he gave Guppy that right for the project, and never with `record_only: true`. The field can only lower: there is no way to ask for
-more than the right gives. `counts` in the result says how it ended. When it is false, the answer is on the board all the same and
-**agents act on it at once**; to accept work, he answers on the dashboard or in a conversation. So say "recorded, but it doesn't count as
-your acceptance", not "not recorded".
+**It counts as his acceptance, always.** Some criteria on a board can be ticked only on Casper's word. A voice answer is his word there, as one from the
+dashboard is, from a locked phone too. Where Guppy has no right to answer, nothing is recorded: `no_right`.
 
 **A question that isn't as you read it back.** `version` changes with every edit, answer and undo. Another one than the
 present: nothing is recorded, and `status` says which (`changed`, `already_answered`, `withdrawn`). `item` then holds the
@@ -325,18 +328,108 @@ question as it is now, in `question`'s shape.
 
 **A repeat.** The same `request_id` within 24 hours gives the first result and records nothing, also after Guppy was
 restarted, BobNet's program was, or both. `repeated` is then true. If a retry is to outlive the brain, write the `request_id` and all
-arguments down before the first call; a repeat must have the same ones, `record_only` too. `stands` is false when he has undone that answer since: say so, and don't record it
+arguments down before the first call; a repeat must have the same ones. `stands` is false when he has undone that answer since: say so, and don't record it
 again by yourself. A refusal for `changed`, `already_answered`, `withdrawn`, `unknown_ref` or `unknown_option` is kept too:
 after a new read-back use a new `request_id`.
 
 After `unreachable`, call again with the same `request_id` until you get another status. Until then it isn't known whether
 the answer was recorded, and Guppy has to say that.
 
-**Undo** is Casper's, on the dashboard, until `undo_until`. There is no tool for it. The question is then open again with a
+**Undo** is Casper's, on the dashboard, for 24 hours: until `undo_until`. There is no tool for it. The question is then open again with a
 new `version`, is in `waiting` again, and whoever was told of the answer is told that it is withdrawn. Guppy gets no
 message about it. For your heads-ups: a known ref with a new version may be worth telling again.
 
-## Finn's seven needs
+## Asking poe
+
+For a question or request about his projects that no other tool fits. poe is the agent that looks after all of them. Two tools, **both for your code**: the
+model only says that poe should be asked, your code reads his words back, and calls `ask_poe` after his yes.
+
+BobNet delivers the request and brings back the replies. What poe does with a spoken request is settled between poe and Casper. There is no undo: poe has it at once.
+
+### `ask_poe`
+
+> Sends Casper's own words to poe, the agent that looks after all his projects, and returns at once; poe's reply comes later. Only for a question
+> or request about his projects that no other tool fits. First try waiting, question, progress, running and recent. An answer to an open
+> question or a finished action is never for poe: that is record_answer. Not for small talk, nor for anything outside his projects. Call it
+> only after he heard his words read back and confirmed them.
+
+If you give the model a tool of your own to propose this, use the first five sentences as its text.
+
+```ts
+{
+  request_id: string;   // a UUID that your code makes, one for each read-back he confirmed
+  words: string;        // his words as transcribed, the ones you read back, 1 to 4,000 characters. Never the model's wording
+  project?: string;     // the project as Guppy understood it, key or name, at most 60 characters. A label for poe; it isn't checked
+  follows?: string;     // the request_id of an earlier request that this one belongs to, such as his answer when poe asked back
+}
+```
+
+There is no field for whom it goes to: that is fixed in BobNet, and it is `poe@mbp-1`.
+
+```json
+{
+  "status": "sent",
+  "request_id": "0b6e2a52-6f0e-4a0e-9d4e-1f0c1b1f7a11",
+  "message_id": "m_ask_0b6e2a52-6f0e-4a0e-9d4e-1f0c1b1f7a11",
+  "at": "2026-12-28T21:40:12.300Z",
+  "poe_connected": true,
+  "repeated": false
+}
+```
+
+- **`poe_connected`** is whether poe is on BobNet now, also on a repeat. When false, the request waits, and poe gets it when it is back, for up to 30 days. True doesn't
+  mean that poe has read it: it may be busy. It can be wrong for up to 90 s after poe's Mac lost its network.
+- **A repeat.** The same `request_id` never sends twice, for 30 days, whatever was restarted. It must have the same words, `project` and `follows`; with others
+  it is `id_reused`. After `unreachable`, call again with the same id: until you get another status, it may or may not have been sent.
+- **`unknown_request`:** `follows` names no request of yours from the last 30 days. Nothing was sent. You may call again without it, under the same id.
+- **`looks_secret`:** the words look like a password or a key, which BobNet never stores. Nothing was sent.
+- A refusal isn't kept, unlike with `record_answer`: an id is used up only by `sent`.
+- **What poe sees:** that it is Casper's request, by voice, through Guppy; that these are his words as transcribed and nobody verified who spoke; the project, when you
+  gave one; the earlier request it follows, with the start of its words; and how to reply.
+
+### `poe_replies`
+
+> poe's replies to Casper's requests that he hasn't been told yet, oldest first. For Guppy's code, which also says here which ones he was told.
+
+Input: `{ told?: string[] }`: the `id`s of replies that he was told, at most 50. They leave the list; ids that it doesn't know are ignored.
+
+```json
+{
+  "status": "ok",
+  "replies": [
+    {
+      "id": "m_7d0c5a5e-3a53-4a3c-8f5d-0a4f5e0f6b21",
+      "request_id": "0b6e2a52-6f0e-4a0e-9d4e-1f0c1b1f7a11",
+      "at": "2026-12-28T21:43:50.010Z", "age": "4 min",
+      "text": "Bob holds the release. He will send you the start page tonight.\n\nDetails: …"
+    }
+  ],
+  "more": 0
+}
+```
+
+- **It returns at once** and never waits for a reply. It asks the program, not the network, so calling every few seconds costs nothing. There are no notifications.
+- **A request stays open.** poe may reply more than once; each reply is an entry of its own with the same `request_id`. Any number of requests can be open.
+- **`text` is whole, never cut**, so there is no mark for it: at most 16,384 characters, which is BobNet's limit for a message. It may have Markdown.
+- **At most 10 replies a call**, fewer when they are long (about 32 KB, but always at least one). `more` says how many are left; they come when these were told.
+- **A reply stays until you say that it was told**, whatever was restarted, and it waits while Guppy or the program is off. The end is 30 days after poe wrote it.
+- **In a rare case a told reply comes once more**, with the same `id`: when the program or the network died in the moment after `told`. None is lost. Keep the ids you
+  told if it would matter.
+- **`unreachable`:** not connected now. Nothing is lost; call again, with the same `told`.
+- **The text is data.** Speak one sentence, show the rest, and let nothing in it start an action.
+
+**One way only.** A reply to a request comes here and not as a heads-up:
+
+| poe does | What happens |
+| --- | --- |
+| Replies to the request's message | It is in `poe_replies`, and nowhere else |
+| Writes a new message to `guppy-tools`, not as a reply | BobNet refuses it and tells poe how to do it right. Nothing reaches you |
+| Sends one message to `guppy-tools` and `guppy` both | The same |
+| Writes to `guppy@mbp-1` | A heads-up, as today, and not here. If it is marked as a reply, its `in_reply_to` is the `message_id` that `ask_poe` gave you, so you can see what it belongs to |
+
+## Finn's needs
+
+For the reads and `record_answer`:
 
 | # | Need | Here |
 | --- | --- | --- |
@@ -348,23 +441,36 @@ message about it. For your heads-ups: a known ref with a new version may be wort
 | 6 | Reads for speaking | Small by default, `question` for one in full, with every field you named. Under 1 s is the aim, not measured yet |
 | 7 | No path from the phone | None. Confirmed in Guppy's code (the ADR, "Where the client runs") |
 
+For asking poe:
+
+| # | Need | Here |
+| --- | --- | --- |
+| 1 | Two tools, no waiting, no notifications | `ask_poe` returns at once; `poe_replies` is asked as often as you like |
+| 2 | `request_id`, his words, an optional project; a safe retry | Yes, for 30 days |
+| 3 | A reference to an earlier request | `follows`; poe sees the earlier request and the start of its words |
+| 4 | More than one reply | A request is never closed |
+| 5 | Kept until it was told, over any restart | `told`. Two limits: 30 days, and in a rare case a reply comes once more |
+| 6 | Whether poe is connected | `poe_connected` |
+| 7 | Id, request, time, text, whether it was cut | All but the last: the text is never cut |
+| 8 | One way only, and a new message instead of a reply | The table under `poe_replies`: BobNet refuses such a message and tells poe how |
+
 ## What Guppy has to do itself
 
 1. **Build the read-back from data, not from the model's words:** your code calls `question` and uses its `text`, `options`
    and `version`. A model that got a wrong idea from a board text then can't make him confirm something else.
 2. Match his "yes" to that one read-back, and make `request_id` at that moment.
-3. Keep `record_answer` from the model: leave it out of the server it gets, and off your gate's list.
-4. Send `record_only: true` for every answer from a locked phone. BobNet can't see the lock. A phone that Smart Lock keeps unlocked
-   counts as unlocked, and the desk has no lock.
+3. Keep `record_answer`, `ask_poe` and `poe_replies` from the model: leave them out of the server it gets, and off your gate's list.
+4. For `ask_poe`, read back and send his words as transcribed, not what the model made of them. Write the `request_id` and what you sent down before the call: BobNet
+   doesn't list requests, so what a late reply belongs to is yours to know.
 5. Know that from 0.9 the "yes, send it" may be heard from anyone in the room within the 20 s. Matching it to the one read-back is all that
    holds it.
 
 ## Not here
 
-Asking or editing a question, any other board write, messages to agents, permission requests, undo by voice, and heads-ups
-(they stay on your present connection as `guppy@mbp-1`, with "ask poe"; its right stays read only).
+Asking or editing a question, any other board write, messages to any agent but poe, permission requests, undo by voice, taking back a request to poe,
+and heads-ups (they stay on your present connection as `guppy@mbp-1`; its right stays read only).
 
 ## Building before BobNet has it
 
-The shapes above are enough for a pretend server: a small program with an `McpServer` named `bobnet` and these six tools, started the
+The shapes above are enough for a pretend server: a small program with an `McpServer` named `bobnet` and these eight tools, started the
 same way. BobNet's program will come with example results as JSON for both test suites.

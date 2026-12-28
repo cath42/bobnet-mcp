@@ -1,19 +1,27 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-28
 decision-makers: [Casper, Toad]
 feature: BOB-365
 ---
 # MCP tools for a voice agent: a program of BobNet's that the agent starts, and answering is a right of its own
 
-- **Status:** proposed (Toad, 2026-12-28; draft 2 the same day), for BOB-365 (session `BOB-365 design 1`). Three calls are Casper's:
-  §5 (the credential), §6 (voice answers as rulings) and how long he can undo (§4). Nothing is built before he approves the scope.
-- **Draft 2** carries Mario's rulings after Finn's reply (`lead/bob365/rulings-1.md`): the tools are a program that Guppy starts, with
-  a name of its own. Draft 1 had them inside Guppy's brain.
+- **Status:** accepted (Casper, 2026-12-28), for BOB-365 (session `BOB-365 design 1`). He gave three answers to poe on 2026-12-28 at
+  15:33 CST (`m_c6e4832b`); they are recorded on the `bobnet` board:
+
+  | Question | His words | Decides |
+  |---|---|---|
+  | Q-43, the scope: C | "the mcp exposes tools that guppy can use, if i ask a question or make a request related to a project but where no tool fits the question or request, guppy should determine to use a tool that message poe with the request" | The six tools, 24 hours of undo (§4), and asking poe (§9) |
+  | Q-44, voice answers as rulings: A | "A always" | Every voice answer counts, from a locked phone too (§6) |
+  | Q-45, the credential: A | "A" | The program uses this Mac's credential (§5) |
+
+- **Accepted doesn't mean agreed with Finn in full:** the shapes of §9's two tools go to him next. The rest he agreed (`m_e443cda7`).
+- **Draft 3** carries these answers and Finn's needs for asking poe (`lead/bob365/finn-needs-poe.md`). Draft 2 made the tools a program that
+  Guppy starts, with a name of its own (`lead/bob365/rulings-1.md`). Draft 1 had them inside Guppy's brain.
 - **The tools' contract** is `architecture/bob365/tool-contract.md`: names, inputs, results, errors, limits.
 - **It extends** ADR 0001 (§4 callers, §5 rights, §7 answers, §12 keys), 0008 (§1, the `current` link), 0009 (answer notices) and
   0018 (rulings).
-- Line numbers: BobNet at `1e1716c`, paths under `packages/`; Guppy at `e2e3d69`, paths under its repo.
+- Line numbers: BobNet at `14af96a`, paths under `packages/`; Guppy at `e2e3d69`, paths under its repo.
 
 ## Context
 
@@ -45,8 +53,14 @@ So the tools need not be reachable from outside.
   is ever removed. Node runs the TypeScript files directly, as the supervisor's plist does. Nothing puts the client on a `PATH`.
 - `record_answer` needs the `questions` flag (`broker/src/board/store.ts:3020`), which also lets an agent ask, withdraw others'
   questions, and cite Casper's words as a ruling (`:2296`). It always writes `conversation` (`:3028`).
+- **Messages wait for their reader.** One that wasn't acked is delivered again at each registration (`broker.ts:301-305`, `:787`; test
+  `remote-wire.test.ts:79`), until it expires after 30 days. A reply names its message in `in_reply_to`, which must still exist (`:331`).
+  A `send` has no key, so a retry of it sends twice.
+- **poe is an interactive Claude Code session** on the ordinary client (`@bobnet/client`, seen in the peers list). A message wakes it as a
+  channel event with `from` and `message_id`, and poe answers with `send_message`, `to` and `in_reply_to` (`client/src/server.ts:22`,
+  `:242`). The client acks when it has handed the event to the session (`:171`), so an ack doesn't mean that poe read it.
 - **Undo** takes back only the owner's own dashboard act, for two minutes (`store.ts:3111`, `:3122`). The page knows what can
-  be undone only from its own reply (`broker/public/app.js:1593`), so a reload loses the button.
+  be undone only from its own reply (`broker/public/app.js:1810`), so a reload loses the button.
 - A write with a key is made once in 24 hours, and its repeat gets the first reply (`store.ts:1804`). The client makes that key
   itself for each call (`client/src/connection.ts:145`), so it doesn't cover a retry by the caller.
 - "Answered from here today" reads only dashboard answers (`store.ts:701`).
@@ -73,11 +87,23 @@ rules, refused before in ADR 0003's BOB-122 addendum); a value of its own in the
 `questions`, so the table would have to be made again under foreign keys. It would also stop the nightly backup: a supervisor from
 before it refuses a document with a value it doesn't know (`supervisor/src/board-backup.ts:87`). A new column has neither problem.
 
+**Asking poe** (§9):
+
+| Option | For | Against |
+|---|---|---|
+| A. Let a tools name use `send`, checked for its recipient | No new frame | A retry sends twice, unless `send` gets a key. The program would write the text that says who asked, and the client would name the recipient |
+| **B. A frame of its own, `tools_ask`, whose recipient the broker holds; replies are ordinary messages (chosen)** | The recipient can't be chosen by anyone who calls. The id makes a retry safe. Replies wait in the queue that exists. No table | One more frame type |
+| C. A table of requests and replies | Could list requests, and show them on the dashboard | A migration, a sweep and new reads, for something Guppy knows already |
+| D. Guppy's own connection, `guppy@mbp-1` | It can send today | Not an MCP tool, which Casper asked for. Guppy's code has no way to send, on purpose |
+
+One tool that waits for the reply was refused too: Finn needs a send that returns at once, a request may get several replies, and a call that
+waits would hold the program up at an upgrade.
+
 ## Decision
 
 ### 1. The program, and how it lives
 
-- **It is `client/src/tools.ts`**, a small new program beside `bin.ts`, with the six tools in `client/src/voice-tools.ts`. Guppy starts
+- **It is `client/src/tools.ts`**, a small new program beside `bin.ts`, with the eight tools in `client/src/voice-tools.ts`. Guppy starts
   `node <root>/current/packages/client/src/tools.ts --for Guppy`, with the node that runs the brain (both need 24 or newer) and
   `<root>` = `~/.local/share/bobnet`. That path is part of the contract: a release may not move the file.
 - **An upgrade reaches it by itself.** Node resolves the link at the start, so a running program stays whole on its own release. Once a
@@ -85,7 +111,7 @@ before it refuses a document with a value it doesn't know (`supervisor/src/board
   ended, and so gets the new one. The supervisor needn't tell anyone.
 - **It reads** BobNet's settings on this Mac and the credential they name, with the client's own `loadConfig`, once, after Guppy has
   initialized it. The read is off the main thread, because macOS may ask Casper and block it. It writes no file. It logs to stderr, and
-  never a question, an answer or a credential.
+  never a question, an answer, a request, a reply or a credential.
 - **BobNet away:** it starts, initializes and lists its tools all the same. The connection comes back by itself. Each call answers
   within 8 s, `unreachable` if need be. For that BOB-416 must come with it: today the client never gives up a connection that went
   silent. Guppy works around this for its own connection; this program would need the same.
@@ -103,12 +129,14 @@ before it refuses a document with a value it doesn't know (`supervisor/src/board
   another, and waits until the old socket has been silent for 90 s (`:41`, `:875`), trying every 5 s: still within the limit.
 - **stdin closed:** it closes its connection and ends, whatever is running. Guppy's death closes the pipe too. A write that was
   on its way may be on the board; the retry finds out.
+- **It never deregisters.** That would drop the replies that wait for it (`broker.ts:311`). It only closes its connection.
 - **The name taken:** it stays up, tries again every 5 s, and answers `unreachable` with `reason: "name_taken"`. After a clean end the
   name is free at once. After a lost network a program **started again** can wait 90 s; a running one takes its own name back.
-- **One client, one process.** The brain has the only client, hands the model the reads, and calls `record_answer` from its code alone.
-  So there is no variant without the write any more: Guppy's gate is what keeps it from the model.
+- **One client, one process.** The brain has the only client, hands the model the five reads, and calls
+  `record_answer`, `ask_poe` and `poe_replies` from its code alone.
+  Guppy's gate is what keeps those three from the model.
 - **No new way in from the internet**, and no port: it listens only on its own stdin.
-- **BOB-365's AC 6 holds as written:** every read and answer goes through a separate MCP server of BobNet's.
+- **BOB-365's AC 6 holds as written:** every read, answer and request goes through a separate MCP server of BobNet's.
 - An agent off this Mac is a later matter. The tools need only a function that runs a board operation, so option C can take them over.
 
 **Tried on this Mac**, with small scripts and today's client: a program started through a link sees it move (`process.argv[1]` keeps the
@@ -120,16 +148,17 @@ is under 100 MB.
 
 - **`guppy-tools@mbp-1`**, which the program makes from `--for Guppy`. The rule with the right to answer is this name's.
 - **`register` takes an optional `tools_for`** (`Guppy`, spelled as it is to be shown). The broker keeps it with the peer, and
-  - refuses a `send` to it: `unknown_peer`, "guppy-tools@mbp-1 runs BobNet's tools for Guppy and takes no messages";
+  - refuses a `send` to it: `unknown_peer`, "guppy-tools@mbp-1 runs BobNet's tools for Guppy and takes no messages". The one exception is
+    poe's reply to a request of its own (§9);
   - leaves it out of broadcasts, and tells no agent when it comes or goes. The dashboard still hears it;
-  - **takes nothing from it but board reads and `answer_by_voice`.** A message, a broadcast, an update, a capture or any other write is
-    `forbidden`, whatever its rule says. So AC 3's "or message an agent" can be shown at the broker, which draft 1 couldn't.
+  - **takes four things from it: board reads, `answer_by_voice`, `tools_ask` (§9) and `ack`.** A message, a broadcast, an update, a capture, a
+    deregistration or any other write is `forbidden`, whatever its rule says. So AC 3 can be shown at the broker, which draft 1 couldn't.
 - **`answer_by_voice` is taken only from such a name**, and writes `tools_for` with the answer (§4). "By voice, through Guppy" is read
   from there, never from the spelling of a name.
-- The peers list has it, with `tools_for` and the purpose "BobNet's tools for Guppy; takes no messages". The dashboard's Agents
+- The peers list has it, with `tools_for` and the purpose "BobNet's tools for Guppy; takes only poe's replies". The dashboard's Agents
   table shows that purpose.
-- The reply to `register` repeats `tools_for`. An older broker's doesn't: the program then leaves again and answers `not_supported`.
-- **`guppy@mbp-1` stays as it is:** heads-ups, "ask poe", and `read` on its rule. It can't answer. So a project that Casper gives Guppy
+- The reply to `register` repeats `tools_for`. An older broker's doesn't: the program then closes its connection and answers `not_supported`.
+- **`guppy@mbp-1` stays as it is:** heads-ups, and `read` on its rule. It can't answer. So a project that Casper gives Guppy
   has two rules: `guppy` reads, for the heads-ups, and `guppy-tools` reads and answers. Finn's copy of the client doesn't change.
 
 ### 3. Reads and the write
@@ -140,7 +169,7 @@ is under 100 MB.
   - `running` on an overview row: its runs without an end (agent, role, laptop, session, start). Today only the laptops' reports say
     it, and those go to the owner alone.
   - `via` and `undo: { seq, until }` on `waits.answered`, which then lists voice answers too.
-- **The write** is a new operation, `answer_by_voice { project, ref, key?, words, version, record_only? }`. `record_answer` stays as it
+- **The write** is a new operation, `answer_by_voice { project, ref, key?, words, version }`. `record_answer` stays as it
   is, so neither right can write the other's kind of answer. In one transaction it checks the right, that the question is open, the
   version and the option, then writes the answer, its event and its notice.
 - **A refusal that code must tell apart is a result**, not an error: `outcome` is `recorded`, `changed`, `already_answered`,
@@ -151,7 +180,7 @@ is under 100 MB.
   a Guppy that may read none.
 - **A retry:** `BrokerConnection.boardOp` takes an optional key, and the tool passes Guppy's `request_id`. The board's own once-per-key
   rule does the rest. For this operation a repeat also says `repeated`, and `stands`: whether the answer is still the last word on
-  that question. The program compares the reply with what was sent, `record_only` too, and answers `id_reused` when they differ.
+  that question. The program compares the reply with what was sent, and answers `id_reused` when they differ.
 - **All of that outlives a restart of the program.** The key is on the board, for 24 hours, under the name `guppy-tools@mbp-1`, and the
   program keeps nothing. To retry after a restart of the brain, Guppy must have written the id and the arguments down before the first call.
 - A tool answers within 8 s, whatever the connection does (a board operation may wait for 60 s by itself). A write without an answer
@@ -159,36 +188,29 @@ is under 100 MB.
 
 ### 4. The right, and what it writes
 
-- **`grants.answers`**: `none` (the default), `record`, or `rule` (§6). `record` allows `answer_by_voice` on that project and nothing
+- **`grants.answers`**: yes or no, no by default, a flag like `questions`. It allows `answer_by_voice` on that project and nothing
   else; it needs `read` as well. An admin sets it as any rule (`board_grants`), per agent, laptop and project, and takes it away the same
   way. The rules are read at each call, so the next one is refused.
-- A `grant` that doesn't say `answers` leaves it as it is: an older client, or the dashboard's admin switch (`app.js:3560`), must
+- A `grant` that doesn't say `answers` leaves it as it is: an older client, or the dashboard's admin switch (`app.js:3857`), must
   not take it away unseen.
-- **`record_only: true`** lowers this one answer to `record`, though the right is `rule`. It is `true` or absent, so it can't raise
-  anything. Guppy sends it for a locked phone.
-- **`questions.voice`**: null, `record` or `rule`: what the answer counts as, fixed when it is made. **`questions.voice_through`**:
-  the `tools_for` of the name that made it. A read says `via: "voice"` and `through` when they are set. The old column holds
-  `conversation`, which is what an older reader sees.
+- **`questions.voice_through`**: the `tools_for` of the name that made the answer, and null for every other answer. A read says `via: "voice"`
+  and `through` when it is set. The old column holds `conversation`, which is what an older reader sees.
 - **How it reads:** the history has `guppy-tools@mbp-1` as the actor and `answered_via: voice`. The notice says "Casper answered Q-412
-  (helix), by voice, through Guppy: …", and its JSON has `via: "voice"` and `through`. The dashboard shows "by voice, through Guppy", and
-  says so when the answer doesn't count as his acceptance.
+  (helix), by voice, through Guppy: …", and its JSON has `via: "voice"` and `through`. The dashboard shows "by voice, through Guppy".
 - **Undo:** `undo` also takes an `answer_by_voice` event, for the owner alone. The question opens again, and whoever was told hears
   that it is withdrawn, as today. The broker says until when, so the button is there on any device and after a reload.
-- **How long is Casper's call.** Peach's scope has two minutes, as for his own. I recommend **24 hours for voice answers**, and Finn
-  supports it: he speaks away from the dashboard, and he finds a misheard word when the work shows it. It is also how an answer from a
-  locked phone can be given again so that it counts. The cost: BOB-262 comes into this release, because a criterion ticked on an answer
-  that was undone later must show what he had said. The undo's notice then also names the criteria ticked on it; they stay ticked until
-  somebody unticks them.
-- **Room for BOB-380:** `read` and `answers` are its first two levels. Ask and instruct would be further columns beside them, each
-  with its own operation, and one more entry in what the broker takes from such a name (§2).
+- **For 24 hours** (Q-43), where his own dashboard answer keeps its two minutes: he speaks away from the dashboard, and he finds a misheard
+  word when the work shows it. BOB-262 comes into this release for it, because a criterion ticked on an answer that was undone later must
+  show what he had said. The undo's notice then also names the criteria ticked on it; they stay ticked until somebody unticks them.
+- **Room for BOB-380:** `read` and `answers` are its first two levels. Its ask level (raise questions on a board) and instruct
+  would be further columns beside them, each with its own operation, and one more entry in what the broker takes from such a name (§2).
 
-### 5. The credential: Casper's call
+### 5. The credential: this Mac's (Casper, Q-45: "A")
 
 **What Q-13 A gave:** Guppy may read and use this Mac's BobNet credential, for a connection of its own that only listens (Guppy's
 `docs/design/build-4-heads-ups.md:151`, `brain/README.md:120`). His Q-3 B let Guppy take decisions by voice.
 
-**What is new:** a second program, BobNet's own, uses the same credential under a second name, and it writes his answers. Neither answer
-told him that. (I may not read guppy's board, so I have Q-13 from Guppy's files and from Mario.)
+**What was new**, and what Q-45 asked: a second program, BobNet's own, uses the same credential under a second name, and it writes his answers. (I may not read guppy's board, so I have Q-13 from Guppy's files and from Mario.)
 
 **What the broker can prove about a call:** that it comes from something that holds mbp-1's token (`broker/src/auth.ts:62-68`), and that
 this connection holds the name `guppy-tools` now (`broker.ts:815`).
@@ -211,53 +233,39 @@ programs macOS lets read these items without asking.
 
 | Option | Stops | Doesn't stop | Cost |
 |---|---|---|---|
-| **1. The Mac's credential (recommended)** | Nothing more than today | A program running as Casper | None. Every voice answer is on the dashboard, with undo, and in a message to the lead |
+| **1. The Mac's credential (chosen)** | Nothing more than today | A program running as Casper | None. Every voice answer is on the dashboard, with undo, and in a message to the lead |
 | 2. A token of the tools' own, tied to the name `guppy-tools` | A program that has only the Mac's credential from taking that name | A program that starts BobNet's own program, which reads the token for whoever starts it. And the names above | Casper makes one token in Cloudflare, adds it to BobNet's Access application and stores it on the Mac. One broker secret, and a small task in the broker: a token tied to one name, and that name refused to others. If the token expires, reads and answers by voice stop until it is renewed; heads-ups go on |
 | 3. Option 2 for every name that may speak for him | A program with only the Mac's credential from speaking for him at all | A program that can read those tokens too, or start what reads them | A release of its own: a token or a pin for each such name, the supervisor's roles, and poe, which runs outside it |
 
-**My recommendation is 1, more clearly than in draft 1.** In this shape option 2 buys little, because the program that has the token opens
-for anyone running as him. If he wants more, option 3 is the one that counts, with a store that only the right program can open. It
-goes to the backlog.
+**He chose 1.** In this shape option 2 buys little, because the program that has the token opens for anyone running as him. Option 3 is the one
+that would count, with a store that only the right program can open. It is BOB-450, in the backlog.
 
-### 6. Does a voice answer count as a ruling? Casper's call
+### 6. A voice answer counts as his acceptance, always (Casper, Q-44: "A always")
 
-Casper said on 2026-12-25: "if Gubby has proper authoritzation then then answer would be yes". The question is what that is.
-
-| Option | Means | Cost |
-|---|---|---|
-| A. Every voice answer counts | `record` is enough | Whoever speaks near an open microphone can accept work, on a locked phone too (Guppy's Q-21, A) |
-| **B. A level of its own (recommended)** | With `rule`, an answer counts, except one from a locked phone. With `record` it is refused as a ruling, and the refusal says why. Per project | Almost nothing: a value in a column that §4 adds, one optional field, and one check in `cited` (`store.ts:2299`) |
-| C. Never | He accepts on the dashboard or in a conversation | A question that he answered by voice has to be asked again to serve as a ruling |
-
-**I recommend B: `rule` where Casper grants it, and an answer from a locked phone is recorded but doesn't count.** He uses Guppy with the
-screen off and praised that, so a decision may start there. The authorisation is then a thing he gave, per project, that shows in the
-rules and can be taken away. What an answer counts for is fixed when it is made: taking `rule` away later doesn't undo an earlier
-ruling, and giving it doesn't raise an earlier answer.
-
-**What B doesn't do:** an answer that doesn't count is still his answer. Agents start work on it at once, also when it came from a locked
-phone. Only a Casper-gated criterion stays closed to it.
-
-**What the broker can't check:** whether the phone was locked. It takes Guppy's word, as it does for the read-back.
-
-A limit to know: a lead or PO with `questions` may also cite his words as text, with where and when (ADR 0018). The board
-can't tell that such a text came from a voice answer. The refusal says not to do that; nothing enforces it.
+- Casper said on 2026-12-25: "if Gubby has proper authoritzation then then answer would be yes". **That authorisation is the right of
+  §4 itself.** With it, an answer counts like any other he gives. Without it, there is no voice answer: it is refused and not written.
+- So the ruling check doesn't change: `cited` (`store.ts:2293`) takes an answered question, whatever way it was answered. A ruling given by
+  voice stays one when the right is taken away later.
+- **The risk he accepted:** nobody checks who speaks. Anyone near an open microphone, within the 20 s after his own words, or at his locked
+  phone, can answer and so accept work. What protects him is the read-back, that every such answer shows as given by voice, and 24 hours of undo.
+- Draft 2's level `rule`, the field `record_only` and the mark `counts` are gone with this. If he wants a narrower rule some day, it is a second value
+  of the right.
 
 ### 7. What could go wrong, and what a test must prove
 
 | Who or what | Could | Held by |
 |---|---|---|
-| Somebody near the microphone | Answer for him. From Guppy 0.9 he can go on for 20 s without the wake word, so **the "yes, send it" may be heard from anyone in the room** | Guppy's code matches the yes to that one read-back, so it can confirm nothing else. Nobody checks whose voice it is. He took this risk (Q-3 B). Undo, "by voice" on it, the message to the lead |
-| Somebody with his phone | Answer so that it counts: **a phone that Smart Lock keeps unlocked counts as unlocked** | Undo; `record` instead of `rule` on a project where that matters |
-| Somebody at his desk | The same: **the desk has no lock**, so its answers count wherever the right is `rule` | The same |
+| Somebody near the microphone, at his desk, or with his phone, locked or not | Answer for him, so that it counts. From Guppy 0.9 he can go on for 20 s without the wake word, so **the "yes, send it" may be heard from anyone in the room** | Accepted by him (Q-44). Guppy's code matches the yes to that one read-back, so it can confirm nothing else. Undo, "by voice" on it, the message to the lead |
+| The same people | Send poe a request, and hear the reply. **There is no undo: poe has it at once** | The read-back. The message says that nobody verified the speaker. What poe does with it is settled between poe and Casper |
 | A confused model | Answer the wrong question, or make up words | Guppy's gate doesn't let it call `record_answer`. Guppy's code reads back from `question`, not from the model's words |
-| A text on a board, written to steer the model | Make Guppy say something false | It can't record: same as above. It could still mislead him, so the read-back must hold the option's real text |
-| A bad connection, a retry, a restart | Record twice, or claim that it failed when it didn't | `request_id`; `unreachable` says "may have been recorded" |
+| A text on a board or in a reply of poe's, written to steer the model | Make Guppy say something false | It can't record or send: same as above, and what goes to poe is what he said, not what the model wrote. It could still mislead him, so the read-back must hold the option's real text |
+| A bad connection, a retry, a restart | Record or send twice, or claim that it failed when it didn't | `request_id`; `unreachable` says "may have been recorded", or sent |
 | An edit between the read and the yes | Record a yes to another question | `version`, checked in the write's transaction |
 | A program running as Casper | Answer through these tools, or as others already today | §5 |
 
 Tests:
 
-1. With `record` on project X: `answer_by_voice` works there, and is refused on project Y and with `read` alone.
+1. With the right on project X: `answer_by_voice` works there, and is refused on project Y and with `read` alone.
 2. A `tools_for` name is refused `send`, `broadcast`, `update`, `status`, and on the board `capture`, `ask`, `edit_question`, `withdraw`,
    `keep`, `record_answer`, `create`, `update`, `criteria`, `grant` and `undo`, also when its rule would allow them. A name without
    `tools_for` is refused `answer_by_voice`, also with the right.
@@ -265,37 +273,50 @@ Tests:
 4. The same id twice, also from a new process after the first was killed in the middle of the write: one event, one notice, the same
    result. The same id for another answer: `id_reused`.
 5. Edited, answered, withdrawn, or answered and undone after the read: nothing is written, and the status is the right one.
-6. Undo of a voice answer by the owner, by nobody else, not after its time; the lead and the asker hear it; a second undo is refused.
-7. A Casper-gated criterion: refused with a `record` answer, and with `record_only` under a right of `rule`; ticked with a `rule` answer;
-   and as it was after the right changes. `record_only` under a right of `record` changes nothing.
+6. Undo of a voice answer by the owner, by nobody else, not after 24 hours; the lead and the asker hear it; a second undo is refused.
+7. A Casper-gated criterion is ticked with a voice answer made under the right, and stays so after the right is taken away. Without the right
+   there is no answer to cite.
 8. A message to a `tools_for` name is refused; a broadcast neither counts nor reaches it; no agent hears it come or go.
 9. A board with a voice answer, exported and imported, keeps it; the present backup check takes the document.
 10. Every result fits its schema, refusals too (the SDK's client checks both), and its size limit, on a board with long texts.
-11. An unknown project and an unreadable one give the same `unknown_project`, with the readable ones, on all six tools.
+11. An unknown project and an unreadable one give the same `unknown_project`, with the readable ones, on every tool that
+    looks into a board.
 12. The program as a real process: it lists its tools without a broker; it answers within 8 s when the broker is away or silent, or the
     name is taken, and is well again afterwards without a restart; it ends when stdin closes and when its parent is killed; it ends when
     `current` moves, but not in the middle of a call; stdout has nothing but MCP.
 13. A broker that goes silent without closing the socket, and then leaves the next attempt without a `welcome`: the program is
     connected again within 2 minutes of the broker answering, without a restart. The test may move the clock.
+14. `tools_ask` reaches poe and nobody else; a frame that names a recipient changes nothing. It is refused from a name without `tools_for`, and from a tools
+    name that the broker's setting doesn't have. The message says that it is Casper's, by voice, through Guppy, not verified.
+15. The same id twice, also from a new process after a kill in the middle: one message, `repeated`. With other words, project or `follows`: `id_reused`,
+    and nothing sent.
+16. To a tools name, only poe's reply to a request of that name gets through. Refused: poe without `in_reply_to`, or with one that isn't its request; poe with a second recipient; and
+    anyone else, with a right `in_reply_to` too. The refusal tells poe what to do.
+17. Two requests open, two replies to one of them: each reply comes under its request, in order. One that came while the program was off is there after
+    its start. It is there again after a restart until it was told, and not after that.
+18. poe offline, and poe never registered: `poe_connected` is false, and the request is delivered when poe registers. poe's client as it is today
+    (`send_message` with `in_reply_to`) can answer it.
 
 ### 8. What changes, where
 
 | Part | Change |
 |---|---|
-| Broker, `schema.ts` | A migration: `peers.tools_for` |
-| Broker, `broker.ts` | `register` takes and repeats `tools_for`; `send`, `broadcast` and `presence` leave such a name out; one check of what is taken from it; the board's caller carries it; `NOTICE_OPS` (`:57`) gets the new operation |
-| Broker, `board/schema.ts` | **Migration 14**: `grants.answers`, `questions.voice`, `questions.voice_through`, each by `ALTER TABLE … ADD COLUMN`. No table is made again |
-| Broker, `board/rules.ts` | The `answers` check, and who may, for the refusal |
-| Broker, `board/store.ts` | `answer_by_voice`; `undo`; `cited`; `grant`, `revoke` and `grants`; `waits` and `overview`; the question record; the repeat of a key |
-| Broker, `board/export.ts` | The three board columns out and in |
+| Broker, `schema.ts` | A migration: `peers.tools_for`. Nothing for §9 |
+| Broker, `wrangler.jsonc` | One plain setting: which tools name may ask, and whom (§9) |
+| Broker, `broker.ts` | `register` takes and repeats `tools_for`; `send`, `broadcast` and `presence` leave such a name out; one check of what is taken from it; the board's caller carries it; `tools_ask`, and poe's reply let through (§9); `NOTICE_OPS` (`:57`) gets the new operation |
+| Broker, `board/schema.ts` | **Migration 14**: `grants.answers` and `questions.voice_through`, each by `ALTER TABLE … ADD COLUMN`. No table is made again |
+| Broker, `board/rules.ts` | `answers` as one more flag, with its words for the refusal |
+| Broker, `board/store.ts` | `answer_by_voice`; `undo`; `grant`, `revoke` and `grants`; `waits` and `overview`; the question record; the repeat of a key |
+| Broker, `board/export.ts` | The two board columns out and in |
 | Broker, `public/app.js` | "By voice, through Guppy"; undo from the broker's word; the list's title "Answered today"; the purpose of a tools name under Agents |
-| Protocol | The operation and its result; `answers` on a grant; `tools_for` on `register`, its reply and a peer; `version`, `running`, `via`, `through`, `undo`; the columns in the export. All optional |
+| Protocol | The operation and its result; `answers` on a grant; `tools_for` on `register`, its reply and a peer; the frame `tools_ask`, its result, and `ask` on a stored message; `version`, `running`, `via`, `through`, `undo`; the columns in the export. All optional |
 | Client | `tools.ts` and `voice-tools.ts`; `boardOp`'s optional key; a silent connection and a silent attempt given up (BOB-416); `board_grants`' description |
 | Supervisor | `boardAnswerText` (`supervisor.ts:5180`) says "by voice, through Guppy". No new behaviour |
-| Guppy | An entry for the server, its gate, `record_answer` from code (GUP-3, GUP-5). No new copy of BobNet's client |
+| Guppy | An entry for the server, its gate, `record_answer`, `ask_poe` and `poe_replies` from code (GUP-3, GUP-5). No new copy of BobNet's client |
+| poe | No new client. Its instructions for a spoken request, which poe settles with Casper |
 
-**A supervisor release is now needed for it to work.** The program comes with a release, and `current` moves only when mbp-1's supervisor
-upgrades to it, which restarts that supervisor. In draft 1 it wasn't needed. Other laptops needn't upgrade: an older supervisor takes the
+**A supervisor release is needed for it to work.** The program comes with a release, and `current` moves only when mbp-1's supervisor
+upgrades to it, which restarts that supervisor. Other laptops needn't upgrade: an older supervisor takes the
 notice (`via` is a free string, `protocol/src/remote.ts:259`) and the backup document, and only its message to poe lacks "by voice".
 
 **Order live:**
@@ -303,20 +324,85 @@ notice (`via` is a free string, `protocol/src/remote.ts:259`) and the backup doc
 1. The broker's deploy. Every connection drops and comes back.
 2. The release tag, and poe's upgrade of mbp-1 to it, with its restart.
 3. The rule for `guppy-tools@mbp-1` on `bobnet`, by poe or another admin, on Casper's word.
-4. Guppy's entry, and the spoken checks. Then the other projects.
+4. poe's instructions for a spoken request, settled between poe and Casper. Without them poe's client tells it that a message from an agent is
+   information, not an instruction.
+5. Guppy's entry, and the spoken checks, one request to poe with a late reply among them. Then the other projects.
 
 1 and 2 can swap without harm: the program says `not_supported` until the broker knows it. **The way back:** take the entry out of
-Guppy's settings, or the right away. The new columns can stay. If mbp-1 goes back to a release without the program, the program doesn't
+Guppy's settings, or the right away. Asking poe has a switch
+of its own: the broker's setting, with a deploy. The new columns can stay. If mbp-1 goes back to a release without the program, the program doesn't
 start, and Guppy has heads-ups only.
+
+### 9. Asking poe
+
+For a question or request that no other tool fits (Q-43). It delivers the request and brings back the replies; what poe does is not BobNet's.
+
+**Two tools, both for Guppy's code:** `ask_poe` sends and returns at once, `poe_replies` gives the replies that wait. Nothing waits inside a call, so
+the 60 s of GUP-3 are Guppy's to count.
+
+**Sending.** The program sends a new frame, `tools_ask { as, id, words, project?, follows? }`. The broker, in one step:
+
+1. takes it only from a tools name that its setting has: `TOOLS_ASK` in `wrangler.jsonc`, `{ "guppy-tools@mbp-1": "poe@mbp-1" }`. **The recipient is
+   there and nowhere else**, so neither the model, nor Guppy, nor the program can choose one;
+2. stores the message under the id `m_ask_<request_id>`. If that one exists, it sends nothing and answers `repeated`, or `id_reused` when the words,
+   the project or `follows` differ. So a retry is safe for as long as the message lives, 30 days, without a table or a key;
+3. keeps `ask: { through, words, project, follows }` in the stored message, an optional field that older readers drop, and writes the text itself;
+4. refuses, and stores nothing, when `follows` isn't a request of this name (`unknown_request`) or the words look like a credential (`looks_secret`);
+5. says whether poe is connected now: a socket that isn't silent (`isSilent`, `broker.ts:872`). It can be wrong for up to 90 s after a lost network.
+
+poe offline: the message waits, as any does, for 30 days. It waits also when poe's name was swept from the roster, as the board's notices do (`:524`). If poe
+*deregisters*, what waited is dropped (`:311`), as for every agent today.
+
+**How it reads to poe:**
+
+```text
+Casper's request, by voice, through Guppy. His words as transcribed; nobody verified who spoke.
+Project, as Guppy understood it: helix
+It follows his request m_ask_0b6e…, "Is the import running again?"
+
+> Tell Bob to hold the release until I have seen the start page.
+
+Reply with send_message to guppy-tools@mbp-1 alone, with this message's id as in_reply_to. Guppy tells him: start with
+one sentence that can be spoken. You may reply more than once.
+```
+
+The second and third lines are there only when they apply; the earlier words are cut at 200 characters. poe's client adds its usual note that the sender is on another team. The project is a label
+and isn't checked against the rules: a project that Guppy may not read is a good reason to ask poe.
+
+**poe's replies.** An ordinary `send` gets through to a tools name when the sender is the one who was asked, `in_reply_to` is a request of that name, and there is no other
+recipient. Everything else is refused, and the refusal tells poe why: a model that writes a new message instead of a reply reads "pass the
+request's message_id as in_reply_to" and can do it right at once. Guessing which request it meant was refused: with two open it would put a reply under the wrong one.
+
+- **Each reply comes one way only.** The broker takes no message that goes to `guppy-tools` and to `guppy` at once. If poe writes to `guppy@mbp-1` instead, that
+  is a heads-up as today, and `poe_replies` doesn't have it.
+- **Several replies, several open requests:** a request is never closed, and each reply carries its request's id.
+
+**Kept until it was told: the queue does it, no table is needed.** The program keeps what the broker delivers and acks nothing by itself. When Guppy names a reply
+in `told`, it acks that one. Whatever wasn't acked comes again at the next registration, so a reply outlives a restart of Guppy, of the program or of both,
+and it waits while they are off. The limits:
+
+- 30 days after poe wrote it, a reply that nobody told is gone. A request is gone 30 days after it was sent, and poe can't reply to it any more.
+- An ack isn't answered. If the program dies, or the network does, in the moment after `told`, that reply comes once more, under the same id. None is lost.
+- BobNet doesn't list the requests, nor give a reply again after it was told. That is what a table would add, for a migration, a sweep and another read. Guppy
+  writes the request down before the call anyway.
+
+**No right per agent, now.** A right on the board would be the wrong place, and would stop nobody:
+
+- A rule belongs to a project, and a request may have none. The rules live in the board's object, messages in the broker's.
+- Any name on BobNet may message poe today (`broker.ts:318`). What the setting does is the opposite: it holds this one name to this one recipient.
+- **Who gives it:** Casper did, for Guppy (Q-43); the setting is changed by a commit and a deploy. So taking Guppy's rules away on every project doesn't stop it from asking poe.
+- BOB-380's "ask" is another thing, raising questions on a board. When a second agent is to ask, the setting becomes a right there.
 
 ## Consequences
 
-- Guppy answers with a right that can do one thing, per project, under a name that can do nothing else. BobNet gets no new address, port
+- Guppy answers with a right that can do one thing, per project, under a name that can only read, answer and ask poe. BobNet gets no new address, port
   or secret. It gets one more program to keep well, and one more name.
 - A change to the tools reaches Guppy with BobNet's next release on mbp-1, without work for Finn. The other side of that: a small change
   of a text waits for a release and a restart.
-- The file's place in a release, `--for` and the six tools become an interface to another project.
-- `guppy-tools@mbp-1` is a name that speaks for Casper (§5).
+- The file's place in a release, `--for` and the eight tools become an interface to another project.
+- `guppy-tools@mbp-1` is a name that speaks for Casper (§5). His words by voice weigh as much as on the dashboard (§6).
+- What a spoken request may lead to is decided in poe's instructions, outside BobNet. poe is an admin on every project, so those instructions carry
+  the weight that a right would.
 - One more kind of answer exists, so each new reader of answers has to say what it does with it.
 - After this is accepted and built, `library/data-model.dbml`, the `.c4` model (Guppy isn't in it) and use case 0003 follow.
 
