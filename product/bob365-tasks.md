@@ -12,14 +12,14 @@ Guppy R2 and R4. Design: ADR 0023 and `architecture/bob365/` (Toad). Criteria ar
 | 3 | BOB-443 | undo, and what counts as a ruling | S | A | 442 |
 | 4 | BOB-444 | what the reads lack | S | B | 443 |
 | 5 | BOB-445 | the MCP program | M | B | 441, 442, 444 |
-| 6 | BOB-416 | give up a silent connection (slotted) | S | B | |
+| 6 | BOB-416 | back within 2 minutes of a silent connection or attempt (slotted; ADR test 13) | S | B | |
 | 7 | BOB-446 | "by voice" and Undo on the dashboard | S | C | 443, 444 |
 | 8 | BOB-447 | poe's line and `board_grants` text | S | C | 442 |
 | 9 | BOB-262 | a ruling says its answer changed (slotted; only with 24 h) | S | C | 443 |
 | 10 | BOB-448 | library and README Security | S | beside C | 442 |
 | 11 | BOB-449 | live | S | Live | all but 262 |
 
-Task 5's silent-broker test needs task 6; both are Build B. A review by an agent that didn't build
+Task 5's silent-broker test and task 6's test 13 need each other's code; both are Build B. A review by an agent that didn't build
 comes after C. BOB-262 is not among task 11's dependencies, so leaving it out changes nothing there.
 
 ## Criteria that follow open questions
