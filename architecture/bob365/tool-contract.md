@@ -6,8 +6,8 @@ Toad, 2026-12-28, for BOB-365. Draft 3; nothing is built. For Finn (GUP-3) to bu
 | Part | Agreed with Finn |
 | --- | --- |
 | The six tools and "Starting it" | **Yes**, 2026-12-28 (`m_e443cda7`), as draft 2 had them |
-| **"Asking poe": `ask_poe` and `poe_replies`** | **Not yet.** Built on Finn's eight needs; Mario takes it to Finn |
-| What draft 3 took out of `record_answer` | Not yet; it is less work for Guppy |
+| "Asking poe": `ask_poe` and `poe_replies` | **Yes**, 2026-12-28 (`m_012206f0`), with both limits: 30 days, and a told reply that may come once more |
+| What draft 3 took out of `record_answer` | **Yes**, the same |
 
 **Changed since draft 2:**
 
