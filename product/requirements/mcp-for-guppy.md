@@ -10,8 +10,19 @@ Through MCP tools BobNet exposes:
 1. Guppy reads each project's state: releases and features with progress, what runs now, what
    happened lately, what waits on Casper.
 2. Guppy records his answer to a board question, or an action done, marked "by voice". He can undo
-   it from the dashboard.
+   it from the dashboard: for 24 hours (recommended in Q-43, not yet answered).
 3. A right that allows only that, per project, which can be taken away.
+
+## How it is met (ADR 0023; proposed)
+
+- The tools are a program that BobNet installs with its release and Guppy starts over stdio, like any
+  MCP server. Nothing new is reachable from outside the Mac, and it takes a supervisor release.
+- Guppy has two names. `guppy-tools` reads and answers, and the broker refuses it everything else,
+  messages included. `guppy` keeps heads-ups and can still message an agent, but can't answer. A
+  project given to Guppy is a rule for each.
+- Whether a voice answer accepts gated work is Q-44 (recommended: a level he grants per project,
+  never from a locked phone). The credential is Q-45 (recommended: this Mac's).
+- Tasks and where the design falls short: `product/bob365-tasks.md`.
 
 ## Not in this release
 
