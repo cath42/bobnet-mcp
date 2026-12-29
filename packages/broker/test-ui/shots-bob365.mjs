@@ -107,7 +107,8 @@ const small = (at) => [...document.querySelectorAll(`${at} :is(a, button, summar
   return hit(0) && (r.height >= 43.5 || (hit(-20) && hit(20))) ? [] : [`"${el.textContent.slice(0, 40)}" ${Math.round(r.width)}×${Math.round(r.height)}`];
 });
 await mkdir(out, { recursive: true });
-for (const [width, height] of [[390, 844], [1440, 900]]) {
+// Both widths at once.
+await Promise.all([[390, 844], [1440, 900]].map(async ([width, height]) => {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: width < 1200, isMobile: width < 1200, deviceScaleFactor: width === 390 ? 2 : 1, timezoneId: Intl.DateTimeFormat().resolvedOptions().timeZone });
   const page = await context.newPage();
   page.on("pageerror", (e) => fail("page error", width, e.message));
@@ -153,7 +154,7 @@ for (const [width, height] of [[390, 844], [1440, 900]]) {
   await has(".crit-list", "you took this answer back and gave another 29 Dec 09:00");
   await done("ruling", ".crit-list");
   await context.close();
-}
+}));
 await browser.close();
 server.close();
 console.log(bad ? `${bad} problems` : "OK");
