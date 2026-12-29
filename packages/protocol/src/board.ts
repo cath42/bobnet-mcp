@@ -930,11 +930,18 @@ export interface CriterionRecord {
 /**
  * One act on a criterion on Casper's ruling (ADR 0018). `words` is his: the words cited, or a cited
  * question's answer, or a done action's note ("done" without one). `where` and `when` are a quote's.
+ * A cited answer is the one the act was made on, also after he took it back (ADR 0023 §4; BOB-262): `answer`
+ * then says when he did, and `words` is what he had said, which is no longer his word.
  */
 export interface CriterionRuling {
   act: "check" | "uncheck" | "ungate" | "drop" | "move";
   ref: string | null;
   words: string;
+  /**
+   * Set once the cited answer was undone; absent while it stands, on a quote, and from an older broker. `again_at`: when the
+   * answer that the question has now was given, also when it says the same; absent while the question is open or withdrawn.
+   */
+  answer?: { undone_at: string; again_at?: string };
   where: string | null;
   when: string | null;
   by: string;

@@ -412,8 +412,15 @@ describe("undo of a voice answer (ADR 0023 §4, §7 test 6; BOB-443 AC 1)", () =
     for (const c of [mario, picard]) expect((await c.next(deliver)).msg.body.split("\n")).toContain(line);
     const json = JSON.parse((await poe.next(deliver)).msg.body) as BoardAnswerEvent;
     expect(json).toMatchObject({ state: "withdrawn", ref: "Q-1", ticked: ["LAND-1 AC 1", "LAND-2 AC 1"] });
-    const item = (await op(o, { op: "get", project: "helix", ref: "LAND-1" })).item!;
-    expect(item.criteria[0]).toMatchObject({ n: 1, state: "checked" });
+    const first = async (ref: string) => (await op(o, { op: "get", project: "helix", ref })).item!.criteria[0]!;
+    // They stay ticked, each saying on its ruling that the answer was undone, until somebody unticks them (BOB-262 AC 2).
+    const undoneAt = (await history(o)).at(-1)!.at;
+    expect(await first("LAND-1")).toMatchObject({ n: 1, state: "checked", rulings: [{ act: "check", ref: "Q-1", words: "As I said", answer: { undone_at: undoneAt } }] });
+    // The moved one's acts are on the criterion that it came from.
+    expect(await first("LAND-2")).toMatchObject({ n: 1, state: "checked", moved_from: "LAND-1 ac #3", rulings: [] });
+    await op(o, { op: "criteria", project: "helix", ref: "LAND-1", change: { action: "uncheck", n: 1, reason: "He took the answer back" } });
+    expect(await first("LAND-1")).toMatchObject({ n: 1, state: "open" });
+    expect(await first("LAND-2")).toMatchObject({ n: 1, state: "checked" });
 
     // Answered and undone again: what was ticked on the first answer isn't named as ticked on the second.
     const typed = await op(o, { op: "answer_question", project: "helix", ref: "Q-1", key: "B" });
@@ -441,6 +448,101 @@ describe("a voice answer as a ruling (ADR 0023 §6, §7 test 7; BOB-443 AC 2)", 
     expect(await refusal(tick(2, "A-1"))).toMatchObject({ code: "invalid", message: "A-1 is open: only an answered question or a done action is a ruling" });
     // The answer given while the right was there still serves for another criterion.
     await expect(tick(2, "Q-1")).resolves.toMatchObject({ ref: "LAND-1" });
+  });
+});
+
+describe("a ruling whose cited answer was undone or given again (ADR 0023 §4; BOB-262 AC 1)", () => {
+  const later = (ms: number) => vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + ms });
+  const gated = (n: number) => Array.from({ length: n }, (_, i) => ({ text: `Casper accepts ${i + 1}`, casper_gate: true }));
+  const rulings = async (o: Client) => (await op(o, { op: "get", project: "helix", ref: "LAND-1" })).item!.criteria.map((c) => c.rulings!);
+  const lastAt = async (o: Client, ref = "Q-1") => (await history(o, ref)).at(-1)!.at;
+
+  it("says when it was undone and when it was given again, keeps what he had said, and never shows the answer of now; the same after an export and an import", async () => {
+    const { o, picard, g } = await helix();
+    await op(o, { op: "create", project: "helix", kind: "feature", type: "increment", title: "Tour", criteria: gated(3) });
+    const tick = (n: number, ruling: object) => op(picard, { op: "criteria", project: "helix", ref: "LAND-1", change: { action: "check", n, evidence: "his answer", ruling } } as never, "Picard");
+    const say = async (key: string, words: string) => (await voice(g, { project: "helix", ref: "Q-1", key, words, version: (await read(o)).version! })) as Recorded;
+
+    // While the answer stands: his words, and nothing more.
+    const one = await say("A", "The tour");
+    await tick(1, { ref: "Q-1" });
+    await tick(2, { words: "Two is fine", where: "a call", when: "today" });
+    const stands = { act: "check", ref: "Q-1", words: "The tour", where: null, when: null, by: "Picard@mbp-1", at: expect.any(String) };
+    expect((await rulings(o))[0]).toEqual([stands]);
+
+    // Undone, hours later: the words he had said, never "done", and when he took them back. The criterion stays ticked.
+    later(3 * 60 * 60 * 1000);
+    await op(o, { op: "undo", project: "helix", seq: one.seq });
+    const undone = await lastAt(o);
+    expect(undone).not.toBe(one.recorded.at);
+    expect((await read(o)).state).toBe("open");
+    expect((await rulings(o))[0]).toEqual([{ ...stands, answer: { undone_at: undone } }]);
+    expect((await op(o, { op: "get", project: "helix", ref: "LAND-1" })).item!.criteria[0]).toMatchObject({ state: "checked" });
+    // A quote isn't an answer on the board: it never has the field.
+    expect((await rulings(o))[1]).toEqual([{ act: "check", ref: null, words: "Two is fine", where: "a call", when: "today", by: "Picard@mbp-1", at: expect.any(String) }]);
+
+    // Given again, with other words: still what he had said then, with when he answered again. An act on the new answer has its words.
+    later(60_000);
+    const two = await op(o, { op: "answer_question", project: "helix", ref: "Q-1", key: "B", words: "No tour after all" });
+    const again = await lastAt(o);
+    expect((await rulings(o))[0]).toEqual([{ ...stands, answer: { undone_at: undone, again_at: again } }]);
+    await tick(3, { ref: "Q-1" });
+    expect((await rulings(o))[2]).toEqual([{ ...stands, words: "No tour after all" }]);
+
+    // Undone again: no answer stands, so none was given again; each ruling has the undo of its own answer.
+    later(60_000);
+    await op(o, { op: "undo", project: "helix", seq: two.seq });
+    const undone2 = await lastAt(o);
+    expect(await rulings(o)).toMatchObject([[{ words: "The tour", answer: { undone_at: undone } }], [{ words: "Two is fine" }], [{ words: "No tour after all", answer: { undone_at: undone2 } }]]);
+    expect((await rulings(o))[0]![0]!.answer).not.toHaveProperty("again_at");
+
+    // Given again with the very same words: it is another answer all the same.
+    later(60_000);
+    const three = await say("A", "The tour");
+    const all = await rulings(o);
+    expect(all).toMatchObject([[{ words: "The tour", answer: { undone_at: undone, again_at: three.recorded.at } }], [{}], [{ words: "No tour after all", answer: { undone_at: undone2, again_at: three.recorded.at } }]]);
+    for (const r of all.flat()) expect(typeof r.words).toBe("string");
+
+    // Exported and imported: the events come over in their order, and each ruling reads the same.
+    const by = { kind: "owner", email: "owner@example.com" } as const;
+    const doc = await exportDoc(board(), by);
+    await reset();
+    expect(await importDoc(board(), by, doc)).toMatchObject({ ok: true });
+    expect(await rulings(await Client.open(await ownerToken(), { origin: ORIGIN }))).toEqual(all);
+  });
+
+  it("an undone done mark and an undone pick keep what they were; an option's text edited since isn't shown as his pick; withdrawn after the undo is undone, not given again", async () => {
+    const { o, picard } = await helix();
+    await op(o, { op: "create", project: "helix", kind: "feature", type: "increment", title: "Tour", criteria: gated(2) });
+    const act = (change: object) => op(picard, { op: "criteria", project: "helix", ref: "LAND-1", change } as never, "Picard");
+    const pick = await op(o, { op: "answer_question", project: "helix", ref: "Q-1", key: "A" });
+    const mark = await op(o, { op: "mark_done", project: "helix", ref: "A-1" });
+    await act({ action: "check", n: 1, evidence: "his pick", ruling: { ref: "Q-1" } });
+    await act({ action: "check", n: 2, evidence: "his mark", ruling: { ref: "A-1" } });
+    await act({ action: "uncheck", n: 2, reason: "not yet", ruling: { ref: "A-1" } });
+    expect(await rulings(o)).toMatchObject([[{ ref: "Q-1", words: "A: The guided tour" }], [{ act: "check", ref: "A-1", words: "done" }, { act: "uncheck", ref: "A-1", words: "done" }]]);
+    for (const r of (await rulings(o)).flat()) expect(r).not.toHaveProperty("answer");
+
+    await op(o, { op: "undo", project: "helix", seq: pick.seq });
+    const undone = await lastAt(o);
+    await op(o, { op: "undo", project: "helix", seq: mark.seq });
+    const unmarked = await lastAt(o, "A-1");
+    // The pick as it was, and a mark without a note is still "done": the field says that neither is his word now.
+    expect(await rulings(o)).toEqual([
+      [expect.objectContaining({ words: "A: The guided tour", answer: { undone_at: undone } })],
+      [expect.objectContaining({ act: "check", words: "done", answer: { undone_at: unmarked } }), expect.objectContaining({ act: "uncheck", words: "done", answer: { undone_at: unmarked } })],
+    ]);
+
+    // The option now says something he never picked: the key alone.
+    await op(picard, { op: "edit_question", project: "helix", ref: "Q-1", set: { options: [{ key: "A", text: "No tour at all" }, { key: "B", text: "None" }] } }, "Picard");
+    expect((await rulings(o))[0]).toEqual([expect.objectContaining({ words: "A", answer: { undone_at: undone } })]);
+    // He picks B: what stands now is never shown on the act made on A.
+    await op(o, { op: "answer_question", project: "helix", ref: "Q-1", key: "B" });
+    expect((await rulings(o))[0]).toEqual([expect.objectContaining({ words: "A", answer: { undone_at: undone, again_at: await lastAt(o) } })]);
+
+    await op(picard, { op: "withdraw", project: "helix", ref: "A-1", reason: "No longer needed" }, "Picard");
+    expect((await read(o, "A-1")).state).toBe("withdrawn");
+    expect((await rulings(o))[1]![0]).toEqual(expect.objectContaining({ words: "done", answer: { undone_at: unmarked } }));
   });
 });
 

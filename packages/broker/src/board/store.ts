@@ -2362,18 +2362,64 @@ export class BoardStore {
     return "done";
   }
 
-  /** The acts on a criterion on Casper's ruling, oldest first, each with his words (ADR 0018). */
+  /**
+   * The acts on a criterion on Casper's ruling, oldest first, each with his words (ADR 0018). A cited question's are those of
+   * the answer the act was made on, with what became of it when it no longer stands (ADR 0023 §4; BOB-262).
+   */
   private rulingsOf(criterion: number): CriterionRuling[] {
     return this.sql
-      .exec<{ act: RulingAct; question: number | null; words: string | null; said_where: string | null; said_when: string | null; by: string; at: string }>(
-        "SELECT act, question, words, said_where, said_when, by, at FROM criterion_rulings WHERE criterion = ? ORDER BY pk",
+      .exec<{ act: RulingAct; question: number | null; words: string | null; said_where: string | null; said_when: string | null; by: string; at: string; event: number }>(
+        "SELECT act, question, words, said_where, said_when, by, at, event FROM criterion_rulings WHERE criterion = ? ORDER BY pk",
         criterion,
       )
       .toArray()
       .map((r) => {
         const q = r.question === null ? null : this.questionRow(r.question);
-        return { act: r.act, ref: q?.ref ?? null, words: q ? this.saidIn(q) : r.words!, where: r.said_where, when: r.said_when, by: r.by, at: r.at };
+        const cited = q ? this.citedAnswer(q, r.event) : null;
+        return {
+          act: r.act,
+          ref: q?.ref ?? null,
+          words: cited?.words ?? r.words!,
+          ...(cited?.answer ? { answer: cited.answer } : {}),
+          where: r.said_where,
+          when: r.said_when,
+          by: r.by,
+          at: r.at,
+        };
       });
+  }
+
+  /**
+   * What a cited question had said when the act `act` was made on it, and what became of that answer. The answer is the newest on
+   * the question before the act, as `tickedOn` reads it. While it is the question's last word, the words are the question's own.
+   * Once he took it back they are that event's, never what the question says now, and `answer` has when he did, and when he
+   * answered again. A question that came over without events reads as it is.
+   */
+  private citedAnswer(q: QuestionRow, act: number): Pick<CriterionRuling, "words" | "answer"> {
+    const cited = this.sql
+      .exec<{ seq: number | null }>(`SELECT max(seq) AS seq FROM events WHERE tbl = 'questions' AND pk = ? AND op IN (${ANSWER_OPS}) AND op != 'undo' AND seq < ?`, q.pk, act)
+      .one().seq;
+    const last = this.lastWord(q.pk);
+    if (cited === null || last === cited) return { words: this.saidIn(q) };
+    const undone = this.sql.exec<{ at: string }>("SELECT at FROM events WHERE undo_of = ? ORDER BY seq LIMIT 1", cited).toArray()[0];
+    if (!undone) return { words: this.saidIn(q) };
+    const now = this.sql.exec<{ at: string; op: string }>("SELECT at, op FROM events WHERE seq = ?", last).one();
+    return { words: this.saidThen(q, cited), answer: { undone_at: undone.at, ...(now.op === "undo" ? {} : { again_at: now.at }) } };
+  }
+
+  /** His words in the answer the event `answer` gave a question, as `saidIn` says them, read from the event: the question has them no more. */
+  private saidThen(q: QuestionRow, answer: number): string {
+    const set = (field: string) => this.sql.exec<{ new: string | null }>("SELECT new FROM event_changes WHERE event = ? AND field = ?", answer, field).toArray()[0]?.new ?? null;
+    const words = set("answer_words");
+    if (words !== null) return words;
+    const key = set("answer_key");
+    if (key === null) return "done";
+    // An option's text edited since isn't what he picked: the key alone.
+    const edited = this.sql
+      .exec("SELECT 1 FROM events e JOIN event_changes c ON c.event = e.seq WHERE e.tbl = 'questions' AND e.pk = ? AND e.seq > ? AND c.field = ? LIMIT 1", q.pk, answer, `option ${key}`)
+      .toArray().length;
+    const o = edited ? undefined : this.sql.exec<{ text: string }>("SELECT text FROM question_options WHERE question = ? AND key = ?", q.pk, key).toArray()[0];
+    return o ? `${key}: ${o.text}` : key;
   }
 
   /** "LAND-258 ac #3", as events name it, or "LAND-258 AC 3", as messages do. */
