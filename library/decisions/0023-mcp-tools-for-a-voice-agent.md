@@ -180,7 +180,12 @@ is under 100 MB.
   a Guppy that may read none.
 - **A retry:** `BrokerConnection.boardOp` takes an optional key, and the tool passes Guppy's `request_id`. The board's own once-per-key
   rule does the rest. For this operation a repeat also says `repeated`, and `stands`: whether the answer is still the last word on
-  that question. The program compares the reply with what was sent, and answers `id_reused` when they differ.
+  that question. **The broker compares** the call with the one it kept, and answers `id_reused` when they differ; the program compares nothing (as built,
+  BOB-442: `voiceAgain`, `board/store.ts:1832`).
+  - Every argument counts: `project`, `ref`, `key`, `words`, and `version` too. So a retry sends the version of the first call, not a newer one.
+  - A refusal that is a result is kept under the id as well, and a repeat gives it with the question as it was then. A new try after a new read-back
+    needs a new id. An error, such as `forbidden`, isn't kept: a retry is judged anew.
+  - A repeat is looked up before the right. An id that was used gives its first result also after the right was taken away; it writes nothing.
 - **All of that outlives a restart of the program.** The key is on the board, for 24 hours, under the name `guppy-tools@mbp-1`, and the
   program keeps nothing. To retry after a restart of the brain, Guppy must have written the id and the arguments down before the first call.
 - A tool answers within 8 s, whatever the connection does (a board operation may wait for 60 s by itself). A write without an answer
@@ -386,6 +391,9 @@ in `told`, it acks that one. Whatever wasn't acked comes again at the next regis
 and it waits while they are off. The limits:
 
 - 30 days after poe wrote it, a reply that nobody told is gone. A request is gone 30 days after it was sent, and poe can't reply to it any more.
+- **Sooner, when the program has been off for 30 days without a break:** the broker then sweeps its name from the roster, as every agent's, with all that waits for
+  it (`alarm`, `broker.ts:1037`). A reply that poe wrote on day 20 of that is gone on day 30. The same goes for a request that waits for poe, when poe is
+  off that long. It stays so: every request that Guppy sent before is gone by then too, and an exception in the sweep for one name isn't worth it.
 - An ack isn't answered. If the program dies, or the network does, in the moment after `told`, that reply comes once more, under the same id. None is lost.
 - BobNet doesn't list the requests, nor give a reply again after it was told. That is what a table would add, for a migration, a sweep and another read. Guppy
   writes the request down before the call anyway.

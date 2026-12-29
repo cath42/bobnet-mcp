@@ -8,6 +8,7 @@ Toad, 2026-12-28, for BOB-365. Draft 3; nothing is built. For Finn (GUP-3) to bu
 | The six tools and "Starting it" | **Yes**, 2026-12-28 (`m_e443cda7`), as draft 2 had them |
 | "Asking poe": `ask_poe` and `poe_replies` | **Yes**, 2026-12-28 (`m_012206f0`), with both limits: 30 days, and a told reply that may come once more |
 | What draft 3 took out of `record_answer` | **Yes**, the same |
+| The 30 days of a reply, corrected after that: sooner when the program was off for 30 days (`poe_replies`) | Not yet |
 
 **Changed since draft 2:**
 
@@ -412,7 +413,8 @@ Input: `{ told?: string[] }`: the `id`s of replies that he was told, at most 50.
 - **A request stays open.** poe may reply more than once; each reply is an entry of its own with the same `request_id`. Any number of requests can be open.
 - **`text` is whole, never cut**, so there is no mark for it: at most 16,384 characters, which is BobNet's limit for a message. It may have Markdown.
 - **At most 10 replies a call**, fewer when they are long (about 32 KB, but always at least one). `more` says how many are left; they come when these were told.
-- **A reply stays until you say that it was told**, whatever was restarted, and it waits while Guppy or the program is off. The end is 30 days after poe wrote it.
+- **A reply stays until you say that it was told**, whatever was restarted, and it waits while Guppy or the program is off. The end is 30 days after poe wrote it,
+  or sooner: when the program has been off for 30 days without a break, all replies that wait are gone, also one that poe wrote last week.
 - **In a rare case a told reply comes once more**, with the same `id`: when the program or the network died in the moment after `told`. None is lost. Keep the ids you
   told if it would matter.
 - **`unreachable`:** not connected now. Nothing is lost; call again, with the same `told`.
@@ -449,7 +451,7 @@ For asking poe:
 | 2 | `request_id`, his words, an optional project; a safe retry | Yes, for 30 days |
 | 3 | A reference to an earlier request | `follows`; poe sees the earlier request and the start of its words |
 | 4 | More than one reply | A request is never closed |
-| 5 | Kept until it was told, over any restart | `told`. Two limits: 30 days, and in a rare case a reply comes once more |
+| 5 | Kept until it was told, over any restart | `told`. Two limits: 30 days (sooner when the program was off for 30 days), and in a rare case a reply comes once more |
 | 6 | Whether poe is connected | `poe_connected` |
 | 7 | Id, request, time, text, whether it was cut | All but the last: the text is never cut |
 | 8 | One way only, and a new message instead of a reply | The table under `poe_replies`: BobNet refuses such a message and tells poe how |
