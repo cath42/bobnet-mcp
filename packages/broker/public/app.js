@@ -2312,14 +2312,14 @@ function holdNeeds() {
     if (named) named.y = window.scrollY;
   };
 }
-/** The named ask's events, "<project>/<ref>" → oldest first; `askAt`: which ask was read, and with which read of what waits. */
+/** The named ask's events, "<project>/<ref>" → oldest first; `askRead`: which ask was read, and with which read of what waits. */
 const askEvents = new Map();
-let askAt = null;
+let askRead = { id: null, waits: null };
 /** Its record as the board has it now, with its events. Where that can't be read, the card has the record alone. */
 async function loadAsk(key, ref) {
-  const id = `${key}/${ref}`, at = `${id} ${ov.at}`;
-  if (askAt === at) return;
-  askAt = at;
+  const id = `${key}/${ref}`;
+  if (askRead.id === id && askRead.waits === ov.waits) return;
+  askRead = { id, waits: ov.waits };
   try {
     const got = await boardOp({ op: "get", project: key, ref, history: true });
     if (!got.question) throw new Error(`${ref} isn't on the board`);
