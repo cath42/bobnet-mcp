@@ -14,7 +14,8 @@ BOB-449, after a review by an agent that didn't build.
 
 Beside the scope, for Guppy's design (poe asked): the tool contract's draft 5, ab8ced8 (BOB-457 AC 3).
 
-PEACH_LINE
+Mario read every diff and looked at the screenshots: no findings. Peach accepted all four tasks, 8 of 8 criteria, and BOB-457 AC 3 beside them.
+BOB-365's own seven criteria stay open for the review and the real spoken checks.
 
 ## Decided on the way
 
@@ -27,7 +28,7 @@ PEACH_LINE
 
 - BOB-457 AC 2 (Luigi, before BOB-449): the figures test starts the program with the entry's two settings. Node writes the compile cache only when a
   program ends, so the test must measure the second start.
-- For Peach with it: the program started right after a release stays 30 to 40 MB larger until it is started again. The aim holds as worded.
+- The program started right after a release stays 30 to 40 MB larger until it is started again. Peach keeps the aim as worded.
 - Finn gets a word when mbp-1 runs the release. The first real `record_answer` and `ask_poe` are Casper's own.
 - The first land of BOB-446 failed on ubu1 on `test/board-scale.test.ts` (266 ms against 250) while helix used that laptop. Nothing of this build
   caused it. A land can't be kept off a laptop yet (BOB-454).
