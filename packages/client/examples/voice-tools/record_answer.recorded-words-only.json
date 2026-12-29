@@ -1,0 +1,18 @@
+{
+  "status": "recorded",
+  "recorded": {
+    "project": "bobnet",
+    "ref": "Q-77",
+    "kind": "question",
+    "option": null,
+    "option_text": null,
+    "words": "Leave it out, but tell me before you plan the one after.",
+    "at": "2026-12-28T21:15:40.004Z",
+    "via": "voice",
+    "through": "Guppy",
+    "by": "guppy-tools@mbp-1"
+  },
+  "undo_until": "2026-12-29T21:15:40.004Z",
+  "repeated": false,
+  "stands": true
+}

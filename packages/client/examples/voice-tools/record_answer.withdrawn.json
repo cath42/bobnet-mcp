@@ -1,0 +1,38 @@
+{
+  "status": "withdrawn",
+  "message": "Q-398 was withdrawn.",
+  "item": {
+    "project": "helix",
+    "project_name": "Helix",
+    "ref": "Q-398",
+    "kind": "question",
+    "version": "51290",
+    "state": "withdrawn",
+    "text": "The import reads the old address book once a night and matches people by e-mail address. About one in fifty has none, or shares one with somebody else in the family, so the match isn't sure. We can keep both entries and mark them, we can join them when name and phone number are the same, or we can ask you about each one. Which should it be?",
+    "context": "The list of doubles from last night is in the feature's notes.",
+    "options": [
+      {
+        "key": "A",
+        "text": "Join two entries when the name and the phone number are the same, keep the older one's notes, and write each joined pair in a list that you can go through later",
+        "recommended": true
+      },
+      {
+        "key": "B",
+        "text": "Keep both, marked",
+        "recommended": false
+      },
+      {
+        "key": "C",
+        "text": "Ask about each",
+        "recommended": false
+      }
+    ],
+    "asked_by": "Riker@mbp-1",
+    "asked_at": "2026-12-25T08:05:00.000Z",
+    "age": "3 days",
+    "holds": [],
+    "holds_work": false,
+    "urgent": false,
+    "answer": null
+  }
+}

@@ -1,0 +1,120 @@
+{
+  "status": "ok",
+  "projects": [
+    {
+      "project": "helix",
+      "name": "Helix",
+      "release": {
+        "ref": "R4",
+        "title": "Onboarding",
+        "features_done": 5,
+        "features_total": 8
+      },
+      "open": [
+        {
+          "ref": "LAND-311",
+          "title": "Start page",
+          "tasks_done": 3,
+          "tasks_total": 6,
+          "step": "build 2"
+        },
+        {
+          "ref": "LAND-315",
+          "title": "Welcome message",
+          "tasks_done": 4,
+          "tasks_total": 4,
+          "step": null
+        }
+      ],
+      "next": {
+        "ref": "LAND-320",
+        "title": "Invite a colleague"
+      },
+      "waiting": 5,
+      "features": [
+        {
+          "ref": "LAND-311",
+          "title": "Start page",
+          "state": "In Progress",
+          "tasks_done": 3,
+          "tasks_total": 6
+        },
+        {
+          "ref": "LAND-315",
+          "title": "Welcome message",
+          "state": "In Review",
+          "tasks_done": 4,
+          "tasks_total": 4
+        },
+        {
+          "ref": "LAND-320",
+          "title": "Invite a colleague",
+          "state": "Ready",
+          "tasks_done": 0,
+          "tasks_total": 5
+        },
+        {
+          "ref": "LAND-309",
+          "title": "Sign-in by link",
+          "state": "Done",
+          "tasks_done": 7,
+          "tasks_total": 7
+        },
+        {
+          "ref": "LAND-308",
+          "title": "A name and a picture",
+          "state": "Done",
+          "tasks_done": 3,
+          "tasks_total": 3
+        },
+        {
+          "ref": "LAND-306",
+          "title": "Choose a language",
+          "state": "Done",
+          "tasks_done": 2,
+          "tasks_total": 2
+        },
+        {
+          "ref": "LAND-304",
+          "title": "The first project",
+          "state": "Done",
+          "tasks_done": 5,
+          "tasks_total": 5
+        },
+        {
+          "ref": "LAND-301",
+          "title": "Create an account",
+          "state": "Done",
+          "tasks_done": 6,
+          "tasks_total": 6
+        }
+      ],
+      "features_more": 0,
+      "releases": [
+        {
+          "ref": "R4",
+          "title": "Onboarding",
+          "features_done": 5,
+          "features_total": 8,
+          "state": "open"
+        },
+        {
+          "ref": "R5",
+          "title": "Sharing",
+          "state": "planned",
+          "features_done": 0,
+          "features_total": 6
+        },
+        {
+          "ref": "R3",
+          "title": "Import",
+          "state": "closed",
+          "features_done": 9,
+          "features_total": 9
+        }
+      ],
+      "releases_more": 0
+    }
+  ],
+  "more": 0
+}

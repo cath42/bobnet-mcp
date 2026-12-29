@@ -1,0 +1,51 @@
+{
+  "status": "ok",
+  "total": 2,
+  "items": [
+    {
+      "project": "bobnet",
+      "project_name": "BobNet",
+      "ref": "Q-77",
+      "kind": "question",
+      "version": "8841",
+      "text": "May the next release leave out the calendar view?",
+      "options": [
+        {
+          "key": "yes",
+          "text": "Leave it out, and plan it for the release after",
+          "recommended": true
+        },
+        {
+          "key": "no",
+          "text": "Wait for it",
+          "recommended": false
+        }
+      ],
+      "asked_by": "Mario@mbp-1",
+      "asked_at": "2026-12-26T12:15:00.000Z",
+      "age": "2 days",
+      "holds": [
+        "release R12"
+      ],
+      "holds_work": true,
+      "urgent": false
+    },
+    {
+      "project": "bobnet",
+      "project_name": "BobNet",
+      "ref": "A-9",
+      "kind": "action",
+      "version": "8790",
+      "text": "Allow notifications for BobNet on the tablet.",
+      "options": [],
+      "asked_by": "Mario@mbp-1",
+      "asked_at": "2026-12-27T15:30:00.000Z",
+      "age": "29 h",
+      "holds": [],
+      "holds_work": false,
+      "urgent": true
+    }
+  ],
+  "more": 0,
+  "elsewhere": 0
+}

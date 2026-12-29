@@ -1,0 +1,18 @@
+{
+  "status": "ok",
+  "total": 1,
+  "items": [
+    {
+      "project": "bobnet",
+      "agent": "Luigi",
+      "role": "engineer",
+      "laptop": "ubu1",
+      "on": "BOB-501",
+      "on_title": "A week at a glance",
+      "step": "build A",
+      "since": "2026-12-28T20:58:00.000Z",
+      "age": "16 min"
+    }
+  ],
+  "more": 0
+}

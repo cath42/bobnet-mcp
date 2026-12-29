@@ -1,0 +1,32 @@
+{
+  "status": "already_answered",
+  "message": "A-31 was marked done already, on the dashboard.",
+  "item": {
+    "project": "helix",
+    "project_name": "Helix",
+    "ref": "A-31",
+    "kind": "action",
+    "version": "51188",
+    "state": "done",
+    "text": "Install the test build on your phone and open it once.",
+    "context": null,
+    "options": [],
+    "asked_by": "Bob@mbp-1",
+    "asked_at": "2026-12-28T09:40:00.000Z",
+    "age": "11 h",
+    "holds": [
+      "LAND-309"
+    ],
+    "holds_work": true,
+    "urgent": true,
+    "answer": {
+      "option": null,
+      "option_text": null,
+      "words": null,
+      "at": "2026-12-28T18:20:00.000Z",
+      "via": "dashboard",
+      "through": null,
+      "undo_until": null
+    }
+  }
+}

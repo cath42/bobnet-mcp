@@ -1,0 +1,57 @@
+{
+  "status": "ok",
+  "since": "2026-12-27T21:14:00.000Z",
+  "projects": [
+    {
+      "project": "helix",
+      "name": "Helix",
+      "features_done": [
+        {
+          "ref": "LAND-309",
+          "title": "Sign-in by link",
+          "at": "2026-12-28T15:11:00.000Z"
+        }
+      ],
+      "sessions_closed": [
+        {
+          "on": "LAND-311",
+          "step": "build 1",
+          "summary": "The page and its tests are there; the tour can be left at each step and picked up again later. Two small things from the review are fixed, and the third is a t…",
+          "at": "2026-12-28T18:55:00.000Z"
+        },
+        {
+          "on": "LAND-309",
+          "step": "review 2",
+          "summary": "No findings",
+          "at": "2026-12-28T15:02:00.000Z"
+        },
+        {
+          "on": "LAND-309",
+          "step": "build 3",
+          "summary": "The link works on the phone too",
+          "at": "2026-12-28T13:47:00.000Z"
+        }
+      ],
+      "releases_closed": [],
+      "lands": 6,
+      "stuck": [
+        {
+          "what": "a run failed",
+          "who": "Riker",
+          "on": "LAND-311",
+          "at": "2026-12-28T20:31:00.000Z"
+        },
+        {
+          "what": "the CI run \"test\" failed",
+          "who": null,
+          "on": null,
+          "at": "2026-12-28T19:05:00.000Z"
+        }
+      ],
+      "more": 4
+    }
+  ],
+  "quiet": [
+    "bobnet"
+  ]
+}

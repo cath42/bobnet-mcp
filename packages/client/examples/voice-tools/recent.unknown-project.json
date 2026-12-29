@@ -1,0 +1,14 @@
+{
+  "status": "unknown_project",
+  "message": "No project \"land\" that Guppy may read.",
+  "projects": [
+    {
+      "key": "bobnet",
+      "name": "BobNet"
+    },
+    {
+      "key": "helix",
+      "name": "Helix"
+    }
+  ]
+}

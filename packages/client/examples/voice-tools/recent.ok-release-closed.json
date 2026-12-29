@@ -1,0 +1,23 @@
+{
+  "status": "ok",
+  "since": "2026-12-27T21:14:00.000Z",
+  "projects": [
+    {
+      "project": "bobnet",
+      "name": "BobNet",
+      "features_done": [],
+      "sessions_closed": [],
+      "releases_closed": [
+        {
+          "ref": "R11",
+          "title": "By voice",
+          "at": "2026-12-28T08:20:00.000Z"
+        }
+      ],
+      "lands": 0,
+      "stuck": [],
+      "more": 0
+    }
+  ],
+  "quiet": []
+}

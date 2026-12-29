@@ -1,0 +1,117 @@
+{
+  "status": "ok",
+  "total": 12,
+  "items": [
+    {
+      "project": "helix",
+      "agent": "Bob",
+      "role": "lead",
+      "laptop": "mbp-1",
+      "on": null,
+      "on_title": null,
+      "step": null,
+      "since": "2026-12-28T16:12:00.000Z",
+      "age": "5 h"
+    },
+    {
+      "project": "helix",
+      "agent": "Riker",
+      "role": "builder",
+      "laptop": "mbp-1",
+      "on": "LAND-311",
+      "on_title": "Start page",
+      "step": "build 2",
+      "since": "2026-12-28T19:40:00.000Z",
+      "age": "1 h"
+    },
+    {
+      "project": "helix",
+      "agent": "Riker-2",
+      "role": "builder",
+      "laptop": "mbp-1",
+      "on": "LAND-315",
+      "on_title": "Welcome message",
+      "step": "review 1",
+      "since": "2026-12-28T20:10:00.000Z",
+      "age": "1 h"
+    },
+    {
+      "project": "helix",
+      "agent": "Riker-3",
+      "role": "builder",
+      "laptop": "ubu1",
+      "on": "LAND-315",
+      "on_title": "Welcome message",
+      "step": "review 2",
+      "since": "2026-12-28T20:15:00.000Z",
+      "age": "59 min"
+    },
+    {
+      "project": "helix",
+      "agent": "Riker-4",
+      "role": "builder",
+      "laptop": "mbp-1",
+      "on": "LAND-315",
+      "on_title": "Welcome message",
+      "step": "review 3",
+      "since": "2026-12-28T20:20:00.000Z",
+      "age": "54 min"
+    },
+    {
+      "project": "helix",
+      "agent": "Riker-5",
+      "role": "builder",
+      "laptop": "ubu1",
+      "on": "LAND-315",
+      "on_title": "Welcome message",
+      "step": "review 4",
+      "since": "2026-12-28T20:25:00.000Z",
+      "age": "49 min"
+    },
+    {
+      "project": "helix",
+      "agent": "Riker-6",
+      "role": "builder",
+      "laptop": "mbp-1",
+      "on": "LAND-315",
+      "on_title": "Welcome message",
+      "step": "review 5",
+      "since": "2026-12-28T20:30:00.000Z",
+      "age": "44 min"
+    },
+    {
+      "project": "helix",
+      "agent": "Riker-7",
+      "role": "builder",
+      "laptop": "ubu1",
+      "on": "LAND-315",
+      "on_title": "Welcome message",
+      "step": "review 6",
+      "since": "2026-12-28T20:35:00.000Z",
+      "age": "39 min"
+    },
+    {
+      "project": "helix",
+      "agent": "Riker-8",
+      "role": "builder",
+      "laptop": "mbp-1",
+      "on": "LAND-315",
+      "on_title": "Welcome message",
+      "step": "review 7",
+      "since": "2026-12-28T20:40:00.000Z",
+      "age": "34 min"
+    },
+    {
+      "project": "helix",
+      "agent": "Riker-9",
+      "role": "builder",
+      "laptop": "ubu1",
+      "on": "LAND-315",
+      "on_title": "Welcome message",
+      "step": "review 8",
+      "since": "2026-12-28T20:45:00.000Z",
+      "age": "29 min"
+    }
+  ],
+  "more": 2
+}

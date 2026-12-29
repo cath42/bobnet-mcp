@@ -1,0 +1,23 @@
+{
+  "status": "ok",
+  "item": {
+    "project": "helix",
+    "project_name": "Helix",
+    "ref": "A-31",
+    "kind": "action",
+    "version": "51102",
+    "state": "open",
+    "text": "Install the test build on your phone and open it once.",
+    "context": null,
+    "options": [],
+    "asked_by": "Bob@mbp-1",
+    "asked_at": "2026-12-28T09:40:00.000Z",
+    "age": "11 h",
+    "holds": [
+      "LAND-309"
+    ],
+    "holds_work": true,
+    "urgent": true,
+    "answer": null
+  }
+}

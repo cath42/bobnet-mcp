@@ -1,0 +1,5 @@
+{
+  "status": "unreachable",
+  "reason": "name_taken",
+  "message": "Another program is on BobNet as guppy-tools; after a lost network this can last 90 s."
+}

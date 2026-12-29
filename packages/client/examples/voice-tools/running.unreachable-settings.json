@@ -1,0 +1,5 @@
+{
+  "status": "unreachable",
+  "reason": "settings",
+  "message": "BobNet's settings on this Mac can't be read; start the program again once they can."
+}

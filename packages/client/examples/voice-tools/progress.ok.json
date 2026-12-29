@@ -1,0 +1,53 @@
+{
+  "status": "ok",
+  "projects": [
+    {
+      "project": "bobnet",
+      "name": "BobNet",
+      "release": {
+        "ref": "R12",
+        "title": "Calendar",
+        "features_done": 0,
+        "features_total": 4
+      },
+      "open": [],
+      "next": {
+        "ref": "BOB-501",
+        "title": "A week at a glance"
+      },
+      "waiting": 2
+    },
+    {
+      "project": "helix",
+      "name": "Helix",
+      "release": {
+        "ref": "R4",
+        "title": "Onboarding",
+        "features_done": 5,
+        "features_total": 8
+      },
+      "open": [
+        {
+          "ref": "LAND-311",
+          "title": "Start page",
+          "tasks_done": 3,
+          "tasks_total": 6,
+          "step": "build 2"
+        },
+        {
+          "ref": "LAND-315",
+          "title": "Welcome message",
+          "tasks_done": 4,
+          "tasks_total": 4,
+          "step": null
+        }
+      ],
+      "next": {
+        "ref": "LAND-320",
+        "title": "Invite a colleague"
+      },
+      "waiting": 5
+    }
+  ],
+  "more": 0
+}

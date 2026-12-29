@@ -1,0 +1,18 @@
+{
+  "status": "recorded",
+  "recorded": {
+    "project": "helix",
+    "ref": "A-31",
+    "kind": "action",
+    "option": null,
+    "option_text": null,
+    "words": "Done, I installed it and it opened.",
+    "at": "2026-12-28T21:16:12.871Z",
+    "via": "voice",
+    "through": "Guppy",
+    "by": "guppy-tools@mbp-1"
+  },
+  "undo_until": "2026-12-29T21:16:12.871Z",
+  "repeated": false,
+  "stands": true
+}

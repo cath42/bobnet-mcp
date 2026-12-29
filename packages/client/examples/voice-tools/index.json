@@ -1,0 +1,1179 @@
+[
+  {
+    "file": "waiting.ok.json",
+    "tool": "waiting",
+    "case": "all projects: questions and an action, one cut, two more than the limit",
+    "status": "ok",
+    "isError": false,
+    "input": {}
+  },
+  {
+    "file": "waiting.ok-one-project.json",
+    "tool": "waiting",
+    "case": "one project, everything fits",
+    "status": "ok",
+    "isError": false,
+    "input": {
+      "project": "bobnet"
+    }
+  },
+  {
+    "file": "waiting.ok-cut.json",
+    "tool": "waiting",
+    "case": "a question with its text and an option cut: read it with question before a read-back",
+    "status": "ok",
+    "isError": false,
+    "input": {
+      "project": "helix",
+      "limit": 1
+    }
+  },
+  {
+    "file": "waiting.ok-empty.json",
+    "tool": "waiting",
+    "case": "nothing waits at all",
+    "status": "ok",
+    "isError": false,
+    "input": {}
+  },
+  {
+    "file": "waiting.ok-empty-elsewhere.json",
+    "tool": "waiting",
+    "case": "nothing to answer, but a review waits on the dashboard",
+    "status": "ok",
+    "isError": false,
+    "input": {}
+  },
+  {
+    "file": "waiting.unknown-project.json",
+    "tool": "waiting",
+    "case": "no project by that key, or one that Guppy may not read: the same result",
+    "status": "unknown_project",
+    "isError": true,
+    "input": {
+      "project": "land"
+    }
+  },
+  {
+    "file": "waiting.no-right.json",
+    "tool": "waiting",
+    "case": "Guppy may read no project at all",
+    "status": "no_right",
+    "isError": true,
+    "input": {}
+  },
+  {
+    "file": "waiting.unreachable-offline.json",
+    "tool": "waiting",
+    "case": "no connection, or no answer in 8 s",
+    "status": "unreachable",
+    "isError": true,
+    "input": {}
+  },
+  {
+    "file": "waiting.unreachable-name-taken.json",
+    "tool": "waiting",
+    "case": "another program is on BobNet under the name",
+    "status": "unreachable",
+    "isError": true,
+    "input": {}
+  },
+  {
+    "file": "waiting.unreachable-settings.json",
+    "tool": "waiting",
+    "case": "the settings or the credential can't be read; not tried again before a restart",
+    "status": "unreachable",
+    "isError": true,
+    "input": {}
+  },
+  {
+    "file": "waiting.not-supported.json",
+    "tool": "waiting",
+    "case": "the broker is older than the tools",
+    "status": "not_supported",
+    "isError": true,
+    "input": {}
+  },
+  {
+    "file": "waiting.failed.json",
+    "tool": "waiting",
+    "case": "anything else",
+    "status": "failed",
+    "isError": true,
+    "input": {}
+  },
+  {
+    "file": "question.ok.json",
+    "tool": "question",
+    "case": "an open question in full",
+    "status": "ok",
+    "isError": false,
+    "input": {
+      "project": "helix",
+      "ref": "Q-412"
+    }
+  },
+  {
+    "file": "question.ok-action.json",
+    "tool": "question",
+    "case": "an open action: no options, no context",
+    "status": "ok",
+    "isError": false,
+    "input": {
+      "project": "helix",
+      "ref": "A-31"
+    }
+  },
+  {
+    "file": "question.ok-uncut.json",
+    "tool": "question",
+    "case": "the one that waiting cut, whole",
+    "status": "ok",
+    "isError": false,
+    "input": {
+      "project": "helix",
+      "ref": "Q-398"
+    }
+  },
+  {
+    "file": "question.ok-context-cut.json",
+    "tool": "question",
+    "case": "a long context, cut at 3,000 characters",
+    "status": "ok",
+    "isError": false,
+    "input": {
+      "project": "helix",
+      "ref": "Q-398"
+    }
+  },
+  {
+    "file": "question.ok-over-8-kb.json",
+    "tool": "question",
+    "case": "the one exception to 8 KB: text and options alone don't fit, so they are whole and the context is gone",
+    "status": "ok",
+    "isError": false,
+    "input": {
+      "project": "helix",
+      "ref": "Q-405"
+    }
+  },
+  {
+    "file": "question.ok-answered-by-voice.json",
+    "tool": "question",
+    "case": "answered by voice, and it can still be undone",
+    "status": "ok",
+    "isError": false,
+    "input": {
+      "project": "helix",
+      "ref": "Q-412"
+    }
+  },
+  {
+    "file": "question.ok-answered-dashboard.json",
+    "tool": "question",
+    "case": "answered on the dashboard with an option and no words",
+    "status": "ok",
+    "isError": false,
+    "input": {
+      "project": "helix",
+      "ref": "Q-412"
+    }
+  },
+  {
+    "file": "question.ok-answered-conversation.json",
+    "tool": "question",
+    "case": "answered in a conversation, in words alone",
+    "status": "ok",
+    "isError": false,
+    "input": {
+      "project": "bobnet",
+      "ref": "Q-77"
+    }
+  },
+  {
+    "file": "question.ok-done.json",
+    "tool": "question",
+    "case": "an action that he marked done, without a word",
+    "status": "ok",
+    "isError": false,
+    "input": {
+      "project": "helix",
+      "ref": "A-31"
+    }
+  },
+  {
+    "file": "question.ok-withdrawn.json",
+    "tool": "question",
+    "case": "nobody needs the answer any more",
+    "status": "ok",
+    "isError": false,
+    "input": {
+      "project": "helix",
+      "ref": "Q-398"
+    }
+  },
+  {
+    "file": "question.ok-undone.json",
+    "tool": "question",
+    "case": "open again after he undid his answer: a new version, no answer",
+    "status": "ok",
+    "isError": false,
+    "input": {
+      "project": "helix",
+      "ref": "Q-412"
+    }
+  },
+  {
+    "file": "question.unknown-ref.json",
+    "tool": "question",
+    "case": "no such question in that project",
+    "status": "unknown_ref",
+    "isError": true,
+    "input": {
+      "project": "helix",
+      "ref": "Q-999"
+    }
+  },
+  {
+    "file": "question.unknown-project.json",
+    "tool": "question",
+    "case": "no project by that key, or one that Guppy may not read: the same result",
+    "status": "unknown_project",
+    "isError": true,
+    "input": {
+      "project": "land",
+      "ref": "Q-412"
+    }
+  },
+  {
+    "file": "question.no-right.json",
+    "tool": "question",
+    "case": "Guppy may read no project at all",
+    "status": "no_right",
+    "isError": true,
+    "input": {
+      "project": "helix",
+      "ref": "Q-412"
+    }
+  },
+  {
+    "file": "question.unreachable-offline.json",
+    "tool": "question",
+    "case": "no connection, or no answer in 8 s",
+    "status": "unreachable",
+    "isError": true,
+    "input": {
+      "project": "helix",
+      "ref": "Q-412"
+    }
+  },
+  {
+    "file": "question.unreachable-name-taken.json",
+    "tool": "question",
+    "case": "another program is on BobNet under the name",
+    "status": "unreachable",
+    "isError": true,
+    "input": {
+      "project": "helix",
+      "ref": "Q-412"
+    }
+  },
+  {
+    "file": "question.unreachable-settings.json",
+    "tool": "question",
+    "case": "the settings or the credential can't be read; not tried again before a restart",
+    "status": "unreachable",
+    "isError": true,
+    "input": {
+      "project": "helix",
+      "ref": "Q-412"
+    }
+  },
+  {
+    "file": "question.not-supported.json",
+    "tool": "question",
+    "case": "the broker is older than the tools",
+    "status": "not_supported",
+    "isError": true,
+    "input": {
+      "project": "helix",
+      "ref": "Q-412"
+    }
+  },
+  {
+    "file": "question.failed.json",
+    "tool": "question",
+    "case": "anything else",
+    "status": "failed",
+    "isError": true,
+    "input": {
+      "project": "helix",
+      "ref": "Q-412"
+    }
+  },
+  {
+    "file": "progress.ok.json",
+    "tool": "progress",
+    "case": "all projects, without features and releases",
+    "status": "ok",
+    "isError": false,
+    "input": {}
+  },
+  {
+    "file": "progress.ok-one-project.json",
+    "tool": "progress",
+    "case": "one project, with its current release's features and its releases",
+    "status": "ok",
+    "isError": false,
+    "input": {
+      "project": "helix"
+    }
+  },
+  {
+    "file": "progress.ok-named-release.json",
+    "tool": "progress",
+    "case": "a release he named: features are R3's, release is still the current one, and more than fits of each",
+    "status": "ok",
+    "isError": false,
+    "input": {
+      "project": "helix",
+      "release": "R3"
+    }
+  },
+  {
+    "file": "progress.ok-no-release.json",
+    "tool": "progress",
+    "case": "a project with no current release, nothing open and nothing next",
+    "status": "ok",
+    "isError": false,
+    "input": {
+      "project": "bobnet"
+    }
+  },
+  {
+    "file": "progress.unknown-ref.json",
+    "tool": "progress",
+    "case": "the project has no such release",
+    "status": "unknown_ref",
+    "isError": true,
+    "input": {
+      "project": "helix",
+      "release": "R99"
+    }
+  },
+  {
+    "file": "progress.failed-release-alone.json",
+    "tool": "progress",
+    "case": "a release without its project",
+    "status": "failed",
+    "isError": true,
+    "input": {
+      "release": "R4"
+    }
+  },
+  {
+    "file": "progress.unknown-project.json",
+    "tool": "progress",
+    "case": "no project by that key, or one that Guppy may not read: the same result",
+    "status": "unknown_project",
+    "isError": true,
+    "input": {
+      "project": "land"
+    }
+  },
+  {
+    "file": "progress.no-right.json",
+    "tool": "progress",
+    "case": "Guppy may read no project at all",
+    "status": "no_right",
+    "isError": true,
+    "input": {}
+  },
+  {
+    "file": "progress.unreachable-offline.json",
+    "tool": "progress",
+    "case": "no connection, or no answer in 8 s",
+    "status": "unreachable",
+    "isError": true,
+    "input": {}
+  },
+  {
+    "file": "progress.unreachable-name-taken.json",
+    "tool": "progress",
+    "case": "another program is on BobNet under the name",
+    "status": "unreachable",
+    "isError": true,
+    "input": {}
+  },
+  {
+    "file": "progress.unreachable-settings.json",
+    "tool": "progress",
+    "case": "the settings or the credential can't be read; not tried again before a restart",
+    "status": "unreachable",
+    "isError": true,
+    "input": {}
+  },
+  {
+    "file": "progress.not-supported.json",
+    "tool": "progress",
+    "case": "the broker is older than the tools",
+    "status": "not_supported",
+    "isError": true,
+    "input": {}
+  },
+  {
+    "file": "progress.failed.json",
+    "tool": "progress",
+    "case": "anything else",
+    "status": "failed",
+    "isError": true,
+    "input": {}
+  },
+  {
+    "file": "running.ok.json",
+    "tool": "running",
+    "case": "all projects; Bob works outside a session, so on and step are null",
+    "status": "ok",
+    "isError": false,
+    "input": {}
+  },
+  {
+    "file": "running.ok-one-project.json",
+    "tool": "running",
+    "case": "one project",
+    "status": "ok",
+    "isError": false,
+    "input": {
+      "project": "bobnet"
+    }
+  },
+  {
+    "file": "running.ok-empty.json",
+    "tool": "running",
+    "case": "nobody works",
+    "status": "ok",
+    "isError": false,
+    "input": {}
+  },
+  {
+    "file": "running.ok-more.json",
+    "tool": "running",
+    "case": "twelve at work, ten shown",
+    "status": "ok",
+    "isError": false,
+    "input": {
+      "project": "helix"
+    }
+  },
+  {
+    "file": "running.unknown-project.json",
+    "tool": "running",
+    "case": "no project by that key, or one that Guppy may not read: the same result",
+    "status": "unknown_project",
+    "isError": true,
+    "input": {
+      "project": "land"
+    }
+  },
+  {
+    "file": "running.no-right.json",
+    "tool": "running",
+    "case": "Guppy may read no project at all",
+    "status": "no_right",
+    "isError": true,
+    "input": {}
+  },
+  {
+    "file": "running.unreachable-offline.json",
+    "tool": "running",
+    "case": "no connection, or no answer in 8 s",
+    "status": "unreachable",
+    "isError": true,
+    "input": {}
+  },
+  {
+    "file": "running.unreachable-name-taken.json",
+    "tool": "running",
+    "case": "another program is on BobNet under the name",
+    "status": "unreachable",
+    "isError": true,
+    "input": {}
+  },
+  {
+    "file": "running.unreachable-settings.json",
+    "tool": "running",
+    "case": "the settings or the credential can't be read; not tried again before a restart",
+    "status": "unreachable",
+    "isError": true,
+    "input": {}
+  },
+  {
+    "file": "running.not-supported.json",
+    "tool": "running",
+    "case": "the broker is older than the tools",
+    "status": "not_supported",
+    "isError": true,
+    "input": {}
+  },
+  {
+    "file": "running.failed.json",
+    "tool": "running",
+    "case": "anything else",
+    "status": "failed",
+    "isError": true,
+    "input": {}
+  },
+  {
+    "file": "recent.ok.json",
+    "tool": "recent",
+    "case": "a day on all projects: a cut summary, a failure that is nobody's, and a quiet project",
+    "status": "ok",
+    "isError": false,
+    "input": {}
+  },
+  {
+    "file": "recent.ok-release-closed.json",
+    "tool": "recent",
+    "case": "one project, where a release was closed",
+    "status": "ok",
+    "isError": false,
+    "input": {
+      "project": "bobnet",
+      "hours": 24
+    }
+  },
+  {
+    "file": "recent.ok-empty.json",
+    "tool": "recent",
+    "case": "nothing happened in the last hour",
+    "status": "ok",
+    "isError": false,
+    "input": {
+      "hours": 1
+    }
+  },
+  {
+    "file": "recent.unknown-project.json",
+    "tool": "recent",
+    "case": "no project by that key, or one that Guppy may not read: the same result",
+    "status": "unknown_project",
+    "isError": true,
+    "input": {
+      "project": "land"
+    }
+  },
+  {
+    "file": "recent.no-right.json",
+    "tool": "recent",
+    "case": "Guppy may read no project at all",
+    "status": "no_right",
+    "isError": true,
+    "input": {}
+  },
+  {
+    "file": "recent.unreachable-offline.json",
+    "tool": "recent",
+    "case": "no connection, or no answer in 8 s",
+    "status": "unreachable",
+    "isError": true,
+    "input": {}
+  },
+  {
+    "file": "recent.unreachable-name-taken.json",
+    "tool": "recent",
+    "case": "another program is on BobNet under the name",
+    "status": "unreachable",
+    "isError": true,
+    "input": {}
+  },
+  {
+    "file": "recent.unreachable-settings.json",
+    "tool": "recent",
+    "case": "the settings or the credential can't be read; not tried again before a restart",
+    "status": "unreachable",
+    "isError": true,
+    "input": {}
+  },
+  {
+    "file": "recent.not-supported.json",
+    "tool": "recent",
+    "case": "the broker is older than the tools",
+    "status": "not_supported",
+    "isError": true,
+    "input": {}
+  },
+  {
+    "file": "recent.failed.json",
+    "tool": "recent",
+    "case": "anything else",
+    "status": "failed",
+    "isError": true,
+    "input": {}
+  },
+  {
+    "file": "record_answer.recorded.json",
+    "tool": "record_answer",
+    "case": "an option and his words",
+    "status": "recorded",
+    "isError": false,
+    "input": {
+      "request_id": "1c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "version": "51230",
+      "option": "A",
+      "words": "The tour, but keep it short."
+    }
+  },
+  {
+    "file": "record_answer.recorded-words-only.json",
+    "tool": "record_answer",
+    "case": "no option; the space around his words is gone",
+    "status": "recorded",
+    "isError": false,
+    "input": {
+      "request_id": "2c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "bobnet",
+      "ref": "Q-77",
+      "version": "8841",
+      "words": " Leave it out, but tell me before you plan the one after. "
+    }
+  },
+  {
+    "file": "record_answer.recorded-action.json",
+    "tool": "record_answer",
+    "case": "an action that he did",
+    "status": "recorded",
+    "isError": false,
+    "input": {
+      "request_id": "3c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "A-31",
+      "version": "51102",
+      "words": "Done, I installed it and it opened."
+    }
+  },
+  {
+    "file": "record_answer.recorded-repeated.json",
+    "tool": "record_answer",
+    "case": "the same request_id again: the first result, and nothing new is written",
+    "status": "recorded",
+    "isError": false,
+    "input": {
+      "request_id": "1c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "version": "51230",
+      "option": "A",
+      "words": "The tour, but keep it short."
+    }
+  },
+  {
+    "file": "record_answer.recorded-repeated-undone.json",
+    "tool": "record_answer",
+    "case": "the same request_id after he undid that answer: stands is false; don't record it again",
+    "status": "recorded",
+    "isError": false,
+    "input": {
+      "request_id": "1c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "version": "51230",
+      "option": "A",
+      "words": "The tour, but keep it short."
+    }
+  },
+  {
+    "file": "record_answer.changed-edited.json",
+    "tool": "record_answer",
+    "case": "option B reads another way now: read it back again",
+    "status": "changed",
+    "isError": true,
+    "input": {
+      "request_id": "4c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "version": "51230",
+      "option": "B",
+      "words": "The empty one."
+    }
+  },
+  {
+    "file": "record_answer.changed-undone.json",
+    "tool": "record_answer",
+    "case": "answered and undone since the read",
+    "status": "changed",
+    "isError": true,
+    "input": {
+      "request_id": "4c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "version": "51230",
+      "option": "B",
+      "words": "The empty one."
+    }
+  },
+  {
+    "file": "record_answer.already-answered.json",
+    "tool": "record_answer",
+    "case": "he answered it on the dashboard first: item.answer says what",
+    "status": "already_answered",
+    "isError": true,
+    "input": {
+      "request_id": "4c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "version": "51230",
+      "option": "B",
+      "words": "The empty one."
+    }
+  },
+  {
+    "file": "record_answer.already-answered-by-voice.json",
+    "tool": "record_answer",
+    "case": "answered by voice before, under another request_id",
+    "status": "already_answered",
+    "isError": true,
+    "input": {
+      "request_id": "4c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "version": "51230",
+      "option": "B",
+      "words": "The empty one."
+    }
+  },
+  {
+    "file": "record_answer.already-answered-action.json",
+    "tool": "record_answer",
+    "case": "an action that was marked done first",
+    "status": "already_answered",
+    "isError": true,
+    "input": {
+      "request_id": "3c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "A-31",
+      "version": "51102",
+      "words": "Done, I installed it and it opened."
+    }
+  },
+  {
+    "file": "record_answer.withdrawn.json",
+    "tool": "record_answer",
+    "case": "nobody needs the answer any more",
+    "status": "withdrawn",
+    "isError": true,
+    "input": {
+      "request_id": "5c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-398",
+      "version": "50877",
+      "option": "A",
+      "words": "Join them."
+    }
+  },
+  {
+    "file": "record_answer.unknown-option.json",
+    "tool": "record_answer",
+    "case": "the question has no option by that key",
+    "status": "unknown_option",
+    "isError": true,
+    "input": {
+      "request_id": "6c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "version": "51230",
+      "words": "The third one.",
+      "option": "C"
+    }
+  },
+  {
+    "file": "record_answer.unknown-ref.json",
+    "tool": "record_answer",
+    "case": "no such question in that project",
+    "status": "unknown_ref",
+    "isError": true,
+    "input": {
+      "request_id": "7c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-999",
+      "version": "51230",
+      "option": "A",
+      "words": "The tour, but keep it short."
+    }
+  },
+  {
+    "file": "record_answer.id-reused.json",
+    "tool": "record_answer",
+    "case": "that request_id was used for another answer",
+    "status": "id_reused",
+    "isError": true,
+    "input": {
+      "request_id": "1c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "version": "51230",
+      "option": "A",
+      "words": "The tour."
+    }
+  },
+  {
+    "file": "record_answer.unknown-project.json",
+    "tool": "record_answer",
+    "case": "no project by that key, or one that Guppy may not read: the same result",
+    "status": "unknown_project",
+    "isError": true,
+    "input": {
+      "request_id": "8c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "land",
+      "ref": "Q-412",
+      "version": "51230",
+      "option": "A",
+      "words": "The tour, but keep it short."
+    }
+  },
+  {
+    "file": "record_answer.no-right.json",
+    "tool": "record_answer",
+    "case": "Guppy may read the project but not record on it",
+    "status": "no_right",
+    "isError": true,
+    "input": {
+      "request_id": "8c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "version": "51230",
+      "option": "A",
+      "words": "The tour, but keep it short."
+    }
+  },
+  {
+    "file": "record_answer.unreachable-offline.json",
+    "tool": "record_answer",
+    "case": "no connection, or no answer in 8 s; it may have been done",
+    "status": "unreachable",
+    "isError": true,
+    "input": {
+      "request_id": "8c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "version": "51230",
+      "option": "A",
+      "words": "The tour, but keep it short."
+    }
+  },
+  {
+    "file": "record_answer.unreachable-name-taken.json",
+    "tool": "record_answer",
+    "case": "another program is on BobNet under the name",
+    "status": "unreachable",
+    "isError": true,
+    "input": {
+      "request_id": "8c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "version": "51230",
+      "option": "A",
+      "words": "The tour, but keep it short."
+    }
+  },
+  {
+    "file": "record_answer.unreachable-settings.json",
+    "tool": "record_answer",
+    "case": "the settings or the credential can't be read; not tried again before a restart",
+    "status": "unreachable",
+    "isError": true,
+    "input": {
+      "request_id": "8c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "version": "51230",
+      "option": "A",
+      "words": "The tour, but keep it short."
+    }
+  },
+  {
+    "file": "record_answer.not-supported.json",
+    "tool": "record_answer",
+    "case": "the broker is older than the tools",
+    "status": "not_supported",
+    "isError": true,
+    "input": {
+      "request_id": "8c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "version": "51230",
+      "option": "A",
+      "words": "The tour, but keep it short."
+    }
+  },
+  {
+    "file": "record_answer.failed.json",
+    "tool": "record_answer",
+    "case": "anything else",
+    "status": "failed",
+    "isError": true,
+    "input": {
+      "request_id": "8c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "version": "51230",
+      "option": "A",
+      "words": "The tour, but keep it short."
+    }
+  },
+  {
+    "file": "ask_poe.sent.json",
+    "tool": "ask_poe",
+    "case": "poe is connected",
+    "status": "sent",
+    "isError": false,
+    "input": {
+      "request_id": "0b6e2a52-6f0e-4a0e-9d4e-1f0c1b1f7a11",
+      "words": "Tell Bob to hold the release until I have seen the start page.",
+      "project": "helix"
+    }
+  },
+  {
+    "file": "ask_poe.sent-poe-offline.json",
+    "tool": "ask_poe",
+    "case": "poe isn't connected: it gets the request when it is back",
+    "status": "sent",
+    "isError": false,
+    "input": {
+      "request_id": "2b6e2a52-6f0e-4a0e-9d4e-1f0c1b1f7a11",
+      "words": "Is the import running again?"
+    }
+  },
+  {
+    "file": "ask_poe.sent-follows.json",
+    "tool": "ask_poe",
+    "case": "it belongs to an earlier request",
+    "status": "sent",
+    "isError": false,
+    "input": {
+      "request_id": "1b6e2a52-6f0e-4a0e-9d4e-1f0c1b1f7a11",
+      "words": "Yes, tonight is fine.",
+      "follows": "0b6e2a52-6f0e-4a0e-9d4e-1f0c1b1f7a11"
+    }
+  },
+  {
+    "file": "ask_poe.sent-repeated.json",
+    "tool": "ask_poe",
+    "case": "the same request_id again: sent once, at the first time; poe_connected is of now",
+    "status": "sent",
+    "isError": false,
+    "input": {
+      "request_id": "0b6e2a52-6f0e-4a0e-9d4e-1f0c1b1f7a11",
+      "words": "Tell Bob to hold the release until I have seen the start page.",
+      "project": "helix"
+    }
+  },
+  {
+    "file": "ask_poe.unknown-request.json",
+    "tool": "ask_poe",
+    "case": "follows names no request that BobNet still has",
+    "status": "unknown_request",
+    "isError": true,
+    "input": {
+      "request_id": "3b6e2a52-6f0e-4a0e-9d4e-1f0c1b1f7a11",
+      "words": "Yes, tonight is fine.",
+      "follows": "9b6e2a52-6f0e-4a0e-9d4e-1f0c1b1f7a11"
+    }
+  },
+  {
+    "file": "ask_poe.looks-secret.json",
+    "tool": "ask_poe",
+    "case": "the words look like a password or a key",
+    "status": "looks_secret",
+    "isError": true,
+    "input": {
+      "request_id": "4b6e2a52-6f0e-4a0e-9d4e-1f0c1b1f7a11",
+      "words": "Tell Bob that the password: made-up-example"
+    }
+  },
+  {
+    "file": "ask_poe.id-reused.json",
+    "tool": "ask_poe",
+    "case": "that request_id was used with other words",
+    "status": "id_reused",
+    "isError": true,
+    "input": {
+      "request_id": "0b6e2a52-6f0e-4a0e-9d4e-1f0c1b1f7a11",
+      "words": "Tell Bob to go on with the release.",
+      "project": "helix"
+    }
+  },
+  {
+    "file": "ask_poe.no-right.json",
+    "tool": "ask_poe",
+    "case": "Guppy may not ask poe",
+    "status": "no_right",
+    "isError": true,
+    "input": {
+      "request_id": "5b6e2a52-6f0e-4a0e-9d4e-1f0c1b1f7a11",
+      "words": "Tell Bob to hold the release until I have seen the start page.",
+      "project": "helix"
+    }
+  },
+  {
+    "file": "ask_poe.unreachable-offline.json",
+    "tool": "ask_poe",
+    "case": "no connection, or no answer in 8 s; it may have been done",
+    "status": "unreachable",
+    "isError": true,
+    "input": {
+      "request_id": "5b6e2a52-6f0e-4a0e-9d4e-1f0c1b1f7a11",
+      "words": "Tell Bob to hold the release until I have seen the start page.",
+      "project": "helix"
+    }
+  },
+  {
+    "file": "ask_poe.unreachable-name-taken.json",
+    "tool": "ask_poe",
+    "case": "another program is on BobNet under the name",
+    "status": "unreachable",
+    "isError": true,
+    "input": {
+      "request_id": "5b6e2a52-6f0e-4a0e-9d4e-1f0c1b1f7a11",
+      "words": "Tell Bob to hold the release until I have seen the start page.",
+      "project": "helix"
+    }
+  },
+  {
+    "file": "ask_poe.unreachable-settings.json",
+    "tool": "ask_poe",
+    "case": "the settings or the credential can't be read; not tried again before a restart",
+    "status": "unreachable",
+    "isError": true,
+    "input": {
+      "request_id": "5b6e2a52-6f0e-4a0e-9d4e-1f0c1b1f7a11",
+      "words": "Tell Bob to hold the release until I have seen the start page.",
+      "project": "helix"
+    }
+  },
+  {
+    "file": "ask_poe.not-supported.json",
+    "tool": "ask_poe",
+    "case": "the broker is older than the tools",
+    "status": "not_supported",
+    "isError": true,
+    "input": {
+      "request_id": "5b6e2a52-6f0e-4a0e-9d4e-1f0c1b1f7a11",
+      "words": "Tell Bob to hold the release until I have seen the start page.",
+      "project": "helix"
+    }
+  },
+  {
+    "file": "ask_poe.failed.json",
+    "tool": "ask_poe",
+    "case": "anything else",
+    "status": "failed",
+    "isError": true,
+    "input": {
+      "request_id": "5b6e2a52-6f0e-4a0e-9d4e-1f0c1b1f7a11",
+      "words": "Tell Bob to hold the release until I have seen the start page.",
+      "project": "helix"
+    }
+  },
+  {
+    "file": "poe_replies.ok.json",
+    "tool": "poe_replies",
+    "case": "one reply that he hasn't been told",
+    "status": "ok",
+    "isError": false,
+    "input": {}
+  },
+  {
+    "file": "poe_replies.ok-two-to-one-request.json",
+    "tool": "poe_replies",
+    "case": "poe replied twice to one request, and once to another: oldest first",
+    "status": "ok",
+    "isError": false,
+    "input": {}
+  },
+  {
+    "file": "poe_replies.ok-told.json",
+    "tool": "poe_replies",
+    "case": "he was told the first, so it has left the list",
+    "status": "ok",
+    "isError": false,
+    "input": {
+      "told": [
+        "m_7d0c5a5e-3a53-4a3c-8f5d-0a4f5e0f6b21"
+      ]
+    }
+  },
+  {
+    "file": "poe_replies.ok-empty.json",
+    "tool": "poe_replies",
+    "case": "nothing waits",
+    "status": "ok",
+    "isError": false,
+    "input": {}
+  },
+  {
+    "file": "poe_replies.ok-long.json",
+    "tool": "poe_replies",
+    "case": "a reply at the longest: whole, never cut, and two more that didn't fit beside it",
+    "status": "ok",
+    "isError": false,
+    "input": {}
+  },
+  {
+    "file": "poe_replies.ok-more.json",
+    "tool": "poe_replies",
+    "case": "thirteen wait, ten a call: the others come when these were told",
+    "status": "ok",
+    "isError": false,
+    "input": {}
+  },
+  {
+    "file": "poe_replies.no-right.json",
+    "tool": "poe_replies",
+    "case": "in the schema for every tool; nothing gives it here today",
+    "status": "no_right",
+    "isError": true,
+    "input": {}
+  },
+  {
+    "file": "poe_replies.unreachable-offline.json",
+    "tool": "poe_replies",
+    "case": "no connection, or no answer in 8 s",
+    "status": "unreachable",
+    "isError": true,
+    "input": {}
+  },
+  {
+    "file": "poe_replies.unreachable-name-taken.json",
+    "tool": "poe_replies",
+    "case": "another program is on BobNet under the name",
+    "status": "unreachable",
+    "isError": true,
+    "input": {}
+  },
+  {
+    "file": "poe_replies.unreachable-settings.json",
+    "tool": "poe_replies",
+    "case": "the settings or the credential can't be read; not tried again before a restart",
+    "status": "unreachable",
+    "isError": true,
+    "input": {}
+  },
+  {
+    "file": "poe_replies.not-supported.json",
+    "tool": "poe_replies",
+    "case": "the broker is older than the tools",
+    "status": "not_supported",
+    "isError": true,
+    "input": {}
+  },
+  {
+    "file": "poe_replies.failed.json",
+    "tool": "poe_replies",
+    "case": "anything else",
+    "status": "failed",
+    "isError": true,
+    "input": {}
+  }
+]

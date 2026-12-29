@@ -1,0 +1,5 @@
+{
+  "status": "unreachable",
+  "reason": "offline",
+  "message": "BobNet didn't answer in 8 s. The answer may have been recorded: call again with the same request_id."
+}

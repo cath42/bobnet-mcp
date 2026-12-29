@@ -1,0 +1,18 @@
+{
+  "status": "ok",
+  "projects": [
+    {
+      "project": "bobnet",
+      "name": "BobNet",
+      "release": null,
+      "open": [],
+      "next": null,
+      "waiting": 0,
+      "features": [],
+      "features_more": 0,
+      "releases": [],
+      "releases_more": 0
+    }
+  ],
+  "more": 0
+}

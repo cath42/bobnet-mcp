@@ -1,0 +1,129 @@
+{
+  "status": "ok",
+  "total": 7,
+  "items": [
+    {
+      "project": "helix",
+      "project_name": "Helix",
+      "ref": "A-31",
+      "kind": "action",
+      "version": "51102",
+      "text": "Install the test build on your phone and open it once.",
+      "options": [],
+      "asked_by": "Bob@mbp-1",
+      "asked_at": "2026-12-28T09:40:00.000Z",
+      "age": "11 h",
+      "holds": [
+        "LAND-309"
+      ],
+      "holds_work": true,
+      "urgent": true
+    },
+    {
+      "project": "bobnet",
+      "project_name": "BobNet",
+      "ref": "Q-77",
+      "kind": "question",
+      "version": "8841",
+      "text": "May the next release leave out the calendar view?",
+      "options": [
+        {
+          "key": "yes",
+          "text": "Leave it out, and plan it for the release after",
+          "recommended": true
+        },
+        {
+          "key": "no",
+          "text": "Wait for it",
+          "recommended": false
+        }
+      ],
+      "asked_by": "Mario@mbp-1",
+      "asked_at": "2026-12-26T12:15:00.000Z",
+      "age": "2 days",
+      "holds": [
+        "release R12"
+      ],
+      "holds_work": true,
+      "urgent": false
+    },
+    {
+      "project": "helix",
+      "project_name": "Helix",
+      "ref": "Q-412",
+      "kind": "question",
+      "version": "51230",
+      "text": "Which start page should new users see?",
+      "options": [
+        {
+          "key": "A",
+          "text": "The guided tour",
+          "recommended": true
+        },
+        {
+          "key": "B",
+          "text": "The empty dashboard",
+          "recommended": false
+        }
+      ],
+      "asked_by": "Bob@mbp-1",
+      "asked_at": "2026-12-28T17:02:00.000Z",
+      "age": "4 h",
+      "holds": [
+        "LAND-311",
+        "session LAND-311 build 2"
+      ],
+      "holds_work": true,
+      "urgent": false
+    },
+    {
+      "project": "bobnet",
+      "project_name": "BobNet",
+      "ref": "A-9",
+      "kind": "action",
+      "version": "8790",
+      "text": "Allow notifications for BobNet on the tablet.",
+      "options": [],
+      "asked_by": "Mario@mbp-1",
+      "asked_at": "2026-12-27T15:30:00.000Z",
+      "age": "29 h",
+      "holds": [],
+      "holds_work": false,
+      "urgent": true
+    },
+    {
+      "project": "helix",
+      "project_name": "Helix",
+      "ref": "Q-398",
+      "kind": "question",
+      "version": "50877",
+      "text": "The import reads the old address book once a night and matches people by e-mail address. About one in fifty has none, or shares one with somebody else in the family, so the match isn't sure. We can keep both entries and mark them, we can join them when name and phone number are the same, or we can…",
+      "options": [
+        {
+          "key": "A",
+          "text": "Join two entries when the name and the phone number are the same, keep the older one's notes, and write each joined pai…",
+          "recommended": true
+        },
+        {
+          "key": "B",
+          "text": "Keep both, marked",
+          "recommended": false
+        },
+        {
+          "key": "C",
+          "text": "Ask about each",
+          "recommended": false
+        }
+      ],
+      "asked_by": "Riker@mbp-1",
+      "asked_at": "2026-12-25T08:05:00.000Z",
+      "age": "3 days",
+      "holds": [],
+      "holds_work": false,
+      "urgent": false,
+      "text_cut": true
+    }
+  ],
+  "more": 2,
+  "elsewhere": 1
+}

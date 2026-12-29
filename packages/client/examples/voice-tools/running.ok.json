@@ -1,0 +1,40 @@
+{
+  "status": "ok",
+  "total": 3,
+  "items": [
+    {
+      "project": "helix",
+      "agent": "Bob",
+      "role": "lead",
+      "laptop": "mbp-1",
+      "on": null,
+      "on_title": null,
+      "step": null,
+      "since": "2026-12-28T16:12:00.000Z",
+      "age": "5 h"
+    },
+    {
+      "project": "helix",
+      "agent": "Riker",
+      "role": "builder",
+      "laptop": "mbp-1",
+      "on": "LAND-311",
+      "on_title": "Start page",
+      "step": "build 2",
+      "since": "2026-12-28T19:40:00.000Z",
+      "age": "1 h"
+    },
+    {
+      "project": "bobnet",
+      "agent": "Luigi",
+      "role": "engineer",
+      "laptop": "ubu1",
+      "on": "BOB-501",
+      "on_title": "A week at a glance",
+      "step": "build A",
+      "since": "2026-12-28T20:58:00.000Z",
+      "age": "16 min"
+    }
+  ],
+  "more": 0
+}
