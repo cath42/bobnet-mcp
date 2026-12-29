@@ -11,11 +11,12 @@ Through MCP tools BobNet exposes:
    happened lately, what waits on Casper.
 2. Guppy records his answer to a board question, or an action done, marked "by voice". It counts
    as his acceptance, on gated criteria too, from a locked phone too (Q-44). He can undo it from
-   the dashboard for 24 hours. In the same conversation he can correct it ("No, I meant B"): Guppy
-   replaces an answer or done mark it recorded itself, while that one stands and is within its 24
-   hours; the old one is withdrawn and the new one recorded together or not at all, and whoever was
-   told is told what holds now (BOB-458). Not a general undo by voice, and never an answer given
-   on the dashboard or by anyone else.
+   the dashboard for 24 hours. In the same conversation he can correct it ("No, I meant B") or take
+   it back ("Forget it"): Guppy replaces or takes back an answer or done mark it recorded itself,
+   through the same tools name, while that one is still the last word and at most 24 hours old
+   (BOB-458). A replacement withdraws the old one and records the new one together or not at all; a
+   take-back does what Undo on the dashboard does. Whoever was told hears what holds now. Never
+   anybody else's answer, and no other board write by voice.
 3. A right that allows only that, per project, which can be taken away.
 4. For a question or request about a project that no other tool fits, Guppy sends poe his words,
    and brings back poe's reply, also a late one (Q-43). Only to poe.
