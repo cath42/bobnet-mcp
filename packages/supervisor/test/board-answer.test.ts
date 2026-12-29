@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { BoardAnswerEvent } from "@bobnet/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Policy } from "../src/policy.ts";
 import { Store } from "../src/store.ts";
@@ -114,6 +115,22 @@ describe("an answer notice from the board (ADR 0009 §4)", () => {
     await tick(30);
     expect(told("Peach").length).toBe(1);
   });
+
+  it("forwards one given by voice with how and through whom, and its undo with the criteria ticked on it (ADR 0023 §4; BOB-447 AC 1)", async () => {
+    const { push, told } = await setup();
+    // As the board sends them: the tools name wrote the answer; the undo is the owner's, from the dashboard.
+    push({ ...ANSWER, by: "guppy-tools@mbp-1", via: "voice", through: "Guppy" }, "m_board_5123_s");
+    await until(() => told("Bob").length === 1);
+    expect(told("Bob")[0]!.body).toBe(
+      'Casper answered helix Q-282, by voice, through Guppy (accept: Accept the prototype, "Ship it"). It held session LAND-56 design B. Nothing else holds session LAND-56 design B now: it can start.',
+    );
+    push({ ...ANSWER, seq: 5130, state: "withdrawn", ticked: ["LAND-56 AC 2", "LAND-57 DoD 1"] }, "m_board_5130_s");
+    await until(() => told("Bob").length === 2);
+    expect(told("Bob")[1]!.body).toBe(
+      'Casper withdrew his answer to helix Q-282 (accept: Accept the prototype, "Ship it"); it is open again. It holds session LAND-56 design B again. ' +
+        "Ticked on that answer, and still ticked until someone unticks them: LAND-56 AC 2 and LAND-57 DoD 1.",
+    );
+  });
 });
 
 describe("the forwarded text", () => {
@@ -142,6 +159,55 @@ describe("the forwarded text", () => {
     expect(boardAnswerText({ ...ANSWER, ref: "A-17", kind: "action", state: "done", key: null, option: null, words: "Rotated" } as never)).toBe(
       'Casper marked helix A-17 done: "Rotated". It held session LAND-56 design B. Nothing else holds session LAND-56 design B now: it can start.',
     );
+  });
+});
+
+describe("the forwarded text of an answer by voice and of its undo (ADR 0023 §4; BOB-447 AC 1)", () => {
+  const VOICE = { ...ANSWER, by: "guppy-tools@mbp-1", via: "voice", through: "Guppy" };
+  const NONE = { items: [], sessions: [] };
+
+  it("says 'by voice, through Guppy', and Casper, not the tools name that wrote it", () => {
+    expect(boardAnswerText({ ...VOICE, holds: NONE } as never)).toBe('Casper answered helix Q-282, by voice, through Guppy (accept: Accept the prototype, "Ship it"). It held nothing on the board.');
+    expect(boardAnswerText({ ...VOICE, key: null, option: null, holds: NONE } as never)).toBe('Casper answered helix Q-282, by voice, through Guppy ("Ship it"). It held nothing on the board.');
+    expect(boardAnswerText({ ...VOICE, ref: "A-17", kind: "action", state: "done", key: null, option: null, words: "Rotated" } as never)).toBe(
+      'Casper marked helix A-17 done, by voice, through Guppy: "Rotated". It held session LAND-56 design B. Nothing else holds session LAND-56 design B now: it can start.',
+    );
+    // Through whom is the notice's word, never read from a name; without it only the way is said.
+    expect(boardAnswerText({ ...VOICE, through: "Ada", holds: NONE } as never)).toMatch(/^Casper answered helix Q-282, by voice, through Ada \(/);
+    expect(boardAnswerText({ ...VOICE, through: undefined, holds: NONE } as never)).toMatch(/^Casper answered helix Q-282, by voice \(/);
+    // The way is the notice's word too: the same name on an answer in conversation is its recorder, as before.
+    expect(boardAnswerText({ ...VOICE, via: "conversation", through: undefined, holds: NONE } as never)).toMatch(/^Casper \(recorded by guppy-tools@mbp-1\) answered helix Q-282 \(/);
+  });
+
+  it("an undo names the criteria in its ticked, after what it holds again; one, several, and none", () => {
+    const undone = { ...ANSWER, state: "withdrawn" };
+    expect(boardAnswerText({ ...undone, ticked: ["LAND-56 AC 2"] } as never)).toBe(
+      'Casper withdrew his answer to helix Q-282 (accept: Accept the prototype, "Ship it"); it is open again. It holds session LAND-56 design B again. ' +
+        "Ticked on that answer, and still ticked until someone unticks it: LAND-56 AC 2.",
+    );
+    expect(boardAnswerText({ ...undone, holds: NONE, ticked: ["LAND-56 AC 2", "LAND-57 DoD 1", "LAND-60 AC 1"] } as never)).toBe(
+      'Casper withdrew his answer to helix Q-282 (accept: Accept the prototype, "Ship it"); it is open again. ' +
+        "Ticked on that answer, and still ticked until someone unticks them: LAND-56 AC 2, LAND-57 DoD 1 and LAND-60 AC 1.",
+    );
+    expect(boardAnswerText({ ...undone, ref: "A-17", kind: "action", key: null, option: null, words: null, holds: NONE, ticked: ["LAND-56 AC 2"] } as never)).toBe(
+      "Casper withdrew his done mark on helix A-17; it is open again. Ticked on that answer, and still ticked until someone unticks it: LAND-56 AC 2.",
+    );
+    expect(boardAnswerText({ ...undone, ticked: [] } as never)).toBe(boardAnswerText(undone as never));
+    // Only an undo has them: an answer's text never names any.
+    expect(boardAnswerText({ ...ANSWER, ticked: ["LAND-56 AC 2"] } as never)).toBe(boardAnswerText(ANSWER as never));
+  });
+
+  it("an older notice, without through or ticked, reads as it did, parsed as the supervisor parses it", () => {
+    const parsed = (x: object) => boardAnswerText(BoardAnswerEvent.parse(x));
+    expect(Object.keys(ANSWER)).not.toEqual(expect.arrayContaining(["through"]));
+    expect(Object.keys(ANSWER)).not.toEqual(expect.arrayContaining(["ticked"]));
+    expect(parsed(ANSWER)).toBe('Casper answered helix Q-282 (accept: Accept the prototype, "Ship it"). It held session LAND-56 design B. Nothing else holds session LAND-56 design B now: it can start.');
+    expect(parsed({ ...ANSWER, state: "withdrawn" })).toBe('Casper withdrew his answer to helix Q-282 (accept: Accept the prototype, "Ship it"); it is open again. It holds session LAND-56 design B again.');
+    expect(parsed({ ...ANSWER, by: "kong@mbp-1", via: "conversation" })).toMatch(/^Casper \(recorded by kong@mbp-1\) answered helix Q-282 \(accept: Accept the prototype, "Ship it"\)\. /);
+    expect(parsed({ ...ANSWER, ref: "A-17", kind: "action", state: "done", key: null, option: null, words: null, holds: NONE })).toBe("Casper marked helix A-17 done. It held nothing on the board.");
+    // The new fields come through the same parse.
+    expect(parsed({ ...VOICE, holds: NONE })).toMatch(/, by voice, through Guppy \(/);
+    expect(parsed({ ...ANSWER, state: "withdrawn", holds: NONE, ticked: ["LAND-56 AC 2"] })).toMatch(/until someone unticks it: LAND-56 AC 2\.$/);
   });
 });
 

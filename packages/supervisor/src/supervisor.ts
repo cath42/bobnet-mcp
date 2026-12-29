@@ -5175,7 +5175,9 @@ export function askOf(r: RequestRow, detect: Detect = findSecret): PendingAsk | 
 
 /**
  * An answer notice as its orchestrator reads it (ADR 0009 §4): what was answered, what it held, what
- * still holds that, and "can start" only for what nothing else holds.
+ * still holds that, and "can start" only for what nothing else holds. One given by voice says so, and whom he
+ * spoke to, not the tools name that wrote it; a withdrawal names the criteria ticked on the answer (ADR 0023 §4).
+ * A notice without those fields reads as it did.
  */
 export function boardAnswerText(a: BoardAnswerEvent): string {
   const session = (s: { feature: string; kind: string; label: string }) => `session ${s.feature} ${s.kind} ${s.label}`;
@@ -5184,15 +5186,18 @@ export function boardAnswerText(a: BoardAnswerEvent): string {
   const held = [...work, ...(a.holds.releases ?? []).map((r) => `release ${r}`)];
   const still = a.still_held.map((x) => ({ what: x.item ?? (x.session ? session(x.session) : ""), by: x.by }));
   const free = work.filter((h) => !still.some((x) => x.what === h));
-  const who = a.by === "owner" ? "Casper" : `Casper (recorded by ${a.by})`;
+  const voice = a.via === "voice" ? `, by voice${a.through ? `, through ${a.through}` : ""}` : null;
+  const who = a.by === "owner" || voice ? "Casper" : `Casper (recorded by ${a.by})`;
   const said = [a.key !== null ? `${a.key}${a.option !== null ? `: ${a.option}` : ""}` : null, a.words !== null ? `"${a.words}"` : null].filter((x) => x !== null).join(", ");
   const what = `${a.project} ${a.ref}`;
   const list = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
   if (a.state === "withdrawn") {
-    const head = `${who} withdrew ${a.kind === "action" ? "his done mark on" : "his answer to"} ${what}${said ? ` (${said})` : ""}; it is open again.`;
-    return held.length ? `${head} It holds ${list(held)} again.` : head;
+    const parts = [`${who} withdrew ${a.kind === "action" ? "his done mark on" : "his answer to"} ${what}${said ? ` (${said})` : ""}; it is open again.`];
+    if (held.length) parts.push(`It holds ${list(held)} again.`);
+    if (a.ticked?.length) parts.push(`Ticked on that answer, and still ticked until someone unticks ${a.ticked.length === 1 ? "it" : "them"}: ${list(a.ticked)}.`);
+    return parts.join(" ");
   }
-  const head = a.state === "done" ? `${who} marked ${what} done${said ? `: ${said}` : ""}.` : `${who} answered ${what}${said ? ` (${said})` : ""}.`;
+  const head = a.state === "done" ? `${who} marked ${what} done${voice ?? ""}${said ? `: ${said}` : ""}.` : `${who} answered ${what}${voice ?? ""}${said ? ` (${said})` : ""}.`;
   if (!held.length) return `${head} It held nothing on the board.`;
   const parts = [`${head} It held ${list(held)}.`];
   if (still.length) parts.push(`Still held: ${still.map((x) => `${x.what} by ${x.by.join(", ")}`).join("; ")}.`);

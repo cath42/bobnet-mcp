@@ -265,6 +265,10 @@ describe("the board tools in the channel client", () => {
     expect(said("board_write")).toMatch(/A bug is Done once its fix has landed/);
     expect(said("close_session")).toMatch(/tasks of the feature under review, never bugs/);
     expect(said("close_session")).toMatch(/bug moved to Done needs its criteria checked first/);
+    // The right to answer: what it allows, yes or no and no levels (ADR 0023 §4, §6; BOB-447 AC 2).
+    expect(said("board_grants")).toMatch(/answers \(true or false\) is the right to answer: a voice agent's tools name, such as guppy-tools, may record Casper's answers and done marks by voice in this project, and nothing else\./);
+    expect(said("board_grants")).toMatch(/Each one counts as his answer.*It needs read, and only a tools name can use it; left out of a change, it stays as it is\./);
+    expect(said("board_grants")).not.toMatch(/level|record_only|counts as a rule/i);
   });
 
   it("offers keep and withdraw in board_write, and tells a lead to ask Casper in board_ask (ADR 0011 §2, §5)", async () => {
