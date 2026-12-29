@@ -1,8 +1,8 @@
 import { PING, PONG, PROTOCOL_VERSION, type ServerFrame } from "@bobnet/protocol";
 import type { AddressInfo } from "node:net";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocket as WsClient, WebSocketServer } from "ws";
-import { BrokerConnection, type PushFrame } from "../src/connection.ts";
+import { BrokerConnection, type BrokerError, type PushFrame } from "../src/connection.ts";
 import type { Logger } from "../src/log.ts";
 
 const quiet: Logger = { debug() {}, info() {}, warn() {}, error() {} };
@@ -211,4 +211,111 @@ describe("BrokerConnection dropped while restoring registrations (BOB-352)", () 
     await expect(peers).resolves.toEqual({ peers: [] });
     expect(c.connected).toBe(true);
   }, 15_000);
+});
+
+/**
+ * A network that a test can make go silent: what is sent into it, or an attempt made in it, gets no answer, no error
+ * and no close event, also after `close()`. Sockets from then stay dead, as they do when the network comes back.
+ */
+function silentNetwork() {
+  const net = { answers: true, welcomes: true, attempts: 0, frames: [] as Array<Record<string, unknown>> };
+  class Socket {
+    readyState = 0;
+    private readonly alive = net.answers;
+    private readonly listeners: Array<[string, (e: unknown) => void]> = [];
+    constructor() {
+      net.attempts++;
+      queueMicrotask(() => {
+        if (!this.alive) return;
+        this.readyState = 1;
+        if (net.welcomes) this.say({ t: "welcome", v: 1, identity: { kind: "laptop", laptop: "mbp-1" } });
+      });
+    }
+    addEventListener(type: string, listener: (e: unknown) => void) {
+      this.listeners.push([type, listener]);
+    }
+    private say(f: unknown) {
+      const data = typeof f === "string" ? f : JSON.stringify(f);
+      // Never within the send that it answers, as on a real socket.
+      queueMicrotask(() => {
+        for (const [type, listener] of this.listeners) if (type === "message") listener({ data });
+      });
+    }
+    send(data: string) {
+      if (!this.alive || !net.answers) return;
+      if (data === PING) return this.say(PONG);
+      const f = JSON.parse(data) as Record<string, unknown>;
+      net.frames.push(f);
+      this.say({ t: "ok", rid: f["rid"], result: f["t"] === "register" ? { address: `${f["name"]}@mbp-1`, queued: 0 } : { peers: [] } });
+    }
+    close() {
+      this.readyState = 2;
+    }
+  }
+  return { net, Impl: Socket as unknown as typeof WsImpl };
+}
+
+describe("BrokerConnection on a network gone silent (BOB-416, ADR 0023 §7 test 13)", () => {
+  const joined = async () => {
+    vi.useFakeTimers();
+    cleanup.push(() => vi.useRealTimers());
+    const { net, Impl } = silentNetwork();
+    const c = new BrokerConnection({ url: "ws://x", credentials: { clientId: "id", clientSecret: "s" }, log: quiet, onPush() {}, WebSocketImpl: Impl });
+    cleanup.push(() => c.stop());
+    c.start();
+    await c.register({ name: "guppy-tools" });
+    return { net, c };
+  };
+  const registers = (net: { frames: Array<Record<string, unknown>> }) => net.frames.filter((f) => f["t"] === "register");
+
+  it("counts a missing pong as the connection's end, without a close event", async () => {
+    const { net, c } = await joined();
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect([c.connected, net.attempts]).toEqual([true, 1]); // pongs keep it
+    net.answers = false;
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(c.connected).toBe(false);
+    net.answers = true;
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(c.connected).toBe(true);
+    expect(registers(net)).toHaveLength(2);
+    expect(registers(net)[1]!["instance"]).toBe(registers(net)[0]!["instance"]);
+  });
+
+  // Back at each second of a cycle: whatever ping, attempt or pause the return falls into.
+  it.each([1, 31, 41, 50, 60, 75, 100, 130, 300, 317, 331, 900])("is back within 2 minutes when the network was silent for %i s", async (s) => {
+    const { net, c } = await joined();
+    net.answers = false;
+    await vi.advanceTimersByTimeAsync(s * 1000);
+    net.answers = true;
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(c.connected).toBe(true);
+    await expect(c.request({ t: "peers" })).resolves.toEqual({ peers: [] });
+  });
+
+  it("gives up an attempt that opens but is never welcomed, and a request made meanwhile fails", async () => {
+    const { net, c } = await joined();
+    net.answers = net.welcomes = false;
+    const peers = c.request({ t: "peers" }).then(() => "answered", (e: BrokerError) => e.code);
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(await peers).toBe("timeout");
+    net.answers = true; // sockets open again, but the broker says nothing
+    const before = net.attempts;
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(c.connected).toBe(false);
+    expect(net.attempts).toBeGreaterThan(before + 3);
+    net.welcomes = true;
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(c.connected).toBe(true);
+  });
+
+  it("tries no more once it was stopped", async () => {
+    const { net, c } = await joined();
+    net.answers = false;
+    await vi.advanceTimersByTimeAsync(45_000);
+    c.stop();
+    const { attempts } = net;
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(net.attempts).toBe(attempts);
+  });
 });

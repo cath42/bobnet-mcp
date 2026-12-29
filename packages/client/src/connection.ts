@@ -18,6 +18,8 @@ import type { Logger } from "./log.ts";
 
 const PING_EVERY_MS = 30_000;
 const PONG_WITHIN_MS = 10_000;
+/** An attempt to connect without a welcome by then is given up, and the next one follows (ADR 0023 §1). */
+const WELCOME_WITHIN_MS = 15_000;
 const REQUEST_TIMEOUT_MS = 15_000;
 const BACKOFF_MIN_MS = 1_000;
 const BACKOFF_MAX_MS = 30_000;
@@ -89,6 +91,7 @@ export class BrokerConnection {
   private backoff = BACKOFF_MIN_MS;
   private pingTimer: NodeJS.Timeout | null = null;
   private pongTimer: NodeJS.Timeout | null = null;
+  private welcomeTimer: NodeJS.Timeout | null = null;
   private stopped = false;
   private readonly opts: ConnectionOptions;
 
@@ -224,6 +227,8 @@ export class BrokerConnection {
       },
     });
     this.ws = ws;
+    this.welcomeTimer = setTimeout(() => this.giveUp(ws, "no welcome"), WELCOME_WITHIN_MS);
+    this.welcomeTimer.unref();
     ws.addEventListener("message", (e) => this.onMessage(ws, String(e.data)));
     ws.addEventListener("close", (e) => this.onClose(ws, e.code, e.reason));
     ws.addEventListener("error", () => this.opts.log.warn("socket error", { url: this.opts.url }));
@@ -299,6 +304,20 @@ export class BrokerConnection {
     this.opts.onReady?.(this.laptop ?? "");
   }
 
+  /**
+   * Counts a silent socket as lost now (BOB-416). A dead network never brings the close event that `close()`
+   * asks for, so waiting for one would hold the client for good; when it does come, it is an old socket's.
+   */
+  private giveUp(ws: WebSocket, why: string): void {
+    if (ws !== this.ws) return;
+    try {
+      ws.close(4000, why);
+    } catch {
+      // Already closing.
+    }
+    this.onClose(ws, 4000, why);
+  }
+
   private onClose(ws: WebSocket, code: number, reason: string): void {
     if (ws !== this.ws) return;
     this.ready = false;
@@ -341,12 +360,10 @@ export class BrokerConnection {
   private startPings(): void {
     this.clearTimers();
     this.pingTimer = setInterval(() => {
-      if (this.ws?.readyState !== OPEN || this.pongTimer) return;
-      this.ws.send(PING);
-      this.pongTimer = setTimeout(() => {
-        this.opts.log.warn("no pong; dropping connection");
-        this.ws?.close(4000, "keepalive timeout");
-      }, PONG_WITHIN_MS);
+      const ws = this.ws;
+      if (ws?.readyState !== OPEN || this.pongTimer) return;
+      ws.send(PING);
+      this.pongTimer = setTimeout(() => this.giveUp(ws, "keepalive timeout"), PONG_WITHIN_MS);
     }, PING_EVERY_MS);
     this.pingTimer.unref();
   }
@@ -354,7 +371,8 @@ export class BrokerConnection {
   private clearTimers(): void {
     if (this.pingTimer) clearInterval(this.pingTimer);
     if (this.pongTimer) clearTimeout(this.pongTimer);
-    this.pingTimer = this.pongTimer = null;
+    if (this.welcomeTimer) clearTimeout(this.welcomeTimer);
+    this.pingTimer = this.pongTimer = this.welcomeTimer = null;
   }
 
   private failPending(code: "disconnected", message: string): void {
