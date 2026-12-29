@@ -171,6 +171,8 @@ is under 100 MB.
   - `running` on an overview row: its runs without an end (agent, role, laptop, session, start). Today only the laptops' reports say
     it, and those go to the owner alone.
   - `via` and `undo: { seq, until }` on `waits.answered`, which then lists voice answers too.
+    **The page keeps a voice answer listed while it can be undone** (2026-12-29, for BOB-446): it asks `waits` with `since` a day back and
+    shows a row that is of today or whose `undo.until` is ahead. No broker change. The list is the newest 50 (`store.ts:84`).
 - **The write** is a new operation, `answer_by_voice { project, ref, key?, words, version }`. `record_answer` stays as it
   is, so neither right can write the other's kind of answer. In one transaction it checks the right, that the question is open, the
   version and the option, then writes the answer, its event and its notice.
@@ -204,11 +206,18 @@ is under 100 MB.
   and `through` when it is set. The old column holds `conversation`, which is what an older reader sees.
 - **How it reads:** the history has `guppy-tools@mbp-1` as the actor and `answered_via: voice`. The notice says "Casper answered Q-412
   (helix), by voice, through Guppy: …", and its JSON has `via: "voice"` and `through`. The dashboard shows "by voice, through Guppy".
+  In the history the page says "Casper · by voice, through Guppy", with the recorded actor in the title (2026-12-29, for BOB-446). It
+  decides that from the event (`answer_by_voice`, `through`), never from the actor's name; any other event of a tools name shows the
+  actor as recorded.
 - **Undo:** `undo` also takes an `answer_by_voice` event, for the owner alone. The question opens again, and whoever was told hears
   that it is withdrawn, as today. The broker says until when, so the button is there on any device and after a reload.
 - **For 24 hours** (Q-43), where his own dashboard answer keeps its two minutes: he speaks away from the dashboard, and he finds a misheard
   word when the work shows it. BOB-262 comes into this release for it, because a criterion ticked on an answer that was undone later must
   show what he had said. The undo's notice then also names the criteria ticked on it; they stay ticked until somebody unticks them.
+  **How a ruling says it** (2026-12-29, BOB-262): `CriterionRuling.answer?: { undone_at, again_at? }`, absent while the cited answer stands
+  and on a quote. The cited answer is the newest answer event on the question below the ruling's event (`schema.ts:550`), and `words` is
+  what he said in it, never the live answer. `undone_at` is when that answer was taken back; `again_at` is when the answer that stands
+  now was given, absent when none does. A done mark without a note keeps "done" as `words`. No migration, and nothing in the export.
 - **Room for BOB-380:** `read` and `answers` are its first two levels. Its ask level (raise questions on a board) and instruct
   would be further columns beside them, each with its own operation, and one more entry in what the broker takes from such a name (§2).
 
