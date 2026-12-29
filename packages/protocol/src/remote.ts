@@ -261,6 +261,8 @@ export const BoardAnswerEvent = z.looseObject({
   through: z.string().optional(),
   asked_by: z.string().nullable(),
   holds: z.looseObject({ items: z.array(z.string()), sessions: z.array(HeldSession), releases: z.array(z.string()).optional() }),
+  /** Withdrawn only: the criteria ticked on the answer, "LAND-3 AC 2", which stay ticked; absent when none is (ADR 0023 §4). */
+  ticked: z.array(z.string()).optional(),
   still_held: z.array(z.looseObject({ item: z.string().optional(), session: HeldSession.optional(), by: z.array(z.string()) })),
   at: z.string(),
 });

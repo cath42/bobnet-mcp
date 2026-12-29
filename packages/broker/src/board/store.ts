@@ -3183,7 +3183,8 @@ export class BoardStore {
 
   /**
    * The owner takes back one of his own events, as a new event that names it (§5), within two
-   * minutes: his dashboard answer or done mark (§7), a feature's release, or a release's close. An
+   * minutes: his dashboard answer or done mark (§7), a feature's release, or a release's close. One he
+   * gave by voice, which a tools name wrote for him, he may take back for 24 hours (ADR 0023 §4). An
    * order of releases isn't undone here: the dashboard sends the inverse order.
    */
   private undo(tx: Tx, op: Op<"undo">): BoardWritten & BoardTold {
@@ -3199,29 +3200,66 @@ export class BoardStore {
       if (Date.parse(tx.at) - Date.parse(e.at) > UNDO_MS) throw new BoardError("conflict", `Too late to undo event ${op.seq} on ${e.ref}: Undo lasts two minutes; make the change again instead`);
       return { ...(e.op === "set_release" ? this.undoSetRelease(tx, p, e) : this.undoClose(tx, p, e)), told: [] };
     }
-    if (e.tbl !== "questions" || (e.op !== "answer_question" && e.op !== "mark_done") || e.actor_kind !== "owner") {
-      throw new BoardError("invalid", `Event ${op.seq} is a ${e.op}: undo takes back only Casper's answer or done mark, a feature's release or a release's close, from the dashboard`);
+    const voice = e.op === "answer_by_voice";
+    if (e.tbl !== "questions" || !(voice || ((e.op === "answer_question" || e.op === "mark_done") && e.actor_kind === "owner"))) {
+      throw new BoardError("invalid", `Event ${op.seq} is a ${e.op}: undo takes back only Casper's answer or done mark, from the dashboard or by voice, and a feature's release or a release's close from the dashboard`);
     }
     const q = this.questionRow(e.pk!);
     if (q.state === "open" || this.lastWord(q.pk) !== e.seq) throw new BoardError("conflict", `Event ${op.seq} on ${q.ref} is undone already`);
-    if (Date.parse(tx.at) - Date.parse(e.at) > UNDO_MS) {
-      throw new BoardError("conflict", `Too late to undo ${q.ref}'s answer: Undo lasts two minutes; ask the lead to reopen it`);
+    if (Date.parse(tx.at) - Date.parse(e.at) > (voice ? VOICE_UNDO_MS : UNDO_MS)) {
+      throw new BoardError("conflict", `Too late to undo ${q.ref}'s answer: Undo lasts ${voice ? "24 hours for an answer by voice" : "two minutes"}; ask the lead to reopen it`);
     }
-    this.sql.exec("UPDATE questions SET state = 'open', answer_key = NULL, answer_words = NULL, answered_by = NULL, answered_at = NULL, answered_via = NULL WHERE pk = ?", q.pk);
+    this.sql.exec("UPDATE questions SET state = 'open', answer_key = NULL, answer_words = NULL, answered_by = NULL, answered_at = NULL, answered_via = NULL, voice_through = NULL WHERE pk = ?", q.pk);
     const changes: Change[] = [
       ["state", q.state, "open"],
       ["answer_key", q.answer_key, null],
       ["answer_words", q.answer_words, null],
-      ["answered_via", q.answered_via, null],
+      ["answered_via", voice ? "voice" : q.answered_via, null],
+      ["voice_through", q.voice_through, null],
     ];
     const seq = tx.event("undo", "questions", q.pk, q.ref, changes, undefined, e.seq);
     const what = q.kind === "action" ? "his done mark on" : "his answer to";
-    const lines = [`Casper withdrew ${what} ${q.ref} (${p.key}); it is open again: ${q.text}`];
+    const lines = [`Casper withdrew ${what} ${q.ref} (${p.key})${voice ? `, given by voice, through ${q.voice_through}` : ""}; it is open again: ${q.text}`];
     if (q.answer_key !== null) lines.push(`Withdrawn option: ${q.answer_key}`);
     if (q.answer_words !== null) lines.push(`Withdrawn words: ${q.answer_words}`);
+    const ticked = this.tickedOn(q.pk, e.seq);
+    if (ticked.length > 0) lines.push(`Ticked on that answer, and still ticked until someone unticks it: ${ticked.join(", ")}`);
     const option = q.answer_key === null ? null : this.sql.exec<{ text: string }>("SELECT text FROM question_options WHERE question = ? AND key = ?", q.pk, q.answer_key).toArray()[0];
-    const said = { state: "withdrawn", key: q.answer_key, option: option?.text ?? null, words: q.answer_words, via: "dashboard" } as const;
-    return { ref: q.ref, seq, told: this.notify(tx, p, q, seq, said, lines) };
+    const said = { state: "withdrawn", key: q.answer_key, option: option?.text ?? null, words: q.answer_words, via: "dashboard", ...(ticked.length > 0 ? { ticked } : {}) } as const;
+    return { ref: q.ref, seq, told: this.notify(tx, p, q, seq, said, lines, undefined, this.toldOf(e.seq)) };
+  }
+
+  /**
+   * The criteria ticked on the answer event `answer` gave a question, by name, where they are now if they moved. Not one
+   * unticked since, dropped, or ticked again on another ruling.
+   */
+  private tickedOn(question: number, answer: number): string[] {
+    const cited = this.sql
+      .exec<{ criterion: number }>("SELECT DISTINCT criterion FROM criterion_rulings WHERE question = ? AND act = 'check' AND event > ? ORDER BY criterion", question, answer)
+      .toArray();
+    const names = new Set<string>();
+    for (const { criterion } of cited) {
+      const chain = [criterion];
+      let c = this.sql.exec<CriterionRow>("SELECT * FROM criteria WHERE pk = ?", criterion).one();
+      while (c.moved_to !== null) {
+        chain.push(c.moved_to);
+        c = this.sql.exec<CriterionRow>("SELECT * FROM criteria WHERE pk = ?", c.moved_to).one();
+      }
+      const last = this.sql
+        .exec<{ act: RulingAct; question: number | null }>(
+          `SELECT act, question FROM criterion_rulings WHERE criterion IN (${chain.map(() => "?").join(", ")}) AND act IN ('check', 'uncheck') ORDER BY pk DESC LIMIT 1`,
+          ...chain,
+        )
+        .one();
+      if (c.state === "checked" && c.dropped_at === null && last.act === "check" && last.question === question) names.add(this.criterionName(c.pk, true));
+    }
+    return [...names];
+  }
+
+  /** Whom an event's notice was for, as long as it is kept: they hear of its undo, also when the project's lead is another by then. */
+  private toldOf(seq: number): string[] {
+    const n = this.sql.exec<{ to_json: string }>("SELECT to_json FROM notices WHERE seq = ?", seq).toArray()[0];
+    return n ? (JSON.parse(n.to_json) as string[]) : [];
   }
 
   /** Puts a feature back in the release Casper moved it out of, unless it has moved since. */
@@ -3290,13 +3328,13 @@ export class BoardStore {
    * the text to the project's lead, and to whoever asked if that is someone else, never to `except`, who
    * made the write; the JSON (§3) for the broker to send the project's supervisor. The text says what
    * the question holds, and what else still holds it, which its releases aren't asked for (ADR 0022 §4).
-   * Whom the text goes to.
+   * `also`: others who hear it. Whom the text goes to.
    */
-  private notify(tx: Tx, p: ProjectRow, q: QuestionRow, seq: number, said: Said, lines: string[], except?: BoardCaller): string[] {
+  private notify(tx: Tx, p: ProjectRow, q: QuestionRow, seq: number, said: Said, lines: string[], except?: BoardCaller, also: string[] = []): string[] {
     const to = new Map<string, string>();
     const skip = except?.kind === "agent" ? addressKey({ name: except.name, laptop: except.laptop }) : null;
     const address = agentAddress;
-    for (const raw of [p.lead, q.asked_by]) {
+    for (const raw of [p.lead, q.asked_by, ...also]) {
       const addr = address(raw) === null ? null : parseRecipient(raw!, "");
       if (addr && addressKey(addr) !== skip && !to.has(addressKey(addr))) to.set(addressKey(addr), raw!);
     }
@@ -3344,6 +3382,7 @@ export class BoardStore {
       asked_by: address(q.asked_by),
       lead: address(p.lead),
       holds: { items, sessions, releases },
+      ...(said.ticked === undefined ? {} : { ticked: said.ticked }),
       still_held: [...stillHeld.values()],
       at: tx.at,
     };
@@ -4136,6 +4175,8 @@ interface Said {
   via: "dashboard" | "conversation" | "voice";
   /** Whom he spoke to, with `via: "voice"`. */
   through?: string;
+  /** Withdrawn: the criteria ticked on it, which stay so. */
+  ticked?: string[];
 }
 
 /**

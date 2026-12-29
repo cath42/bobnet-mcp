@@ -307,3 +307,139 @@ describe("board migration 14, export and import (ADR 0023 §7 test 9)", () => {
     expect(await answers()).toMatchObject({ answer: { key: "A", words: "The tour", via: "conversation" }, right: false });
   });
 });
+
+describe("undo of a voice answer (ADR 0023 §4, §7 test 6; BOB-443 AC 1)", () => {
+  /** Q-1 and A-1 answered by voice, their notices taken by the lead and the asker. */
+  async function answered() {
+    const h = await helix();
+    const say = async (ref: string, key?: string) =>
+      (await voice(h.g, { project: "helix", ref, ...(key ? { key } : {}), words: "As I said", version: (await read(h.o, ref)).version! }, `id-${ref}`)) as Recorded;
+    const [q, a] = [await say("Q-1", "A"), await say("A-1")];
+    for (const c of [h.mario, h.picard]) for (let i = 0; i < 2; i++) await c.next(deliver);
+    return { ...h, q, a };
+  }
+  const later = (ms: number) => vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + ms });
+
+  it("test 6: the owner takes back a voice answer and a voice done mark, hours later; the lead and the asker hear it, and a second undo is refused", async () => {
+    const { o, mario, picard, q, a } = await answered();
+    // A minute short of the 24 hours.
+    later(DAY_MS - 60_000);
+    const undone = await op(o, { op: "undo", project: "helix", seq: q.seq });
+    expect(undone.told).toEqual(["Mario@mbp-2", "Picard@mbp-1"]);
+    for (const c of [mario, picard]) {
+      const { msg } = await c.next(deliver);
+      expect(msg.body).toBe("Casper withdrew his answer to Q-1 (helix), given by voice, through Guppy; it is open again: Which tour?\nWithdrawn option: A\nWithdrawn words: As I said");
+    }
+    expect(await read(o)).toMatchObject({ state: "open", answer: null, version: undone.seq });
+    expect((await history(o)).at(-1)).toMatchObject({
+      op: "undo",
+      undo_of: q.seq,
+      changes: expect.arrayContaining([{ field: "answered_via", old: "voice", new: null }, { field: "voice_through", old: "Guppy", new: null }]),
+    });
+    expect(await refusal(op(o, { op: "undo", project: "helix", seq: q.seq }))).toEqual({ code: "conflict", message: `Event ${q.seq} on Q-1 is undone already` });
+
+    await op(o, { op: "undo", project: "helix", seq: a.seq });
+    for (const c of [mario, picard]) expect((await c.next(deliver)).msg.body).toContain("Casper withdrew his done mark on A-1 (helix), given by voice, through Guppy; it is open again");
+    expect((await read(o, "A-1")).state).toBe("open");
+
+    // Answered anew, by another way: it has nothing of the voice answer, and the old event stays undone.
+    await op(o, { op: "answer_question", project: "helix", ref: "Q-1", key: "B" });
+    expect((await read(o)).answer).toEqual({ key: "B", words: null, by: expect.any(String), at: expect.any(String), via: "dashboard" });
+    expect(await refusal(op(o, { op: "undo", project: "helix", seq: q.seq }))).toMatchObject({ code: "conflict" });
+  });
+
+  it("test 6: nobody else can: not the lead with every right, nor the tools name", async () => {
+    const { o, picard, g, q } = await answered();
+    await op(o, { op: "grant", project: "helix", agent: "Picard", role: "lead", read: true, items: "all", fields: ["criteria"], sessions: true, questions: true, admin: true, answers: true });
+    const undo = { op: "undo", project: "helix", seq: q.seq } as const;
+    expect(await refusal(op(picard, undo, "Picard"))).toMatchObject({ code: "forbidden", message: expect.stringContaining("only the owner may") });
+    expect(await refusal(op(g, undo, "guppy-tools"))).toMatchObject({ code: "forbidden", message: expect.stringContaining("isn't taken from it") });
+    expect((await read(o)).state).toBe("answered");
+  });
+
+  it("test 6: not after 24 hours, while his dashboard answer keeps its two minutes", async () => {
+    const { o, picard, q, a } = await answered();
+    await op(picard, { op: "ask", project: "helix", text: "On the dashboard?" }, "Picard");
+    const typed = await op(o, { op: "answer_question", project: "helix", ref: "Q-2", words: "Yes" });
+    later(121_000);
+    expect(await refusal(op(o, { op: "undo", project: "helix", seq: typed.seq }))).toMatchObject({ code: "conflict", message: expect.stringContaining("two minutes") });
+    await op(o, { op: "undo", project: "helix", seq: a.seq });
+    vi.useRealTimers();
+    later(DAY_MS + 1000);
+    expect(await refusal(op(o, { op: "undo", project: "helix", seq: q.seq }))).toEqual({ code: "conflict", message: "Too late to undo Q-1's answer: Undo lasts 24 hours for an answer by voice; ask the lead to reopen it" });
+    expect((await read(o)).state).toBe("answered");
+  });
+
+  it("test 6: whoever was told hears it, also when the project's lead is another by then", async () => {
+    const { o, mario, q } = await answered();
+    const riker = await agent(2, "Riker");
+    await runInDurableObject(board(), (_, state) => void state.storage.sql.exec("UPDATE projects SET lead = 'Riker@mbp-2'"));
+    expect((await op(o, { op: "undo", project: "helix", seq: q.seq })).told).toEqual(["Riker@mbp-2", "Picard@mbp-1", "Mario@mbp-2"]);
+    for (const c of [mario, riker]) expect((await c.next(deliver)).msg.body).toContain("Casper withdrew his answer to Q-1");
+  });
+
+  it("a repeat of the answer's id says that it no longer stands, and writes nothing", async () => {
+    const { o, g, q } = await answered();
+    const said = { project: "helix", ref: "Q-1", key: "A", words: "As I said", version: (await history(o)).at(-2)!.seq };
+    await expect(voice(g, said, "id-Q-1")).resolves.toMatchObject({ outcome: "recorded", repeated: true, stands: true });
+    await op(o, { op: "undo", project: "helix", seq: q.seq });
+    const before = await counts();
+    await expect(voice(g, said, "id-Q-1")).resolves.toEqual({ ...q, repeated: true, stands: false });
+    // Nor does it stand when he has answered otherwise since.
+    await op(o, { op: "answer_question", project: "helix", ref: "Q-1", key: "B" });
+    await expect(voice(g, said, "id-Q-1")).resolves.toMatchObject({ repeated: true, stands: false });
+    expect((await counts()).events).toBe(before.events + 1);
+  });
+
+  it("the notice names the criteria ticked on the answer, which stay ticked, where they are now", async () => {
+    const { o, mario, picard, q } = await answered();
+    const poe = await Client.open(await laptopToken(1));
+    await poe.request({ t: "register", name: "poe", supervisor: true, projects: ["helix"] });
+    const criteria = ["one", "two", "three", "four", "five"].map((text) => ({ text, casper_gate: true }));
+    await op(o, { op: "create", project: "helix", kind: "feature", type: "increment", title: "Tour", criteria });
+    await op(o, { op: "create", project: "helix", kind: "feature", type: "increment", title: "Later" });
+    const change = (c: object) => op(picard, { op: "criteria", project: "helix", ref: "LAND-1", change: c } as never, "Picard");
+    const ruling = { ref: "Q-1" };
+    for (const n of [1, 2, 3, 4]) await change({ action: "check", n, evidence: "seen", ruling });
+    await change({ action: "uncheck", n: 2, reason: "not yet", ruling });
+    await change({ action: "move", n: 3, to: "LAND-2", reason: "belongs there", ruling });
+    // Ticked again on something else he said: it no longer rests on this answer.
+    await change({ action: "check", n: 4, evidence: "seen again", ruling: { words: "Four is fine", where: "a call", when: "today" } });
+    await change({ action: "check", n: 5, evidence: "seen", ruling: { ref: "A-1" } });
+
+    await op(o, { op: "undo", project: "helix", seq: q.seq });
+    const line = "Ticked on that answer, and still ticked until someone unticks it: LAND-1 AC 1, LAND-2 AC 1";
+    for (const c of [mario, picard]) expect((await c.next(deliver)).msg.body.split("\n")).toContain(line);
+    const json = JSON.parse((await poe.next(deliver)).msg.body) as BoardAnswerEvent;
+    expect(json).toMatchObject({ state: "withdrawn", ref: "Q-1", ticked: ["LAND-1 AC 1", "LAND-2 AC 1"] });
+    const item = (await op(o, { op: "get", project: "helix", ref: "LAND-1" })).item!;
+    expect(item.criteria[0]).toMatchObject({ n: 1, state: "checked" });
+
+    // Answered and undone again: what was ticked on the first answer isn't named as ticked on the second.
+    const typed = await op(o, { op: "answer_question", project: "helix", ref: "Q-1", key: "B" });
+    for (const c of [mario, picard]) await c.next(deliver);
+    await op(o, { op: "undo", project: "helix", seq: typed.seq });
+    expect((await mario.next(deliver)).msg.body).not.toContain("Ticked on that answer");
+  });
+});
+
+describe("a voice answer as a ruling (ADR 0023 §6, §7 test 7; BOB-443 AC 2)", () => {
+  it("test 7: a Casper-gated criterion is ticked with one made under the right, and stays so after the right is taken away; without the right there is none to cite", async () => {
+    const { o, picard, g } = await helix();
+    await op(o, { op: "create", project: "helix", kind: "feature", type: "increment", title: "Tour", criteria: [{ text: "Casper likes it", casper_gate: true }, { text: "Casper has it", casper_gate: true }] });
+    const tick = (n: number, ref: string) => op(picard, { op: "criteria", project: "helix", ref: "LAND-1", change: { action: "check", n, evidence: "his answer", ruling: { ref } } }, "Picard");
+    const first = async () => (await op(o, { op: "get", project: "helix", ref: "LAND-1" })).item!.criteria[0]!;
+
+    await voice(g, { project: "helix", ref: "Q-1", key: "A", words: "The tour", version: (await read(o)).version! });
+    await tick(1, "Q-1");
+    const ticked = await first();
+    expect(ticked).toMatchObject({ state: "checked", checked_by: "Picard@mbp-1", rulings: [{ act: "check", ref: "Q-1", words: "The tour" }] });
+    await grant(o, "helix", { answers: false });
+    expect(await first()).toEqual(ticked);
+
+    expect(await refusal(voice(g, { project: "helix", ref: "A-1", words: "Done", version: (await read(o, "A-1")).version! }))).toMatchObject({ code: "forbidden" });
+    expect(await refusal(tick(2, "A-1"))).toMatchObject({ code: "invalid", message: "A-1 is open: only an answered question or a done action is a ruling" });
+    // The answer given while the right was there still serves for another criterion.
+    await expect(tick(2, "Q-1")).resolves.toMatchObject({ ref: "LAND-1" });
+  });
+});

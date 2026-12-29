@@ -507,6 +507,7 @@ export const BoardOp = z.discriminatedUnion("op", [
    * The owner takes back one of his own events, as a new event (§5, §7), within two minutes: his
    * dashboard answer or done mark (the question reopens), a feature's release, or a release's close
    * (the release reopens and its features go back). An order of releases is undone by the inverse order.
+   * An answer or done mark he gave by voice he may take back for 24 hours (ADR 0023 §4).
    */
   z.object({ op: z.literal("undo"), ...project, seq: z.number().int().positive() }),
 
