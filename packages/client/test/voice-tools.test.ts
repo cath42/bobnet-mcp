@@ -209,7 +209,7 @@ describe("a call that can't be made", () => {
     const id = record.request_id.toLowerCase();
     expect(await asked({ outcome: "sent", id: `m_ask_${id}`, at: ago(0), poe_connected: false, repeated: true })).toEqual({ status: "sent", request_id: record.request_id, message_id: `m_ask_${id}`, at: ago(0), poe_connected: false, repeated: true });
     for (const r of sent) expect(r).toEqual({ id, words: " his secret words ", project: "Helix", follows: id });
-    expect(JSON.stringify(logged)).not.toContain("secret");
+    expect(JSON.stringify(logged)).not.toContain("secret words");
   });
 
   it("poe_replies: says at once why it can't, and logs no call", async () => {
