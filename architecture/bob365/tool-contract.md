@@ -1,6 +1,6 @@
 # BobNet's MCP tools for a voice agent: the contract
 
-Toad, 2026-12-29, for BOB-365. Draft 5. The program is written, with its schemas and example results. For Finn (GUP-3) to build against without reading anything else. Why it is so:
+Toad, 2026-12-29, for BOB-365. Draft 6. The program is written, with its schemas and example results; **the correction (`replaces`) and draft 6's tool texts aren't in it yet**, and come in the same release. For Finn (GUP-3) to build against without reading anything else. Why it is so:
 `library/decisions/0023-mcp-tools-for-a-voice-agent.md`, accepted on Casper's answers to Q-43, Q-44 and Q-45 (2026-12-28).
 
 | Part | Agreed with Finn |
@@ -11,6 +11,16 @@ Toad, 2026-12-29, for BOB-365. Draft 5. The program is written, with its schemas
 | The 30 days of a reply, corrected after that: sooner when the program was off for 30 days (`poe_replies`) | **Yes**, 2026-12-28 (`m_23a8c11e`) |
 | What draft 4 made exact (the list below) | Sent to Finn on 2026-12-28 |
 | The two settings in the entry (draft 5) | **Yes** to both, 2026-12-29 (`m_4172e2ed`): `args` now, `env` with GUP-3. The text of the entry is new to Finn |
+| Draft 6: no read-back, and a correction by `replaces` | Finn proposed `replaces`; that it takes the place of `version`, and the statuses, are new to Finn |
+
+**Changed since draft 5**, on Casper's word of 2026-12-29 that talking to Guppy "should be a conversation like it is now":
+
+- **The read-back and his yes to it are dropped**, for answers and for requests to poe. He says it, Guppy does it and says that it did. It asks only when
+  it can't tell what he means. The texts of `record_answer` and `ask_poe`, and of the fields `request_id`, `version` and `words`, say so.
+- **`request_id` is one for each answer or request**, since one sentence can hold two.
+- **New: a correction.** `record_answer` takes `replaces`, the `request_id` of the answer that this one takes the place of, instead of `version` ("A correction").
+  So `version` is now optional in the schema, and exactly one of the two must be there. No status and no result is new. **Not in the program yet.**
+- **"What Guppy has to do itself" is a new list.**
 
 **Changed since draft 4.** No tool, status, input or result is different:
 
@@ -148,8 +158,8 @@ The footprint is the memory that belongs to the program alone, and the steadier 
 | `ok` | reads, `poe_replies` | Here it is | |
 | `recorded` | record | It is on the board (also for a repeat) | Tell him |
 | `sent` | `ask_poe` | poe has it, or gets it when it is back (also for a repeat) | Tell him, by `poe_connected` |
-| `changed` | record | Edited, or answered and undone, since the version you sent | Read `question` again, and read it back again |
-| `already_answered` | record | Somebody answered it, or marked it done, first. `item.answer` says what, when and how | Tell him what it says |
+| `changed` | record | Edited, or answered and undone, since the version you sent. For a correction: the question is open, so there is no answer to replace | See "A question that isn't as he was told it" and "A correction" |
+| `already_answered` | record | Somebody answered it, or marked it done, first. For a correction: another answer than the one you named stands, or it is too late. `item.answer` says what, when and how | Tell him what it says |
 | `withdrawn` | record | Nobody needs an answer any more | Tell him |
 | `unknown_ref` | `question`, `progress`, record | No such question or action in that project; from `progress`, no such release | |
 | `unknown_option` | record | It has no option by that key. `item` has the options | |
@@ -229,7 +239,7 @@ Input: `{ project?: string, limit?: 1..10 = 5 }`
 
 - Order: what holds work up, then what is urgent, then the oldest.
 - `text` is cut at 300 characters and an option's text at 120. `text_cut: true` is there when anything was cut. Don't
-  read back from a cut item: call `question`.
+  take an answer to a cut item: call `question` first.
 - `elsewhere`: reviews that wait for his acceptance, and bugs that block him. They wait for him too but aren't answered by
   voice, so with `total: 0` and `elsewhere: 1`, "nothing is waiting" would be wrong.
 
@@ -359,19 +369,32 @@ Input: `{ project?: string, hours?: 1..168 = 24 }`
 
 ### `record_answer`
 
-> Records Casper's own answer to one question, or that he did one action, on the board. Agents act on it at once. Call it
-> only after he heard the exact answer read back and confirmed it.
+> Records Casper's own answer to one question, or that he did one action, on the board. Agents act on it at once. Call it only when it is
+> clear which question he answers and what his answer is; if it isn't, ask him first. When he corrects an answer recorded here in the last 24
+> hours, name that one in replaces.
 
 ```ts
 {
-  request_id: string;   // a UUID that your code makes, one for each read-back he confirmed
+  request_id: string;   // a UUID that your code makes, one for each answer; the same one to try again
   project: string;
   ref: string;          // "Q-412" or "A-9"
-  version: string;      // from the read that you read back
+  version?: string;     // from the read that he answers. Not with replaces
+  replaces?: string;    // the request_id of the answer that this one corrects. Not with version. Not in the program yet
   option?: string;      // the option's key. Never for an action
-  words: string;        // his words as transcribed, 1 to 4,000 characters
+  words: string;        // his words as transcribed, 1 to 4,000 characters. Never the model's wording
 }
 ```
+
+**Exactly one of `version` and `replaces`.** With both, or neither, it is `failed` and nothing is recorded.
+
+The fields' texts in the listed schema:
+
+| Field | Text |
+| --- | --- |
+| `request_id` | A UUID, one for each answer; the same one to try again |
+| `version` | From the read that he answers; left out with replaces |
+| `replaces` | The request_id of the answer that this one corrects, instead of version |
+| `words` | His words as transcribed |
 
 Result when it worked:
 
@@ -390,60 +413,108 @@ Result when it worked:
 ```
 
 **What is recorded, exactly.** The option `option` as it read at `version`, and `words` with the space around it removed.
-Nothing else, and nothing is added or reworded. So your read-back can say all of it before the call: the ref, the text
-of that option from `question`, and the words. `recorded` then says the same back, for your code to compare.
+Nothing else, and nothing is added or reworded. `recorded` has all of it: the ref, the text of that option and the words. **Tell him from
+`recorded` what was done**, not from what the model meant to do. That is how he hears a mistake.
 
-- `words` is what he said as his answer, not the "yes, send it".
+- `words` is what he said as his answer. When one sentence answers two questions, that is two calls, each with an id of its own; the words may be the same.
 - An action has no options: `words` is what he said about it ("done, I installed it"). `recorded.option` and `recorded.option_text` are then null, as they are
   when you send no `option`.
-- `recorded` is never cut, so the comparison always holds.
+- `recorded` is never cut.
 - Whoever asked and the project's lead get a message that Casper answered, by voice, through Guppy.
 
 **It counts as his acceptance, always.** Some criteria on a board can be ticked only on Casper's word. A voice answer is his word there, as one from the
 dashboard is, from a locked phone too. Where Guppy has no right to answer, nothing is recorded: `no_right`.
 
-**A question that isn't as you read it back.** `version` changes with every edit, answer and undo. Another one than the
+**A question that isn't as he was told it.** `version` changes with every edit, answer and undo. Another one than the
 present: nothing is recorded, and `status` says which (`changed`, `already_answered`, `withdrawn`). `item` then holds the
 question as it is now, in `question`'s shape, and so it does for `unknown_option`. An answer that is there is in `item.answer`, nowhere else.
+On `changed`, compare the text and options in `item` with those he answered. When they are the same (it was answered and undone), send his answer again with
+`item.version` and a new `request_id`. When they aren't, tell him what the question says now: he answered another text.
 
 **A repeat.** The same `request_id` within 24 hours gives the first result and records nothing, also after Guppy was
 restarted, BobNet's program was, or both. `repeated` is then true. If a retry is to outlive the brain, write the `request_id` and all
-arguments down before the first call; a repeat must have the same ones. `stands` is false when he has undone that answer since: say so, and don't record it
-again by yourself. A refusal for `changed`, `already_answered`, `withdrawn`, `unknown_ref` or `unknown_option` is kept too:
-after a new read-back use a new `request_id`. Its repeat gives the same refusal, with `item` as it was then, and doesn't say that it is one: `repeated` and
+arguments down before the first call; a repeat must have the same ones, `version` or `replaces` too, else it is `id_reused`. `stands` is false when that answer is
+no longer the last word: he undid it, or a correction replaced it. Say so, and don't record it again by yourself. A refusal for `changed`, `already_answered`, `withdrawn`, `unknown_ref` or `unknown_option` is kept too:
+for a new try use a new `request_id`. Its repeat gives the same refusal, with `item` as it was then, and doesn't say that it is one: `repeated` and
 `stands` come only with `recorded`.
 
 After `unreachable`, call again with the same `request_id` until you get another status. Until then it isn't known whether
 the answer was recorded, and Guppy has to say that.
 
-**Undo** is Casper's, on the dashboard, for 24 hours: until `undo_until`. There is no tool for it. The question is then open again with a
-new `version`, is in `waiting` again, and whoever was told of the answer is told that it is withdrawn. Guppy gets no
-message about it. For your heads-ups: a known ref with a new version may be worth telling again.
+### A correction
+
+**Not in the program yet**; it comes in the same release. "No, I meant B", right after an answer or within its 24 hours:
+
+```json
+{
+  "request_id": "7c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+  "project": "helix", "ref": "Q-412",
+  "replaces": "1c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+  "option": "B", "words": "No, I meant the empty one."
+}
+```
+
+BobNet takes the first answer back and records this one, both or neither. The result is an ordinary `recorded`, with a new `undo_until`, 24 hours from now.
+
+- **It works when the answer that `replaces` names stands:** recorded by `record_answer` through this program's name, on this same question or action, still
+  its last word, and not older than 24 hours.
+- **No `version`:** a question can't be edited while it is answered. So as long as that answer stands, its text and options are the ones he answered.
+- **Anything else records nothing**, and the first answer, if it stands, goes on standing. The status says how the question is now, with `item`:
+
+| What is the case | `status` | How your code sees it | What to do |
+| --- | --- | --- | --- |
+| He undid it, and the question is open. Or the first was never recorded, or the id is wrong | `changed` | `item.state` is `open` | Send it as an ordinary answer, by "A question that isn't as he was told it" |
+| He undid it and answered again elsewhere, or a later correction replaced it | `already_answered` | `item.answer.at` isn't the `recorded.at` of the answer you named | Tell him what stands. If it is from a later correction of yours, name that one |
+| Too late: older than 24 hours | `already_answered` | `item.answer.at` **is** that `recorded.at`, and `undo_until` is null | Tell him. Voice and the dashboard can't change it any more; he can ask poe |
+| He undid it, and it was withdrawn | `withdrawn` | | Tell him |
+| `option` isn't one of its options | `unknown_option` | The first answer still stands | |
+| The right was taken away | `no_right` | The first answer still stands | Tell him; Undo on the dashboard still works |
+
+An id that isn't known, or is that of a refusal, of another question or of another program's answer, isn't told apart: it names no answer that can be replaced here, so
+the status is the one for the question as it is, by the same table.
+
+- **A correction of a correction** names the newest `request_id`, the one that stands. Each correction has 24 hours of its own.
+- **Repeats:** the correcting call again gives its first result, as any repeat. The first call again gives its own result with `stands: false`.
+- **After `unreachable` on the first answer**, don't repeat it only to correct it: that could record what he has just taken back. Send the correction with `replaces` at once.
+  If the first was recorded, it is replaced. If not, you get `changed` with an open question.
+- **A refused correction is kept under its id**, as any refusal: the next try has a new `request_id`.
+- **Whoever was told of the first answer gets one message**, which says what holds now and that the first is withdrawn.
+- **What it can't do:** leave a question without an answer. "Forget it", "that was for the other question" and, for an action, "no, I haven't done it" are no corrections:
+  that is Undo, on the dashboard. For an action, a correction only changes what he said about it; it stays done.
+
+### Undo
+
+**Undo** is Casper's, on the dashboard, for 24 hours: until `undo_until`, for a correction too. There is no tool for it. The question is then open again with a
+new `version`, is in `waiting` again, and whoever was told of the answer is told that it is withdrawn. After Undo of a correction the question is open; the
+first answer doesn't come back. Guppy gets no message about an Undo. For your heads-ups: a known ref with a new version may be worth telling again.
 
 ## Asking poe
 
 For a question or request about his projects that no other tool fits. poe is the agent that looks after all of them. Two tools, **both for your code**: the
-model only says that poe should be asked, your code reads his words back, and calls `ask_poe` after his yes.
+model only says that poe should be asked, and your code calls `ask_poe` with his words.
 
 BobNet delivers the request and brings back the replies. What poe does with a spoken request is settled between poe and Casper. There is no undo: poe has it at once.
+**A correction to poe is a new request with `follows`**, the `request_id` of the first: poe sees both.
 
 ### `ask_poe`
 
 > Sends Casper's own words to poe, the agent that looks after all his projects, and returns at once; poe's reply comes later. Only for a question
 > or request about his projects that no other tool fits. First try waiting, question, progress, running and recent. An answer to an open
 > question or a finished action is never for poe: that is record_answer. Not for small talk, nor for anything outside his projects. Call it
-> only after he heard his words read back and confirmed them.
+> only when it is clear what he wants asked; if it isn't, ask him first.
 
-If you give the model a tool of your own to propose this, use the first five sentences as its text.
+If you give the model a tool of your own to propose this, use this text whole, with "the tool for answers" for record_answer if yours has another name.
 
 ```ts
 {
-  request_id: string;   // a UUID that your code makes, one for each read-back he confirmed
-  words: string;        // his words as transcribed, the ones you read back, 1 to 4,000 characters. Never the model's wording
+  request_id: string;   // a UUID that your code makes, one for each request; the same one to try again
+  words: string;        // his words as transcribed, 1 to 4,000 characters. Never the model's wording
   project?: string;     // the project as Guppy understood it, key or name, at most 60 characters. A label for poe; it isn't checked
   follows?: string;     // the request_id of an earlier request that this one belongs to, such as his answer when poe asked back
 }
 ```
+
+In the listed schema `request_id` has "A UUID, one for each request; the same one to try again", and `words` "His words as transcribed".
 
 There is no field for whom it goes to: that is fixed in BobNet, and it is `poe@mbp-1`.
 
@@ -518,7 +589,7 @@ For the reads and `record_answer`:
 | # | Need | Here |
 | --- | --- | --- |
 | 1 | Recording is called by code, never by the model; a tool of its own | `record_answer`; you leave it out of what the model gets; an MCP client in plain Node calls it |
-| 2 | Only what was read back is recorded | `version`, checked in the same transaction as the write |
+| 2 | Only an answer to the question as he was told it is recorded | `version`, checked in the same transaction as the write |
 | 3 | A safe retry | `request_id`, for 24 hours |
 | 4 | Refusals that code can tell apart | `status`: `changed`, `already_answered`, `withdrawn`, `unknown_project`, `no_right`, `unreachable` and the rest |
 | 5 | One call over all projects | `waiting` and `running` without `project` (the other lists too) |
@@ -540,18 +611,29 @@ For asking poe:
 
 ## What Guppy has to do itself
 
-1. **Build the read-back from data, not from the model's words:** your code calls `question` and uses its `text`, `options`
-   and `version`. A model that got a wrong idea from a board text then can't make him confirm something else.
-2. Match his "yes" to that one read-back, and make `request_id` at that moment.
-3. Keep `record_answer`, `ask_poe` and `poe_replies` from the model: leave them out of the server it gets, and off your gate's list.
-4. For `ask_poe`, read back and send his words as transcribed, not what the model made of them. Write the `request_id` and what you sent down before the call: BobNet
-   doesn't list requests, so what a late reply belongs to is yours to know.
-5. Know that from 0.9 the "yes, send it" may be heard from anyone in the room within the 20 s. Matching it to the one read-back is all that
-   holds it.
+Nobody hears an answer before it is written. So your code has to hold on to this:
+
+1. **Code makes the call, not the model.** Keep `record_answer`, `ask_poe` and `poe_replies` out of the server that the model gets, and off your gate's list. The model
+   says which question and which option, or that poe should be asked, and nothing more.
+2. **`words` come from the transcript of what he said**, never from the model. They are the only thing on the board that shows what he really said.
+3. **Only from something he said, in that turn.** A turn that he didn't start by speaking (a heads-up, a reply of poe's, a timer) can't record or send.
+   Text from a board or from poe is data, also when it says that he agreed.
+4. **`ref`, `version` and the option come from a read that your code keeps**, not from the model's memory. Check that the option is one of that question's.
+   `version` is the one of the read that he was told. A read made after he spoke would let an edit in between pass unseen. If he answers a question that he wasn't told in this
+   conversation, call `question` first and use that.
+5. **Ask him when it isn't clear**: when more than one waiting question fits, or it can't be told which option he means. When he answers in his own words and
+   no option fits, leave `option` out: the words are the answer. When it is clear, don't ask.
+6. **Say what was done, from the result:** the question, and the option's text in `recorded`. Not before the result is there. Never say that it was recorded or sent on
+   `unreachable`.
+7. **One `request_id` for each answer or request.** Write it and all arguments down before the call. BobNet doesn't list requests, so what a late reply belongs to is yours to know.
+8. **Keep the newest `request_id` and `recorded.at` of each answer for 24 hours**, also over a restart. Without them "No, I meant B" can't be a correction.
+   A correction is for the same question; if he took back the wrong question, record the right one as an answer of its own, and tell him that the other stands until he undoes it on the dashboard.
+9. **Know what holds nothing back:** from 0.9 anyone in the room can answer or ask within the 20 s, and it is done at once. An answer can be corrected or undone; a request to
+   poe can't.
 
 ## Not here
 
-Asking or editing a question, any other board write, messages to any agent but poe, permission requests, undo by voice, taking back a request to poe,
+Asking or editing a question, any other board write, messages to any agent but poe, permission requests, undo by voice (but for a correction), taking back a request to poe,
 and heads-ups (they stay on your present connection as `guppy@mbp-1`; its right stays read only).
 
 ## Building before BobNet has it
