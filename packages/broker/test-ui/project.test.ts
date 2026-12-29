@@ -1,10 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { $, changed, click, go, iso, open, project, refuse, report, sent, settle, snapshot, text, texts, tok, view, worker, world, type Op } from "./page.ts";
 
 // A project's page (BOB-182; BOB-121 AC6, AC13), on a fake broker's `project`, `usage`, `overview` and `list`.
 
 const BOBNET = project("bobnet", "BobNet", "BOB"), HELIX = project("helix", "Helix", "LAND");
 const PROJECTS = [BOBNET, HELIX];
+// The clock is set to mid-morning: a worker's tokens from before local midnight aren't today's, so by the real clock the page's figures differ in the first half hour of a day.
+const NOW = new Date(2026, 11, 24, 11, 0).getTime();
 const pad = (n: number) => String(n).padStart(2, "0");
 const dayOf = (back: number) => {
   const d = new Date();
@@ -27,7 +29,9 @@ const wait = (ref: string, over: Record<string, unknown> = {}) => ({ project: "b
 let page: Record<string, Record<string, unknown>>;
 let features: Record<string, unknown[]>;
 let waits: unknown[];
+afterEach(() => { vi.useRealTimers(); });
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   localStorage.clear();
   sessionStorage.clear();
   world.laptops = [];
@@ -210,6 +214,14 @@ describe("a project's page (BOB-182)", () => {
     expect(card("puse").querySelector("svg:not(.i), .bar, .uday")).toBeNull();
     expect([...card("puse").querySelectorAll(".i")].map((i) => [i.parentElement!.textContent, i.getAttribute("aria-hidden")])).toEqual([["Each day, session and agent", "true"]]);
     expect(location.hash).toBe("#project/helix/progress");
+  });
+
+  it("counts as today's only what a running worker used since local midnight: ten of its twenty-five minutes", async () => {
+    vi.setSystemTime(new Date(2026, 11, 24, 0, 10));
+    world.laptops = helixRuns();
+    await open("#project/helix");
+    expect(text(".u-sum")).toBe("28.6M tokens");
+    expect(text(".spark-l span:last-child")).toBe("today, so far 2.6M");
   });
 
   it("says what the broker says of a project he can't read, not an empty page (c6)", async () => {
