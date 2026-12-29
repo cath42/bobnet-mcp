@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { $, changed, click, FakeSocket, go, iso, open, project, refuse, report, sent, settle, snapshot, text, texts, view, worker, world } from "./page.ts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { $, changed, click, FakeSocket, go, iso, open, project, refuse, reply, report, sent, settle, snapshot, text, texts, view, worker, world } from "./page.ts";
 
 // Needs you as BOB-405 has it (design/BOB-363/spec.md, 2.3 and 2.4): the band's line, what an ask holds, a command opened,
 // and nothing read yet or couldn't be. What it says of each ask, its forms and its answers are in dashboard.test.ts.
@@ -65,15 +65,15 @@ describe("what isn't known", () => {
     const read = world.reads["waits"]!;
     delete world.reads["waits"];
     await open("#needs");
-    expect([heads(), texts(".needs-page [role=status]").length]).toEqual([["Holds work up", "Answered from here today"], 1]);
+    expect([heads(), texts(".needs-page [role=status]").length]).toEqual([["Holds work up", "Answered today"], 1]);
     world.reads["waits"] = () => refuse("The board is down");
     await open("#needs");
-    expect(heads()).toEqual(["Holds work up", "Answered from here today"]);
+    expect(heads()).toEqual(["Holds work up", "Answered today"]);
     expect([...view().querySelector(".needs-page")!.children].map((x) => x.id || x.getAttribute("role"))).toEqual(["alert", "needs-holding"]);
     world.reads["waits"] = read;
     await click(view().querySelector(".needs-page [role=alert] button"));
     await settle();
-    expect(heads()).toEqual(["Holds work up 1", "When you have time", "Answered from here today 1"]);
+    expect(heads()).toEqual(["Holds work up 1", "When you have time", "Answered today 1"]);
   });
   it("cut off, or read once and then failed, the band says from when where its counts were, with the cloud, as the foot does", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 25, 11, 0) });
@@ -257,5 +257,88 @@ describe("an ask", () => {
     } finally {
       if (tall) Object.defineProperty(Element.prototype, "scrollHeight", tall);
     }
+  });
+});
+
+describe("an answer by voice (BOB-446; design/BOB-365/wordings.md)", () => {
+  const NOW = new Date(2026, 11, 29, 11, 0).getTime(), H = 60, M = 60_000;
+  const time = (minAgo: number) => new Date(NOW - minAgo * M).toISOString();
+  const said = (ref: string, minAgo: number, over: Record<string, unknown> = {}) => ({ project: "helix", ref, kind: "question", text: "Which tour?", key: null, words: "The tour, but keep it short.", at: time(minAgo), via: "voice", through: "Guppy", undo: { seq: 41, until: time(minAgo - 24 * H) }, ...over });
+  let answered: unknown[];
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    world.laptops = [{ laptop: "mbp-1", at: iso(0), snapshot: snapshot([luigi]) }];
+    answered = [];
+    world.reads["waits"] = () => ({ waits, answered });
+  });
+  afterEach(() => { vi.useRealTimers(); });
+  const row = (ref: string) => view().querySelector<HTMLElement>(`#needs-answered li[data-ref="${ref}"]`);
+  const spans = (ref: string) => texts(".meta > *", row(ref)!);
+  const undo = (ref: string) => row(ref)?.querySelector<HTMLButtonElement>(".meta .answer-btn") ?? null;
+  const refused = async (code: string, message: string) => {
+    const f = sent("undo").at(-1)!;
+    FakeSocket.last.frame({ t: "error", rid: f.rid, code, message });
+    await settle();
+  };
+
+  it("reads 'by voice, through Guppy' on its row, a done mark too, with his words as heard; one from here as before", async () => {
+    answered = [said("Q-412", 30), said("A-7", 40, { kind: "action", words: null }), said("Q-9", 50, { via: "dashboard", through: undefined, words: "Yes", undo: null }), said("Q-8", 55, { via: undefined, through: undefined, undo: undefined, words: "No" })];
+    await open("#needs");
+    expect(text("#needs-answered h2")).toBe("Answered today 4");
+    expect([spans("Q-412"), text(".said", row("Q-412")!), text(".age", row("Q-412")!)]).toEqual([["LeadHLX, Helix's lead, got a message", "by voice, through Guppy", "can be undone until tomorrow 10:30", "Undo"], "as heard: “The tour, but keep it short.”", "today 10:30"]);
+    expect([text(".badge", row("A-7")!), spans("A-7")[1]]).toEqual(["done", "by voice, through Guppy"]);
+    // An older broker says neither how nor until when.
+    for (const [ref, words] of [["Q-9", "“Yes”"], ["Q-8", "“No”"]] as const) expect([spans(ref), text(".said", row(ref)!)]).toEqual([["LeadHLX, Helix's lead, got a message", "from the dashboard"], words]);
+    expect(text(".note")).toContain("Answer here, by voice or in the project's conversation: your answer is kept");
+  });
+
+  it("offers Undo on a page just loaded, until the time the broker says by the broker's clock, and opens the question again", async () => {
+    // This device is 25 hours ahead: by its own clock the time is long past.
+    const dashboard = world.dashboard;
+    world.dashboard = () => ({ ...dashboard(), now: new Date(Date.now() - 25 * H * M).toISOString() });
+    try {
+      answered = [said("Q-412", 30, { undo: { seq: 41, until: time(24 * H) } })];
+      await open("#needs");
+      expect(undo("Q-412")!.textContent).toBe("Undo");
+    } finally {
+      world.dashboard = dashboard;
+    }
+    answered = [said("Q-412", 30)];
+    await open("#needs");
+    await click(undo("Q-412"));
+    expect([sent("undo").map((f) => f.op), undo("Q-412")!.disabled]).toEqual([[{ op: "undo", project: "helix", seq: 41 }], true]);
+    waits = [wait("Q-412", { project: "helix" })];
+    answered = [];
+    reply(sent("undo")[0]!, () => ({ ref: "Q-412", seq: 42, told: ["Bob@mbp-1"] }));
+    await settle();
+    expect([$("toast").textContent, row("Q-412"), texts("li.need .n-b")]).toEqual(["Undone: Q-412 waits on you again; sent to Bob.", null, ["questionQ-412"]]);
+  });
+
+  it("keeps one of yesterday while it can be undone, asked for a day back, and lets it go when the time passes with the page open", async () => {
+    answered = [said("Q-412", 24 * H - 1), said("Q-3", 20 * H, { via: "dashboard", undo: null })];
+    await open("#needs");
+    expect(Date.parse(sent("waits")[0]!.op!["since"] as string)).toBeLessThanOrEqual(NOW - 24 * H * M + 5000);
+    expect([text(".age", row("Q-412")!), spans("Q-412")[2], row("Q-3")]).toEqual(["yesterday 11:01", "can be undone until 11:01", null]);
+    vi.setSystemTime(NOW + 61_000);
+    await settle(1400);
+    expect($("needs-answered")).toBeNull();
+  });
+
+  it("says why an Undo wasn't taken: too late, taken back already, or what the board says; the row then is as the board has it", async () => {
+    answered = [said("Q-412", 30)];
+    await open("#needs");
+    await click(undo("Q-412"));
+    await refused("conflict", "Event 41 on Q-412 is undone already");
+    expect($("toast").textContent).toBe("Q-412 was already taken back, or answered again since. Nothing changed.");
+    expect(undo("Q-412")!.disabled).toBe(false);
+    await click(undo("Q-412"));
+    await refused("unavailable", "The board is down");
+    expect($("toast").textContent).toBe("The board is down");
+    await click(undo("Q-412"));
+    vi.setSystemTime(NOW + 24 * H * M);
+    answered = [said("Q-412", 30, { undo: null })];
+    await refused("conflict", "Too late to undo Q-412's answer");
+    expect($("toast").textContent).toBe("Too late to undo Q-412: it could be undone until 10:30. Ask LeadHLX to open it again.");
+    expect(undo("Q-412")).toBeNull();
   });
 });

@@ -1414,10 +1414,10 @@ describe("the overview: needs you, working now, projects (BOB-3 #7)", () => {
       // It leaves its group at once, and the counts drop.
       expect(refs("needs-holding")).toEqual(["BOB-12", "BOB-31", "r_9"]);
       expect($("needs-n").textContent).toBe("5");
-      await answerWith([a15, gate, bug, q259], [{ project: "helix", ref: "Q-258", kind: "question", text: q258.text, key: "b", words: words.trim(), at: iso(0) }]);
+      await answerWith([a15, gate, bug, q259], [{ project: "helix", ref: "Q-258", kind: "question", text: q258.text, key: "b", words: words.trim(), at: iso(0), via: "dashboard", undo: { seq: 77, until: iso(-2) } }]);
       const done = $("needs-answered").querySelector("li")!;
       expect(done.querySelector(".said")!.textContent).toBe(`You picked Ship it, note the gap“${words.trim()}”`);
-      expect(done.querySelector(".meta")!.textContent).toBe("Bob, Helix's lead, got a messagefrom the dashboardUndo");
+      expect(done.querySelector(".meta")!.textContent).toMatch(/^Bob, Helix's lead, got a messagefrom the dashboardcan be undone until (tomorrow )?\d\d:\d\dUndo$/);
       // Undo, within two minutes: the board takes back his own event.
       ($("toast").querySelector("button") as HTMLButtonElement).click();
       const [undo] = pending("undo");
@@ -3363,19 +3363,8 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
     question = null;
   });
 
-  it("keeps his Undo on the answer's row for the two minutes the board takes it back (c6)", async () => {
-    answered = [{ project: "bobnet", ref: "A-9", kind: "action", text: "Where?", key: null, words: "the second", at: new Date().toISOString() }];
-    waits = [];
-    await reread();
-    const undo = () => $("needs-answered")?.querySelector('li[data-ref="A-9"] button');
-    expect(undo()!.textContent).toBe("Undo");
-    click(undo());
-    expect(FakeSocket.last.sent.at(-1)!["op"]).toEqual({ op: "undo", project: "bobnet", seq: 5 });
-    // Taken back, and refused or not, it isn't offered twice.
-    FakeSocket.last.frame({ t: "error", rid: FakeSocket.last.sent.at(-1)!["rid"], code: "conflict", message: "Too late" });
-    await answer();
-    expect(undo() ?? null).toBeNull();
-    // Another, left alone: it goes by itself when the two minutes are up.
+  it("keeps his Undo on the answer's row for the two minutes the board takes it back (c6; BOB-446 AC 3)", async () => {
+    const at = new Date().toISOString(), until = new Date(Date.now() + 120_000).toISOString();
     waits = [wait("A-11", H, { kind: "action", blocking: false })];
     answered = [];
     await reread();
@@ -3383,14 +3372,23 @@ describe("Needs you is never stale (BOB-176; BOB-121 AC4, AC15, AC16)", () => {
     click(item("A-11").querySelector('button[type="submit"]'));
     FakeSocket.last.frame({ t: "ok", rid: FakeSocket.last.sent.at(-1)!["rid"], result: { ref: "A-11", seq: 8, told: [] } });
     waits = [];
-    answered = [{ project: "bobnet", ref: "A-11", kind: "action", text: "Where?", key: null, words: null, at: new Date().toISOString() }];
+    answered = [{ project: "bobnet", ref: "A-11", kind: "action", text: "Where?", key: null, words: null, at, via: "dashboard", undo: { seq: 8, until } }];
     await answer();
-    const undo11 = () => $("needs-answered").querySelector('li[data-ref="A-11"] button');
-    expect(undo11()!.textContent).toBe("Undo");
+    const undo = () => $("needs-answered").querySelector<HTMLButtonElement>('li[data-ref="A-11"] button');
+    expect(undo()!.textContent).toBe("Undo");
+    click(undo());
+    const frame = FakeSocket.last.sent.at(-1)!;
+    expect(frame["op"]).toEqual({ op: "undo", project: "bobnet", seq: 8 });
+    // Until the board has said, it can't be sent twice.
+    expect(undo()!.disabled).toBe(true);
+    FakeSocket.last.frame({ t: "error", rid: frame["rid"], code: "unavailable", message: "The board is down" });
+    await answer();
+    expect([$("toast").textContent, undo()!.disabled]).toEqual(["The board is down", false]);
+    // Left alone, it goes by itself when the two minutes are up; the row stays.
     vi.setSystemTime(now.getTime() + 121_000);
-    await new Promise((r) => setTimeout(r, 1000));
-    await settle();
-    expect(undo11()).toBeNull();
+    await new Promise((r) => setTimeout(r, 1400));
+    expect(undo()).toBeNull();
+    expect($("needs-answered").querySelector('li[data-ref="A-11"] .meta')!.textContent).toMatch(/got a messagefrom the dashboard$/);
     vi.setSystemTime(now);
     answered = [];
   });

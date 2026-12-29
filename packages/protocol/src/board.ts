@@ -779,7 +779,7 @@ export interface QuestionEdit {
   changes: Array<{ field: string; old: string | null; new: string | null }>;
 }
 
-/** An answer or done mark Casper gave himself: from the dashboard (spec: "Answered from here today"), or by voice (ADR 0023 §3). */
+/** An answer or done mark Casper gave himself: from the dashboard (spec: "Answered today"), or by voice (ADR 0023 §3). */
 export interface AnsweredRecord {
   project: string;
   ref: string;

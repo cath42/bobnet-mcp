@@ -362,7 +362,7 @@ form.answer .who-gets { flex: 1 0 100%; font: var(--t-small); color: var(--muted
 .edits ol { list-style: none; margin: 4px 0 2px; padding: 0 0 0 12px; border-left: 3px solid var(--line-2); display: grid; gap: var(--s2); font: var(--t-small); }
 .edits li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; background: none; border: 0; padding: 0; } .edits li > * { min-width: 0; overflow-wrap: anywhere; }
 .edits .ed-h, .edits .ed-why { color: var(--text); } .edits del { white-space: pre-line; overflow-wrap: anywhere; }
-/* Answered from here today: a disc for what became of it, the question in grey, then what he said. */
+/* Answered today: a disc for what became of it, the question in grey, then what he said. */
 #needs-answered .waits { gap: 0; } #needs-answered li + li { border-top: 1px solid var(--line); }
 li.answered { position: relative; background: none; box-shadow: none; border-radius: 0; padding: var(--s3) var(--s4) var(--s4) 56px; overflow-wrap: anywhere; } #needs-answered .waits { background: var(--surface); border-radius: var(--r-l); box-shadow: var(--e1); }
 li.answered .top { gap: 0 7px; font: var(--t-small); } li.answered .badge { min-height: 0; padding: 0; background: none; color: var(--muted); font: inherit; } li.answered .badge > .i { position: absolute; left: var(--s4); top: var(--s3); width: 28px; height: 28px; padding: 5px; border-radius: 50%; background: var(--f); color: var(--on-fill); } li.answered .badge[data-t="idle"] > .i { background: var(--b); color: var(--k); }

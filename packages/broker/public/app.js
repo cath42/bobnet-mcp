@@ -1468,14 +1468,17 @@ function pruneWhole() {
   }
   if (state.whole.size !== before) saveWhole();
 }
-/** Casper's day starts at his midnight, which only the dashboard knows: "Answered from here today" counts from it. */
+/** Casper's day starts at his midnight, which only the dashboard knows: "Answered today" counts from it. */
 const midnight = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.toISOString(); };
+
+/** From when the answers are read: his midnight, and a day back, as one by voice can be undone for up to a day (ADR 0023 §4). */
+const answeredSince = () => [midnight(), new Date(brokerNow() - 24 * 3600_000).toISOString()].sort()[0];
 
 async function loadOverview() {
   if (ov.loading) return void (ov.again = true);
   ov.loading = true;
   try {
-    const [o, w] = await Promise.all([boardOp({ op: "overview" }), boardOp({ op: "waits", since: midnight() })]);
+    const [o, w] = await Promise.all([boardOp({ op: "overview" }), boardOp({ op: "waits", since: answeredSince() })]);
     Object.assign(ov, { rows: o.projects, waits: w.waits, answered: w.answered ?? [], error: null, at: Date.now() });
     pruneWhole();
     noteEditedUnderForm();
@@ -1807,7 +1810,6 @@ function answerForm(w) {
       state.answering = null;
       // It leaves its group at once, and the counts drop; the board's next read says the same.
       ov.waits = (ov.waits ?? []).filter((x) => waitId(x) !== qid);
-      if (res.seq) undoable.set(qid, { seq: res.seq, until: Date.now() + UNDO_MS });
       render();
       toast(`${w.kind === "question" ? `Answered ${w.ref}` : `Marked ${w.ref} done`}. Recorded as your words${sentTo(res, w.project)}.`, true,
         res.seq ? () => undoAnswer(w, res.seq) : null);
@@ -1842,19 +1844,30 @@ function answerForm(w) {
   return form;
 }
 
-/** His answers from this page that he can still take back, by item: the board takes one back for two minutes (§7). */
-const UNDO_MS = 120_000;
-const undoable = new Map();
-/** His answer or done mark, taken back within two minutes (§7): the question opens again, and the lead hears. */
+/** Whether the board still takes an answer back: by the time it gives itself, on its own clock, so on any device and after a reload (ADR 0023 §4). */
+const canUndo = (x) => !!x.undo && brokerNow() < Date.parse(x.undo.until);
+/** The answers being taken back, by project and event: their Undo waits for the board's word. */
+const undoing = new Set();
+/** His answer or done mark, taken back while the board allows it (§7; ADR 0023 §4): the question opens again, and the lead hears. */
 async function undoAnswer(w, seq) {
-  undoable.delete(waitId(w));
+  const id = `${w.project}/${seq}`;
+  if (undoing.has(id)) return;
+  undoing.add(id);
+  const isIt = (x) => x.project === w.project && x.undo?.seq === seq, until = ov.answered.find(isIt)?.undo.until;
+  render();
   try {
     const res = await boardOp({ op: "undo", project: w.project, seq }, true);
+    // It leaves the list at once; the board's next read says the same.
+    ov.answered = ov.answered.filter((x) => !isIt(x));
     toast(`Undone: ${w.ref} waits on you again${sentTo(res, w.project)}.`);
   } catch (err) {
-    toast(err.message, false);
+    toast(err.code !== "conflict" || !until ? err.message
+      : brokerNow() >= Date.parse(until) ? `Too late to undo ${w.ref}: it could be undone until ${stClock(until)}. Ask ${leadName(w.project)} to open it again.`
+      : `${w.ref} was already taken back, or answered again since. Nothing changed.`, false);
   }
   await loadOverview();
+  undoing.delete(id);
+  scheduleRender();
 }
 
 /** Whether a laptop's supervisor sends a note with Allow (ADR 0013 §2): an older one, whose report has no `decided`, drops it. */
@@ -2183,25 +2196,31 @@ function contextRow(w, id) {
 }
 
 function undoButton(x, seq) {
-  const b = button("Undo", "answer-btn", () => { b.disabled = true; undoAnswer(x, seq); });
+  const b = button("Undo", "answer-btn", () => undoAnswer(x, seq));
+  b.disabled = undoing.has(`${x.project}/${seq}`);
   b.prepend(ui.icon("undo"));
   b.dataset.fk = `undo/${x.project}/${x.ref}`;
   return b;
 }
-/** One answer or done mark he sent from here today (notes 43): the question muted, the option he picked, his words exactly. */
+/** How an answer by voice came, by whom the broker says he spoke to; null for any other. */
+const byVoice = (a) => (a.via === "voice" ? `by voice, through ${a.through}` : null);
+/** His words as a quote; by voice they are as they were heard. */
+const saidQuote = (a) => (a.words ? h("blockquote", null, `${byVoice(a) ? "as heard: " : ""}“${a.words}”`) : null);
+/** "tomorrow 21:14" once it is past his next midnight, else "21:14". */
+const untilWords = (iso) => `${new Date(iso).setHours(0, 0, 0, 0) > Date.parse(midnight()) ? "tomorrow " : ""}${clock(iso)}`;
+/** One answer or done mark he gave from here or by voice (notes 43; design/BOB-365/wordings.md): the question muted, the option he picked, his words exactly. */
 function answeredItem(x) {
   const q = questions.get(`${x.project}/${x.ref}`);
   if (x.key && !questions.has(`${x.project}/${x.ref}`)) loadQuestion(x.project, x.ref);
-  const undo = undoable.get(`${x.project}/${x.ref}`);
   const option = x.key ? (q?.options?.find((o) => o.key === x.key)?.text ?? x.key) : null;
   return h("li", { class: "answered", dataset: { ref: x.ref } },
     h("div", { class: "top" }, ui.badge(x.kind === "action" ? "done" : "answered"), h("span", { class: "id" }, x.ref),
-      h("span", { class: "muted" }, projectName(x.project)), h("span", { class: "age" }, `today ${clock(x.at)}`)),
+      h("span", { class: "muted" }, projectName(x.project)), h("span", { class: "age" }, `${x.at >= midnight() ? "today" : "yesterday"} ${clock(x.at)}`)),
     h("div", { class: "q" }, ticks(x.text)),
     h("div", { class: "said" }, option ? h("div", null, h("span", { class: "muted" }, "You picked "), ticks(option)) : null,
-      x.words ? h("blockquote", null, `“${x.words}”`) : null),
-    h("div", { class: "meta" }, h("span", null, `${leadOf(x.project)} got a message`), h("span", null, "from the dashboard"),
-      undo ? undoButton(x, undo.seq) : null));
+      saidQuote(x)),
+    h("div", { class: "meta" }, h("span", null, `${leadOf(x.project)} got a message`), h("span", null, byVoice(x) ?? "from the dashboard"),
+      canUndo(x) ? [h("span", null, `can be undone until ${untilWords(x.undo.until)}`), undoButton(x, x.undo.seq)] : null));
 }
 
 /** The requests he decided from the dashboard since midnight, from every laptop's report; an older supervisor's adds none (ADR 0013 §2). */
@@ -2227,7 +2246,8 @@ function viewNeeds() {
   const pick = state.waitsProject !== "all" && keys.includes(state.waitsProject) ? state.waitsProject : "all";
   const of = (k) => all.filter((x) => k === "all" || x.project === k);
   const shown = of(pick);
-  const today = [...(ov.answered ?? []).map((x) => ({ at: x.at, project: x.project, el: () => answeredItem(x) })), ...decidedToday().map((d) => ({ at: d.decided_at, project: d.project, el: () => decidedItem(d) }))]
+  // One of yesterday stays while it can still be undone.
+  const today = [...ov.answered.filter((x) => x.at >= midnight() || canUndo(x)).map((x) => ({ at: x.at, project: x.project, el: () => answeredItem(x) })), ...decidedToday().map((d) => ({ at: d.decided_at, project: d.project, el: () => decidedItem(d) }))]
     .filter((x) => pick === "all" || x.project === pick).sort((a, b) => b.at.localeCompare(a.at));
   // Not read: how many is not known, and is never said to be none (Daisy, review B m1).
   const n = (k) => (ov.waits ? ` ${of(k).length}` : "");
@@ -2243,9 +2263,9 @@ function viewNeeds() {
       ov.waits ? h("span", { class: `muted${keys.length > 1 ? " vh" : ""}` }, plural(shown.length, "item")) : null),
     namedAsk(),
     h("section", { class: "card needs-page" }, needsBody(shown)),
-    today.length ? ui.section("Answered from here today", { id: "needs-answered", n: ov.waits ? today.length : null },
+    today.length ? ui.section("Answered today", { id: "needs-answered", n: ov.waits ? today.length : null },
       h("ul", { class: "list waits" }, today.map((x) => x.el()))) : null,
-    h("p", { class: "note" }, "In each group what is urgent first, then the oldest. Answer here or in the project's conversation: your answer is kept on the item word for word, and the project's lead gets a message. A permission request shows for a day at most, until its worker stops for good; a quiet laptop's requests wait under its banner. A review and a bug open where they are looked at."),
+    h("p", { class: "note" }, "In each group what is urgent first, then the oldest. Answer here, by voice or in the project's conversation: your answer is kept on the item word for word, and the project's lead gets a message. A permission request shows for a day at most, until its worker stops for good; a quiet laptop's requests wait under its banner. A review and a bug open where they are looked at."),
   ] });
 }
 
@@ -4119,7 +4139,10 @@ setInterval(() => {
     if (el.textContent !== says) el.textContent = says;
   }
   // An answer's Undo goes once the board no longer takes it back.
-  if ([...undoable].filter(([id, u]) => Date.now() >= u.until && undoable.delete(id)).length) scheduleRender();
+  if (viewName() === "needs" && ov.answered.some((x) => x.undo && !canUndo(x))) {
+    ov.answered = ov.answered.map((x) => (x.undo && !canUndo(x) ? { ...x, undo: null } : x));
+    scheduleRender();
+  }
   // The page itself gone late, with no frame to say so (a phone that slept): every screen says it.
   // So has the week's reading grown old, by the clock alone.
   if (renderTimer === null && (drawnLate !== lateNow() || overview.weekTurned())) scheduleRender();
