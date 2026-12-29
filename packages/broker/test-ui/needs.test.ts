@@ -341,4 +341,34 @@ describe("an answer by voice (BOB-446; design/BOB-365/wordings.md)", () => {
     expect($("toast").textContent).toBe("Too late to undo Q-412: it could be undone until 10:30. Ask LeadHLX to open it again.");
     expect(undo("Q-412")).toBeNull();
   });
+
+  const ev = (seq: number, minAgo: number, op: string, changes: Array<[string, string | null, string | null]>, over: Record<string, unknown> = {}) => ({ seq, at: time(minAgo), actor: { kind: "agent", who: "guppy-tools@mbp-1", role: null, worker: null, session: null }, op, record: { table: "questions", ref: "Q-412" }, reason: null, undo_of: null, changes: changes.map(([field, old, now]) => ({ field, old, new: now })), ...over });
+  const OWNER = { actor: { kind: "owner", who: "owner@example.com", role: null, worker: null, session: null } };
+  const byVoice = (seq: number, minAgo: number) => ev(seq, minAgo, "answer_by_voice", [["state", "open", "answered"], ["answer_key", null, "a"], ["answered_via", null, "voice"], ["voice_through", null, "Guppy"]]);
+  const record = (over: Record<string, unknown> = {}) => ({ ref: "Q-412", kind: "question", text: "Which tour?", state: "answered", options: [{ key: "a", text: "The guided tour" }], answer: { key: "a", words: "The tour", by: "guppy-tools@mbp-1", at: time(5), via: "voice", through: "Guppy" }, ...over });
+
+  it("its card says how it was answered, and its history the answer, its undo and the one he gave again, read anew as the board changes", async () => {
+    let question = record(), events = [ev(40, 60, "ask", [["state", null, "open"]], { actor: { kind: "agent", who: "Bob@mbp-1", role: "lead", worker: null, session: null } }), byVoice(41, 30)];
+    world.reads["get"] = () => ({ question, history: events });
+    await open("#needs/Q-412?project=helix");
+    const lines = () => [...view().querySelectorAll(".named-ask .events li")].map((x) => [text(".ev-who", x), text(".ev-what", x), x.className]);
+    expect([text(".named-ask blockquote"), text(".named-ask p.muted"), view().querySelector<HTMLDetailsElement>(".named-ask details")!.open]).toEqual(["as heard: “The tour”", "Answered by voice, through Guppy", false]);
+    expect(lines()).toEqual([["Casper · by voice, through Guppy", "answered Q-412", ""], ["Bob, lead", "asked", ""]]);
+    expect(view().querySelector(".named-ask .ev-who")!.getAttribute("title")).toBe("guppy-tools@mbp-1");
+    events = [...events, ev(42, 20, "undo", [["state", "answered", "open"], ["answered_via", "voice", null], ["voice_through", "Guppy", null]], { ...OWNER, undo_of: 41 }), byVoice(43, 5)];
+    changed("helix");
+    await settle(700);
+    expect(lines()).toEqual([["Casper · by voice, through Guppy", "answered Q-412", ""], ["Casper", "Casper took back his change of 29 Dec 10:30", ""], ["Casper · by voice, through Guppy", "answered Q-412", "undone"], ["Bob, lead", "asked", ""]]);
+    // The others say where they came from; the actor is as recorded.
+    question = record({ ref: "A-7", kind: "action", state: "done", answer: { key: null, words: null, by: "Peach@mbp-1", at: time(5), via: "conversation" } });
+    events = [ev(9, 5, "record_answer", [["state", "open", "done"], ["answered_via", null, "conversation"]], { actor: { kind: "agent", who: "Peach@mbp-1", role: "po", worker: null, session: null } })];
+    await open("#needs/A-7?project=helix");
+    expect([text(".named-ask p.muted"), lines()]).toEqual(["Marked done in the project's conversation", [["Peach, PO", "recorded: marked A-7 done", ""]]]);
+  });
+
+  it("its card stands without its history where that can't be read", async () => {
+    world.reads["get"] = (op) => (op["history"] ? refuse("The board is down") : { question: record() });
+    await open("#needs/Q-412?project=helix");
+    expect([text(".named-ask p.muted"), view().querySelector(".named-ask details"), view().querySelector(".named-ask [role=alert]")]).toEqual(["Answered by voice, through Guppy", null, null]);
+  });
 });

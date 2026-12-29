@@ -42,6 +42,11 @@ const card = () => view().querySelector("#laptops .card")!;
 const facts = () => [...card().querySelectorAll("[data-l]")].map((x) => x.getAttribute("data-l"));
 
 describe("one page, two tabs", () => {
+  it("a name that only runs tools has its purpose where the others have their team (BOB-446)", async () => {
+    peers = [peer("Luigi", { purpose: "Builds it" }), peer("guppy-tools", { team: null, tools_for: "Guppy", purpose: "BobNet's tools for Guppy; takes only poe's replies" })];
+    await open("#laptops");
+    expect([...view().querySelectorAll("#agents tbody tr")].map((x) => [text(".addr", x), text(".team", x)])).toEqual([["guppy-tools@mbp-1", "BobNet's tools for Guppy; takes only poe's replies"], ["Luigi@mbp-1", "bobnet"]]);
+  });
   it("#rules is an address of its own; changing tab reads nothing new, and Agents stays lit", async () => {
     await open("#laptops");
     const before = reads();

@@ -207,6 +207,14 @@ describe("the Agents screen (BOB-375 c2; AC 16, 17)", () => {
       ["poe", "", "mbp-1", "online not run by a supervisor"], ["Piet", "Helix · lead", "ubu1", "last on 25 min ago HLX-57 build B"], ["Daisy", "BobNet", "mbp-1", "last on 2 h ago BOB-188 design 1"], ["Bob", "", "mbp-1", "last on 3 h ago"],
       ["Peach", "BobNet", "mbp-1", "last on 3 d ago BOB-188 design 1"], ["Toad", "BobNet", "mbp-1", "last on 9 d ago outside a session"], ["Kamek", "Helix", "ubu1", "not on in the last 14 days"],
     ]);
+    // A name that only runs tools says what for, as the broker has it, and no project (BOB-446).
+    peers = [peer("guppy-tools", "mbp-1", { tools_for: "Guppy", purpose: "BobNet's tools for Guppy; takes only poe's replies", status: null, client: { package: "@bobnet/tools", version: "2.0.0", protocol: 1 } }), ...peers];
+    await shows("#agents", laptop("mbp-1", []));
+    await settle();
+    expect([...view().querySelectorAll('#others li[data-on="true"]')].map((x) => [text("b", x), text(".ag-on", x), text(".ag-w", x)])).toEqual([["guppy-tools", "", "online BobNet's tools for Guppy; takes only poe's replies"], ["poe", "", "online not run by a supervisor"]]);
+    peers = peers.slice(1);
+    await shows("#agents", laptop("mbp-1", []));
+    await settle();
     // Laptops and rules from the foot, Efficiency from the head.
     expect([view().lastElementChild!.getAttribute("href"), text(".lap-l b"), text('.p-top a[href="#efficiency"]')]).toEqual(["#laptops", "Laptops and rules", "Efficiency How much work came back"]);
     // One project's.

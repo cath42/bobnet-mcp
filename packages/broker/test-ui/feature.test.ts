@@ -124,6 +124,24 @@ describe("criteria dropped, moved and acted on Casper's ruling (ADR 0018; BOB-26
     expect(moved.querySelector("a")!.getAttribute("href")).toBe("#feature/bobnet/BOB-121");
   });
 
+  it("says when he took the cited answer back, or gave another, and leads to the ask as it is now; the criterion stays ticked (BOB-262)", async () => {
+    const at = new Date(2026, 11, 29, 9, 12).toISOString(), again = new Date(2026, 11, 29, 9, 40).toISOString();
+    const rule = (ref: string, words: string, answer?: unknown) => ({ act: "check", ref, words, where: null, when: null, by: "Peach@mbp-1", at: iso(10), ...(answer ? { answer } : {}) });
+    criteria["BOB-121"] = [rule("Q-43", "A always"), rule("Q-43", "A always", { undone_at: at }), rule("Q-43", "A always", { undone_at: at, again_at: again }), rule("A-7", "done"), rule("A-7", "done", { undone_at: at })]
+      .map((x, i) => ({ ...crit("ac", i + 1, true, "One"), rulings: [x] }));
+    await open("#feature/bobnet/BOB-121");
+    const lines = [...view().querySelectorAll(".crit-list .ruling")];
+    expect(lines.map((x) => x.textContent)).toEqual([
+      "checked on your words: Q-43 A always · by Peach",
+      "checked on your words: Q-43 A always · by Peach · you took this answer back 29 Dec 09:12",
+      "checked on your words: Q-43 A always · by Peach · you took this answer back and gave another 29 Dec 09:40",
+      "checked on your words: A-7 done · by Peach",
+      "checked on your done mark: A-7 · by Peach · you took this answer back 29 Dec 09:12",
+    ]);
+    expect(lines.map((x) => x.querySelector("a")?.getAttribute("href") ?? null)).toEqual([null, "#needs/Q-43?project=bobnet", "#needs/Q-43?project=bobnet", null, "#needs/A-7?project=bobnet"]);
+    expect([...view().querySelectorAll(".crit-list li .mark")].map((m) => m.getAttribute("aria-label"))).toEqual(["met", "met", "met", "met", "met"]);
+  });
+
   it("leaves a dropped one out of what a Done feature closed without", async () => {
     features[2] = { ...features[2]!, status: "Done", done_at: "2026-11-22T12:30:00.000Z" };
     await open("#feature/bobnet/BOB-121");

@@ -292,8 +292,8 @@ describe("no Problems (BOB-438)", () => {
   it("an answered ask its address names with its project opens on Needs you, which says what it was and what he said", async () => {
     world.reads["get"] = () => ({ question: { ref: "Q-11", kind: "question", text: "One map or two?", state: "answered", options: [{ key: "a", text: "One" }], answer: { key: "a", words: "One, please", by: "owner@example.com", at: iso(3 * D), via: "dashboard" } } });
     await open("#needs/Q-11?project=bobnet");
-    expect(sent("get")[0]!.op).toEqual({ op: "get", project: "bobnet", ref: "Q-11" });
-    expect(text(".named-ask")).toBe("Q-11BobNetanswered3 d agoOne map or two?You picked One“One, please”");
+    expect(sent("get")[0]!.op).toEqual({ op: "get", project: "bobnet", ref: "Q-11", history: true });
+    expect(text(".named-ask")).toBe("Q-11BobNetanswered3 d agoOne map or two?You picked One“One, please”Answered from the dashboard");
   });
 });
 

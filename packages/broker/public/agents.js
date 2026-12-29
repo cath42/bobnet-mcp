@@ -186,7 +186,7 @@ export function agentPages(app) {
   const lastOn = (iso) => (cutOff() ? atTime(iso) : ago(iso));
   /** Every other agent BobNet knows: those online now, then by when they were last on. The supervisors themselves are on Laptops. */
   function others(on) {
-    const seen = state.peers.filter((p) => p.name !== "supervisor").map((p) => ({ name: p.name, laptop: p.laptop, team: p.team, role: isRole(p), online: p.online, last_seen: p.last_seen }));
+    const seen = state.peers.filter((p) => p.name !== "supervisor").map((p) => ({ name: p.name, laptop: p.laptop, team: p.team, tools: p.tools_for ? p.purpose : null, role: isRole(p), online: p.online, last_seen: p.last_seen }));
     for (const w of [...workers().filter((x) => x.ended_at), ...running()]) if (!seen.some((x) => same(x, w))) seen.push({ name: w.name, laptop: w.laptop, team: null, role: true, online: false, last_seen: null });
     const queued = workers().filter((w) => w.state === "queued");
     return seen.filter((a) => !on.some((w) => same(w, a)) && !queued.some((w) => same(w, a))).map((a) => {
@@ -223,8 +223,8 @@ export function agentPages(app) {
       ui.section("Running", { cls: "ag-on-now", n: count(on) }, box(on, true, pick === "all" ? "" : ` on ${projectName(pick)}`), queuedLine(pick === "all" ? null : pick)),
       state.refreshed === null ? null : ui.section("Everyone else", { cls: "ag-off", n: off.length || "" }, h("div", { class: "box" }, off.length
         ? h("ul", { class: "ag-others", id: "others" }, off.map((a) => h("li", { dataset: { on: String(a.self) } }, ui.dot(a.self ? cutOff() ? "unknown" : "online" : "off"),
-          h("span", null, h("b", null, a.name), " ", h("span", { class: "ag-on" }, [a.project ? projectName(a.project) : a.team, a.run?.role.toLowerCase() === a.name.toLowerCase() ? null : a.run?.role].filter(Boolean).join(" · "))), h("span", { class: "ag-l" }, a.laptop),
-          h("span", { class: "ag-w" }, h("span", null, a.say), " ", h("span", null, a.self ? "not run by a supervisor" : a.run ? stepName(a.run) ?? "outside a session" : "")))))
+          h("span", null, h("b", null, a.name), " ", h("span", { class: "ag-on" }, a.tools ? "" : [a.project ? projectName(a.project) : a.team, a.run?.role.toLowerCase() === a.name.toLowerCase() ? null : a.run?.role].filter(Boolean).join(" · "))), h("span", { class: "ag-l" }, a.laptop),
+          h("span", { class: "ag-w" }, h("span", null, a.say), " ", h("span", null, a.tools ? a.tools : a.self ? "not run by a supervisor" : a.run ? stepName(a.run) ?? "outside a session" : "")))))
         : cutOff() ? null : ui.empty("Every agent BobNet knows is running.", null, { at: "box", ic: "agents" }), fromWhen())),
       h("a", { class: "lap-l", href: "#laptops" }, ui.icon("laptop"), h("span", null, h("b", null, "Laptops and rules"), " ", h("span", null, "Where agents run, and what each may write")), ui.icon("right", "go")),
     ] });

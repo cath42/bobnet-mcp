@@ -803,7 +803,7 @@ function criteriaCard(key, criteria, ref, said = true) {
           c.evidence ? h("span", { class: "cr-ev" }, c.evidence) : null,
           c.moved_from ? h("span", { class: "crit-sub" }, "from ", critRef(key, c.moved_from)) : null,
           c.dropped ? h("span", { class: "crit-sub" }, c.dropped.moved_to ? ["moved to ", critRef(key, c.dropped.moved_to)] : `dropped: ${c.dropped.reason}`) : null,
-          (c.rulings ?? []).map((r) => rulingLine(r))),
+          (c.rulings ?? []).map((r) => rulingLine(key, r))),
         h("button", { type: "button", class: "cr-more", hidden: !whole || null, "aria-expanded": String(whole), "aria-label": `All of ${critName(c)}`, "data-fk": id, onclick: () => toggle(id) }, ui.icon("down")));
     })));
 }
@@ -826,12 +826,15 @@ function critRef(key, named) {
 }
 const RULING_ACT = { check: "checked", uncheck: "unchecked", ungate: "your gate ended", drop: "dropped", move: "moved" };
 const SAID_CUT = 200;
-/** An act on Casper's ruling: what was done, on which of his words, and who did it. Long words open in full on a tap. */
-function rulingLine(r) {
+/** An act on Casper's ruling: what was done, on which of his words, and who did it. Long words open in full on a tap. Once he took the cited answer back it says so, and its ref leads to the ask as it is now (BOB-262). */
+function rulingLine(key, r) {
+  // A done mark without a note comes as "done", which he never said: once it is taken back it isn't quoted.
+  const back = r.answer, unsaid = !!back && /^A-/.test(r.ref ?? "") && r.words === "done";
   const cut = r.words.length > SAID_CUT ? `${r.words.slice(0, SAID_CUT).trimEnd()}…` : null;
   const said = h("q", cut ? { class: "crit-said cut", tabindex: "0", onclick: (x) => { const q = x.currentTarget; q.textContent = q.textContent === cut ? r.words : cut; } } : { class: "crit-said" }, cut ?? r.words);
-  return h("span", { class: "crit-sub ruling" }, `${RULING_ACT[r.act] ?? r.act} on your words: `,
-    r.ref ? [h("b", null, r.ref), " "] : null, said, r.where ? ` (${r.where}, ${r.when})` : null, ` · by ${shortName(r.by)}`);
+  return h("span", { class: "crit-sub ruling" }, `${RULING_ACT[r.act] ?? r.act} on your ${unsaid ? "done mark" : "words"}: `,
+    r.ref ? [back ? h("a", { href: `#needs/${r.ref}?project=${key}` }, r.ref) : h("b", null, r.ref), unsaid ? null : " "] : null, unsaid ? null : said, r.where ? ` (${r.where}, ${r.when})` : null, ` · by ${shortName(r.by)}`,
+    back ? [" · ", h("b", null, back.again_at ? `you took this answer back and gave another ${stamp(back.again_at)}` : `you took this answer back ${stamp(back.undone_at)}`)] : null);
 }
 /** Runs of a session: each one's agent, model, outcome and tokens, as the switch on Usage shows them. */
 function runsTable(key, runs, weights) {
@@ -2309,18 +2312,56 @@ function holdNeeds() {
     if (named) named.y = window.scrollY;
   };
 }
-/** An ask the address names with its project and that no longer waits: what it was and what he said. */
+/** The named ask's events, "<project>/<ref>" → oldest first; `askAt`: which ask was read, and with which read of what waits. */
+const askEvents = new Map();
+let askAt = null;
+/** Its record as the board has it now, with its events. Where that can't be read, the card has the record alone. */
+async function loadAsk(key, ref) {
+  const id = `${key}/${ref}`, at = `${id} ${ov.at}`;
+  if (askAt === at) return;
+  askAt = at;
+  try {
+    const got = await boardOp({ op: "get", project: key, ref, history: true });
+    if (!got.question) throw new Error(`${ref} isn't on the board`);
+    questions.set(id, { ...got.question, edits_seen: questions.get(id)?.edits_seen ?? 0 });
+    askEvents.set(id, got.history ?? []);
+  } catch {
+    askEvents.delete(id);
+    return void loadQuestion(key, ref);
+  }
+  scheduleRender();
+}
+const ASK_ACT = { ask: "asked", supervisor_ask: "asked", question_edited: "edited", keep: "kept", withdraw: "withdrawn" };
+/** An ask's events in the form of a feature's History. An answer by voice is Casper's, whoever wrote it: his words (ADR 0023 §6). */
+function askHistory(id, ref, events) {
+  const bySeq = new Map(events.map((e) => [e.seq, e])), undone = new Set(events.map((e) => e.undo_of).filter(Boolean));
+  const now = (e, field) => e.changes.find((c) => c.field === field)?.new ?? null;
+  const what = (e) => (e.op === "undo" ? changeLines(e, bySeq.get(e.undo_of))
+    : ASK_ACT[e.op] ?? `${e.op === "record_answer" ? "recorded: " : ""}${now(e, "state") === "done" ? `marked ${ref} done` : `answered ${ref}`}`);
+  return details(`asked:${id}`, null, ui.summary("History"), h("ol", { class: "events" }, [...events].reverse().map((e) => {
+    const how = byVoice({ via: now(e, "answered_via"), through: now(e, "voice_through") });
+    return h("li", { class: undone.has(e.seq) ? "undone" : null, dataset: { seq: e.seq } },
+      h("div", { class: "ev-h" }, h("span", { class: "ev-at", title: new Date(e.at).toString() }, stamp(e.at)),
+        h("span", { class: "ev-who", title: how ? e.actor.who : null }, how ? `Casper · ${how}` : actorWho(e.actor))),
+      h("div", { class: "ev-what" }, what(e)),
+      e.reason ? h("div", { class: "ev-why muted" }, `“${e.reason}”`) : null);
+  })));
+}
+/** Where an answer that isn't by voice came from. */
+const ANSWERED_VIA = { dashboard: "from the dashboard", conversation: "in the project's conversation" };
+/** An ask the address names with its project and that no longer waits: what it was, what he said and how, and its history. */
 function namedAsk() {
   const ref = hashPath()[1], key = hashFilter("project");
   if (!ref || !key || !ov.waits || ov.waits.some((w) => w.project === key && w.ref === ref)) return null;
   const id = `${key}/${ref}`;
-  if (!questions.has(id)) loadQuestion(key, ref);
-  const q = questions.get(id), a = q?.answer;
+  loadAsk(key, ref);
+  const q = questions.get(id), a = q?.answer, how = a && (byVoice(a) ?? ANSWERED_VIA[a.via]), events = askEvents.get(id);
   const option = a?.key ? q.options?.find((o) => o.key === a.key)?.text ?? a.key : null;
   return h("section", { class: "card waits named-ask", dataset: { ref, id } }, h("div", { class: "top" }, h("b", { class: "id" }, ref), h("span", { class: "muted" }, projectName(key)),
     q && !q.error && q.state !== "open" ? ui.badge("settled", q.state) : null, a ? h("span", { class: "age" }, ago(a.at)) : null),
     !q ? ui.reading(undefined, "card") : q.error ? ui.failed(`${ref} couldn't be read: ${q.error}`, null, { at: "card" })
-      : [h("div", { class: "q" }, ticks(q.text)), option ? h("div", null, h("span", { class: "muted" }, "You picked "), ticks(option)) : null, a?.words ? h("blockquote", null, `“${a.words}”`) : null]);
+      : [h("div", { class: "q" }, ticks(q.text)), option ? h("div", null, h("span", { class: "muted" }, "You picked "), ticks(option)) : null, a ? saidQuote(a) : null,
+        how ? h("p", { class: "muted" }, `${q.kind === "action" ? "Marked done" : "Answered"} ${how}`) : null, events?.length ? askHistory(id, ref, events) : null]);
 }
 
 /** The asks of a project that hold work up, the oldest first; none while they aren't known. */
@@ -3833,7 +3874,7 @@ function viewLaptops() {
       : h("div", { class: "table-wrap" }, h("table", { class: "rowed", id: "agents" },
         h("thead", null, h("tr", null, ["Agent", "Status", "Up", "In and out, 24 hours", "Unread"].map((x) => h("th", null, x)))),
         h("tbody", null, peers.map((p) => h("tr", null,
-          h("td", { class: "wide" }, ui.dot(cut ? "unknown" : p.online ? "online" : "off", "peer"), h("span", { class: "addr" }, p.address), !cut && p.online ? h("span", { class: "is-on" }, "online") : null, p.team ? h("div", { class: "team" }, p.team) : null, h("div", { class: "client" }, clientLabel(p.client))),
+          h("td", { class: "wide" }, ui.dot(cut ? "unknown" : p.online ? "online" : "off", "peer"), h("span", { class: "addr" }, p.address), !cut && p.online ? h("span", { class: "is-on" }, "online") : null, p.tools_for || p.team ? h("div", { class: "team" }, p.tools_for ? p.purpose : p.team) : null, h("div", { class: "client" }, clientLabel(p.client))),
           h("td", { class: "p-st" }, p.status ?? (p.online ? "" : ["last seen ", cut && p.last_seen ? atTime(p.last_seen) : ago(p.last_seen)])),
           h("td", { class: "p-up" }, !cut && p.online && p.connected_at ? lasting(p.connected_at) : "–"),
           h("td", null, `${p.stats.received_24h} in, ${p.stats.sent_24h} out`),
