@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { $, changed, click, go, iso, open, project, refuse, report, sent, settle, snapshot, text, texts, tok, view, worker, world, type Op } from "./page.ts";
 
 // A project's page (BOB-182; BOB-121 AC6, AC13), on a fake broker's `project`, `usage`, `overview` and `list`.
@@ -171,8 +171,8 @@ describe("a project's page (BOB-182)", () => {
     world.laptops = helixRuns();
     report("mbp-1", helixRuns()[0]!.snapshot);
     await go("#project/helix");
-    // The done ones are one line until he opens it.
-    expect(text(".pdone")).toBe("1 done");
+    // The done ones are one line until he opens it. Waited for, not timed: a loaded laptop draws the page late.
+    await vi.waitFor(() => expect(text(".pdone")).toBe("1 done"), { timeout: 4000 });
     const folded = () => view().querySelector(".pdone")!.getAttribute("aria-expanded");
     expect(folded()).toBe("false");
     expect(texts(".flist li a.id")).toEqual(["LAND-50", "LAND-38", "LAND-53", "LAND-54"]);
