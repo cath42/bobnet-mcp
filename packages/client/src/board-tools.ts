@@ -213,7 +213,7 @@ export const BOARD_TOOLS: BoardTool[] = [
   },
   {
     name: "board_grants",
-    description: "Read the project's rules: who may write what. With change (an admin's), set one agent's rule {agent, role, read, items, fields, sessions?, questions?, admin?, laptop?}, or revoke: {agent, revoke: true}.",
+    description: "Read the project's rules: who may write what. With change (an admin's), set one agent's rule {agent, role, read, items, fields, sessions?, questions?, admin?, answers?, laptop?}, or revoke: {agent, revoke: true}. answers: may record Casper's answers by voice, for a voice agent's tools name only; left out, it stays as it is.",
     shape: { project: projectArg, change: fields.optional() },
     run: async (deps, a) => {
       const p = await project(deps, a);

@@ -10,6 +10,7 @@ import {
   PING,
   PONG,
   PROTOCOL_VERSION,
+  type Results,
   type ServerFrame,
 } from "@bobnet/protocol";
 import ownPackage from "../package.json" with { type: "json" };
@@ -59,6 +60,8 @@ export interface ConnectionOptions {
   onPush: (frame: PushFrame) => void;
   /** Called after every (re)connect once registrations are restored. */
   onReady?: (laptop: string) => void;
+  /** Called with the broker's reply to every registration, a reconnect's too. */
+  onRegistered?: (name: string, reply: Results["register"]) => void;
   /** The package hosting this connection, sent on register. Defaults to this one, @bobnet/client. */
   client?: Omit<ClientInfo, "protocol">;
   /** For tests: a WebSocket constructor that accepts headers. */
@@ -85,8 +88,8 @@ export class BrokerConnection {
   /** Sent with every registration, so the broker knows a reconnect from this process. */
   private readonly instance = randomUUID();
   private readonly client: ClientInfo;
-  /** Registrations a reconnect couldn't restore yet; retried until they are. */
-  private readonly unrestored = new Set<string>();
+  /** Registrations a reconnect couldn't restore yet, and why; retried until they are. */
+  private readonly unrestored = new Map<string, BrokerError["code"]>();
   private retryTimer: NodeJS.Timeout | null = null;
   private backoff = BACKOFF_MIN_MS;
   private pingTimer: NodeJS.Timeout | null = null;
@@ -117,8 +120,9 @@ export class BrokerConnection {
   }
 
   /** Remembers the identity so reconnects restore it, then registers. */
-  async register(identity: Identity): Promise<{ address: string; queued: number }> {
-    const result = await this.request<{ address: string; queued: number }>({ t: "register", ...identity, instance: this.instance, client: this.client });
+  async register(identity: Identity): Promise<Results["register"]> {
+    await this.whenReady();
+    const result = await this.sendRegister(identity);
     this.registrations.set(identity.name.toLowerCase(), identity);
     this.unrestored.delete(identity.name.toLowerCase());
     return result;
@@ -141,11 +145,12 @@ export class BrokerConnection {
    * then fails saying since when the board has been unavailable, for the agent to retry. A write
    * gets a key, so a drop, a timeout or an unavailable board is resent within the wait (ADR 0001
    * §12): the board answers a repeat with the first reply, so the agent sees the result or
-   * "unavailable", never "may have committed".
+   * "unavailable", never "may have committed". `writeKey`: a write's key when its caller has one that
+   * outlives this process, so that a new one can repeat it (ADR 0023 §3).
    */
-  async boardOp<K extends keyof BoardResults>(as: string, op: BoardOpInput & { op: K }, ctx?: BoardCtx, waitMs = BOARD_WAIT_MS): Promise<BoardResults[K]> {
+  async boardOp<K extends keyof BoardResults>(as: string, op: BoardOpInput & { op: K }, ctx?: BoardCtx, waitMs = BOARD_WAIT_MS, writeKey?: string): Promise<BoardResults[K]> {
     const until = Date.now() + waitMs;
-    const key = BOARD_READS.includes(op.op) ? undefined : randomUUID();
+    const key = BOARD_READS.includes(op.op) ? undefined : (writeKey ?? randomUUID());
     const frame = { t: "board_op", as, ...(ctx ? { ctx } : {}), ...(key ? { key } : {}), op } as RequestFrame;
     let since: Date | null = null;
     const unavailable = () => new BrokerError("unavailable", `the board is unavailable since ${(this.downSince ?? since ?? new Date()).toISOString()}; wait and retry`);
@@ -172,12 +177,23 @@ export class BrokerConnection {
     return this.ready;
   }
 
+  /** Why the broker doesn't have this name again since the last reconnect; null when it has. */
+  heldBack(name: string): BrokerError["code"] | null {
+    return this.unrestored.get(name.toLowerCase()) ?? null;
+  }
+
   /** Fire-and-forget frames (acks). Dropped if disconnected; the broker redelivers. */
   sendRaw(frame: ClientFrame): void {
     if (this.ready && this.ws?.readyState === OPEN) this.ws.send(JSON.stringify(frame));
   }
 
   // ---------- Internals ----------
+
+  private async sendRegister(identity: Identity): Promise<Results["register"]> {
+    const reply = await this.sendRequest<Results["register"]>({ t: "register", ...identity, instance: this.instance, client: this.client });
+    this.opts.onRegistered?.(identity.name, reply);
+    return reply;
+  }
 
   private sendRequest<R>(frame: RequestFrame): Promise<R> {
     const rid = String(++this.seq);
@@ -285,10 +301,10 @@ export class BrokerConnection {
     await Promise.all(
       [...this.registrations].map(async ([key, identity]) => {
         try {
-          await this.sendRequest({ t: "register", ...identity, instance: this.instance, client: this.client });
+          await this.sendRegister(identity);
           this.unrestored.delete(key);
         } catch (err) {
-          this.unrestored.add(key);
+          this.unrestored.set(key, (err as BrokerError).code);
           if (ws === this.ws) this.opts.log.error("re-register failed; retrying", { name: identity.name, err: (err as Error).message });
         }
       }),
@@ -338,18 +354,19 @@ export class BrokerConnection {
     this.retryTimer = setTimeout(async () => {
       this.retryTimer = null;
       if (!this.ready) return; // the next welcome retries them
-      for (const key of [...this.unrestored]) {
+      for (const key of [...this.unrestored.keys()]) {
         const identity = this.registrations.get(key);
         if (!identity) {
           this.unrestored.delete(key);
           continue;
         }
         try {
-          await this.sendRequest({ t: "register", ...identity, instance: this.instance, client: this.client });
+          await this.sendRegister(identity);
           this.unrestored.delete(key);
           this.opts.log.info("re-registered", { name: identity.name });
-        } catch {
+        } catch (err) {
           // Still held; try again.
+          this.unrestored.set(key, (err as BrokerError).code);
         }
       }
       if (this.unrestored.size > 0) this.scheduleRetry();

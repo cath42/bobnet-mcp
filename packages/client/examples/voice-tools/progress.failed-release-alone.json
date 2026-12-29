@@ -1,4 +1,4 @@
 {
   "status": "failed",
-  "message": "A release needs its project: R4 is in more than one."
+  "message": "A release needs its project: another one may have the same."
 }
