@@ -1,9 +1,8 @@
 # BOB-365: build tasks and design gaps (Peach, 2026-12-28)
 
-Scope approved (Casper, Q-43: C, 2026-12-28). The builds wait for Guppy's R2 to close and for his
-approval of Guppy's R2 and R4. All Draft until then: Ready would let the lead take them (and offer a
-build start), and they may not start yet. Design: ADR 0023 and `architecture/bob365/` (Toad).
-Criteria are on the board only.
+Scope approved (Casper, Q-43: C, 2026-12-28). Builds may start: Casper approved Guppy's R2 and R4
+(to poe, 2026-12-28 18:52 CST), and Build A's tasks are off Draft; the rest stay Draft until their
+build. Design: ADR 0023 and `architecture/bob365/` (Toad). Criteria are on the board only.
 
 ## Tasks, in landing order
 
