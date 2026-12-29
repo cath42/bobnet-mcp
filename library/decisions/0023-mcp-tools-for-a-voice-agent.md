@@ -109,8 +109,10 @@ waits would hold the program up at an upgrade.
 - **An upgrade reaches it by itself.** Node resolves the link at the start, so a running program stays whole on its own release. Once a
   minute it looks whether `current` leads to another one. If so, and no call is running, it ends with 0. Guppy starts a server that has
   ended, and so gets the new one. The supervisor needn't tell anyone.
-- **It reads** BobNet's settings on this Mac and the credential they name, with the client's own `loadConfig`, once, after Guppy has
-  initialized it. The read is off the main thread, because macOS may ask Casper and block it. It writes no file. It logs to stderr, and
+- **It reads** BobNet's settings on this Mac and the credential they name, with the client's own `config.ts` (`loadConfigLater`), once, after
+  Guppy has initialized it. The Keychain is read by a child process (`security`) that the program doesn't block on, because macOS may ask
+  Casper and hold it up: calls are answered meanwhile, and the program's end stops the child. Not by a thread: a blocked one could hold up
+  that end. It writes no file. It logs to stderr, and
   never a question, an answer, a request, a reply or a credential.
 - **BobNet away:** it starts, initializes and lists its tools all the same. The connection comes back by itself. Each call answers
   within 8 s, `unreachable` if need be. For that BOB-416 must come with it: today the client never gives up a connection that went

@@ -22,6 +22,8 @@ Toad, 2026-12-28, for BOB-365. Draft 4. The schemas and the example results are 
 - **8 KB is 8,192 bytes** of the JSON in UTF-8, counted once, and "about 32 KB" is 32,768. `recorded` is never cut ("Rules for every tool").
 - **`poe_replies` keeps `no_right`** in its schema, though nothing gives it today.
 - **The example results are there:** the last section has the folder.
+- **Two facts of `poe_replies`, added after draft 4 was sent**, as the program was built: it can be empty for a moment after a start, and a reply's
+  `request_id` is in lower case.
 
 **Changed since draft 2:**
 
@@ -437,6 +439,8 @@ Input: `{ told?: string[] }`: the `id`s of replies that he was told, at most 50.
 ```
 
 - **It returns at once** and never waits for a reply. It asks the program, not the network, so calling every few seconds costs nothing. There are no notifications.
+- **Right after a start it can be `ok` and empty for a moment**, before the replies that wait have arrived. So an empty first answer doesn't mean "no reply": keep asking.
+- **A reply's `request_id` is in lower case**, whatever case you sent (`sent` gives it back as you wrote it). Make your ids in lower case, or compare without case.
 - **A request stays open.** poe may reply more than once; each reply is an entry of its own with the same `request_id`. Any number of requests can be open.
 - **`text` is whole, never cut**, so there is no mark for it: at most 16,384 characters, which is BobNet's limit for a message. It may have Markdown.
 - **At most 10 replies a call**, fewer when they are long (32,768 bytes, counted as in "Size", but always at least one, which alone may be larger). `more` says how many are left; they come when these were told.
