@@ -251,7 +251,8 @@ export class BrokerConnection {
     this.welcomeTimer.unref();
     ws.addEventListener("message", (e) => this.onMessage(ws, String(e.data)));
     ws.addEventListener("close", (e) => this.onClose(ws, e.code, e.reason));
-    ws.addEventListener("error", () => this.opts.log.warn("socket error", { url: this.opts.url }));
+    // Not of a socket that this side has closed or given up: closing one that isn't open yet is reported as an error.
+    ws.addEventListener("error", () => void (ws === this.ws && !this.stopped && this.opts.log.warn("socket error", { url: this.opts.url })));
   }
 
   private onMessage(ws: WebSocket, data: string): void {

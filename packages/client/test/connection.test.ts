@@ -1,5 +1,6 @@
 import { PING, PONG, PROTOCOL_VERSION, type ServerFrame } from "@bobnet/protocol";
-import type { AddressInfo } from "node:net";
+import { once } from "node:events";
+import { type AddressInfo, createServer } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocket as WsClient, WebSocketServer } from "ws";
 import { BrokerConnection, type BrokerError, type PushFrame } from "../src/connection.ts";
@@ -307,6 +308,21 @@ describe("BrokerConnection on a network gone silent (BOB-416, ADR 0023 §7 test 
     net.welcomes = true;
     await vi.advanceTimersByTimeAsync(120_000);
     expect(c.connected).toBe(true);
+  });
+
+  it("logs no error of an attempt that it ends itself by stopping", async () => {
+    // A real socket to a server that accepts and says nothing: closing it before it is open is reported as an error.
+    const server = createServer(() => {}).listen(0, "127.0.0.1");
+    await once(server, "listening");
+    cleanup.push(() => server.close());
+    const said: string[] = [];
+    const say = (msg: string) => void said.push(msg);
+    const c = new BrokerConnection({ url: `ws://127.0.0.1:${(server.address() as AddressInfo).port}`, credentials: { clientId: "id", clientSecret: "s" }, log: { debug: say, info: say, warn: say, error: say }, onPush() {} });
+    c.start();
+    await new Promise((r) => setTimeout(r, 200));
+    c.stop();
+    await new Promise((r) => setTimeout(r, 200));
+    expect(said).toEqual([]);
   });
 
   it("tries no more once it was stopped", async () => {
