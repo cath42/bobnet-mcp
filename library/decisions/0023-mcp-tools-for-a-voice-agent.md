@@ -15,6 +15,11 @@ feature: BOB-365
   | Q-44, voice answers as rulings: A | "A always" | Every voice answer counts, from a locked phone too (§6) |
   | Q-45, the credential: A | "A" | The program uses this Mac's credential (§5) |
 
+- **Changed on 2026-12-29: no read-back, and no yes to it.** Casper, typed to poe about 12:25 CST, on Guppy's design: "Huh, you are designing guppy to work in
+  a way that it repeats what I said to me and then I have to say another command to send it? Absolutely not, it should be a conversation like it is
+  now". So he says it, Guppy does it and says that it did, and it asks only when it can't tell what he means. This replaces the read-back in guppy's
+  Q-3, for answers and for requests to poe. What follows from it is in §6 and §7. A correction by voice (§3) comes with it, and taking an answer back by
+  voice, which poe put into BOB-365 (`m_5e588e0d`, `m_c2a7616b`). Both are decided here and not built yet.
 - **Accepted doesn't mean agreed with Finn in full:** the shapes of §9's two tools go to him next. The rest he agreed (`m_e443cda7`).
 - **Draft 3** carries these answers and Finn's needs for asking poe (`lead/bob365/finn-needs-poe.md`). Draft 2 made the tools a program that
   Guppy starts, with a name of its own (`lead/bob365/rulings-1.md`). Draft 1 had them inside Guppy's brain.
@@ -103,7 +108,7 @@ waits would hold the program up at an upgrade.
 
 ### 1. The program, and how it lives
 
-- **It is `client/src/tools.ts`**, a small new program beside `bin.ts`, with the eight tools in `client/src/voice-tools.ts`. Guppy starts
+- **It is `client/src/tools.ts`**, a small new program beside `bin.ts`, with the nine tools in `client/src/voice-tools.ts` (`take_back_answer` is the ninth, 2026-12-29). Guppy starts
   `node <root>/current/packages/client/src/tools.ts --for Guppy`, with the node that runs the brain (both need 24 or newer) and
   `<root>` = `~/.local/share/bobnet`. That path is part of the contract: a release may not move the file.
 - **An upgrade reaches it by itself.** Node resolves the link at the start, so a running program stays whole on its own release. Once a
@@ -135,8 +140,8 @@ waits would hold the program up at an upgrade.
 - **The name taken:** it stays up, tries again every 5 s, and answers `unreachable` with `reason: "name_taken"`. After a clean end the
   name is free at once. After a lost network a program **started again** can wait 90 s; a running one takes its own name back.
 - **One client, one process.** The brain has the only client, hands the model the five reads, and calls
-  `record_answer`, `ask_poe` and `poe_replies` from its code alone.
-  Guppy's gate is what keeps those three from the model.
+  `record_answer`, `take_back_answer`, `ask_poe` and `poe_replies` from its code alone.
+  Guppy's gate is what keeps those four from the model.
 - **No new way in from the internet**, and no port: it listens only on its own stdin.
 - **BOB-365's AC 6 holds as written:** every read, answer and request goes through a separate MCP server of BobNet's.
 - An agent off this Mac is a later matter. The tools need only a function that runs a board operation, so option C can take them over.
@@ -153,9 +158,9 @@ is under 100 MB.
   - refuses a `send` to it: `unknown_peer`, "guppy-tools@mbp-1 runs BobNet's tools for Guppy and takes no messages". The one exception is
     poe's reply to a request of its own (§9);
   - leaves it out of broadcasts, and tells no agent when it comes or goes. The dashboard still hears it;
-  - **takes four things from it: board reads, `answer_by_voice`, `tools_ask` (§9) and `ack`.** A message, a broadcast, an update, a capture, a
+  - **takes five things from it: board reads, `answer_by_voice`, `take_back_by_voice` (§3), `tools_ask` (§9) and `ack`.** A message, a broadcast, an update, a capture, a
     deregistration or any other write is `forbidden`, whatever its rule says. So AC 3 can be shown at the broker, which draft 1 couldn't.
-- **`answer_by_voice` is taken only from such a name**, and writes `tools_for` with the answer (§4). "By voice, through Guppy" is read
+- **`answer_by_voice` and `take_back_by_voice` are taken only from such a name**, and writes `tools_for` with the answer (§4). "By voice, through Guppy" is read
   from there, never from the spelling of a name.
 - The peers list has it, with `tools_for` and the purpose "BobNet's tools for Guppy; takes only poe's replies". The dashboard's Agents
   table shows that purpose.
@@ -187,9 +192,42 @@ is under 100 MB.
   that question. **The broker compares** the call with the one it kept, and answers `id_reused` when they differ; the program compares nothing (as built,
   BOB-442: `voiceAgain`, `board/store.ts:1832`).
   - Every argument counts: `project`, `ref`, `key`, `words`, and `version` too. So a retry sends the version of the first call, not a newer one.
-  - A refusal that is a result is kept under the id as well, and a repeat gives it with the question as it was then. A new try after a new read-back
+  - A refusal that is a result is kept under the id as well, and a repeat gives it with the question as it was then. A new try
     needs a new id. An error, such as `forbidden`, isn't kept: a retry is judged anew.
   - A repeat is looked up before the right. An id that was used gives its first result also after the right was taken away; it writes nothing.
+- **A correction** (2026-12-29; Finn's proposal, his field name). "No, I meant B" is a call with `replaces`, the id of the answer that it corrects, in the place of
+  `version`: exactly one of the two. In one transaction the broker takes that answer back and writes the new one.
+  - **When:** `replaces` is a key in `op_keys` of the same tools name, for a `recorded` `answer_by_voice` on the same question or action; that answer is still the last
+    word on it (`lastWord`), and its event is at most 24 hours old. The right is checked first, as for any answer, and the option before anything is written.
+  - **No version is needed:** an answered question can't be edited (`editQuestion`), so as long as that answer stands, the text and options are those he answered.
+  - **Else nothing is written, and the outcome is the question as it is now:** `changed` when it is open, `already_answered`, or `withdrawn`. No new outcome. Why an id
+    names nothing isn't told apart: unknown, a refusal's, another question's or another name's. Too late can be told from answered elsewhere: `at` of the
+    answer that stands is then that of the one named. After 24 hours the key is gone too, and the result is the same.
+  - **Two events, as if he had undone it and answered again:** an `undo` with `undo_of`, then an `answer_by_voice`, at the same time and both by the tools name. One event for
+    both was refused: an event keeps only what changed, so words that stay the same would be missing from the answer that a ruling cites. With two, the version, the
+    dashboard's Undo, a ruling's `undone_at` and `again_at` (both the time of the correction), the export and the import work as they are. No migration.
+  - **One notice, not two.** After "withdrawn, it is open again" a lead would open the work again, and a moment later read an answer. So one message, on the second event, says what
+    holds now, then that it replaces the first, which is withdrawn, with its option, words and time, and the criteria ticked on the first. It goes to the lead, the asker and
+    whoever was told of the first. Its JSON has `replaces: { key, option, words, at }` and `ticked`, both optional. An older supervisor reads it as an answer, which is what holds.
+  - **Undo of a correction** on the dashboard opens the question; the first answer doesn't come back. A correction of a correction names the newest, and each has its own 24 hours.
+  - **The key compares `replaces`** as it does the other arguments. The first call repeated gives its first result, with `stands: false`.
+  - **Refused:** `replaces` beside `version` (an answer that stands can't have another text, so there is nothing for it to guard); the newer `version` alone as the sign of a
+    correction (any read gives it, so a slip in Guppy's code would overwrite an answer that he gave on the dashboard).
+- **Taking back** (2026-12-29; poe's scope, `m_c2a7616b`). "Forget it", "that was for the other question", "no, I haven't done it": `take_back_answer` in the program, the operation
+  `take_back_by_voice { project, ref, takes_back, words }` at the broker, always with a key. `takes_back` is the id of the answer.
+  - **It is allowed for the same answers as a correction**, found by the same check, and it needs the same right, `answers`. It does what the dashboard's Undo does, by the same code:
+    the question opens, an `undo` event with `undo_of` is written, by the tools name, and the undo's notice goes out. `words`, what he said, are the event's `reason` and in the notice's
+    optional `said`, so that a take-back by mistake can be seen as well as an answer.
+  - **`taken_back`** is its one new outcome, with the question as it is now and so the version that a new answer needs. Otherwise the outcomes of a correction: `changed` (no answer stands),
+    `already_answered`, `withdrawn`, `unknown_ref`. It has its own key, kept with what was sent, as an answer's is; on a repeat `stands` says whether the question is still open by it.
+  - **An answer that is still on its way.** After `unreachable`, Guppy may name an answer that the board doesn't have. Then the broker writes that id into `op_keys`, under this operation, in the
+    same transaction, also when the outcome is a refusal. An answer that arrives later under it is `id_reused`. That the connection sends in order would nearly be enough; this makes it certain, for one
+    row that lasts 24 hours. A key that is there already is never touched.
+  - **After a correction** it opens the question; the first answer doesn't come back.
+  - **"For the other question" is two calls**, a take-back and an answer, without a shared transaction: two questions, maybe on two projects with different rights, and each result can be told to him.
+  - **A tool of its own**, not a field of `record_answer`: an answer without an option or words would be another thing under the same name, and a slip that leaves both out would take an answer back.
+- **The operation `undo` stays refused to a tools name.** It takes the number of any event, his dashboard answers and a release's close among them. `replaces` and `takes_back` take only an id
+  under which this same name recorded an answer. So neither can touch an answer given on the dashboard, in a conversation or through another name.
 - **All of that outlives a restart of the program.** The key is on the board, for 24 hours, under the name `guppy-tools@mbp-1`, and the
   program keeps nothing. To retry after a restart of the brain, Guppy must have written the id and the arguments down before the first call.
 - A tool answers within 8 s, whatever the connection does (a board operation may wait for 60 s by itself). A write without an answer
@@ -197,7 +235,7 @@ is under 100 MB.
 
 ### 4. The right, and what it writes
 
-- **`grants.answers`**: yes or no, no by default, a flag like `questions`. It allows `answer_by_voice` on that project and nothing
+- **`grants.answers`**: yes or no, no by default, a flag like `questions`. It allows `answer_by_voice` and `take_back_by_voice` on that project and nothing
   else; it needs `read` as well. An admin sets it as any rule (`board_grants`), per agent, laptop and project, and takes it away the same
   way. The rules are read at each call, so the next one is refused.
 - A `grant` that doesn't say `answers` leaves it as it is: an older client, or the dashboard's admin switch (`app.js:3857`), must
@@ -208,8 +246,9 @@ is under 100 MB.
   (helix), by voice, through Guppy: …", and its JSON has `via: "voice"` and `through`. The dashboard shows "by voice, through Guppy".
   In the history the page says "Casper · by voice, through Guppy", with the recorded actor in the title (2026-12-29, for BOB-446). It
   decides that from the event (`answer_by_voice`, `through`), never from the actor's name; any other event of a tools name shows the
-  actor as recorded.
-- **Undo:** `undo` also takes an `answer_by_voice` event, for the owner alone. The question opens again, and whoever was told hears
+  actor as recorded. One more since the correction: an `undo` of a tools name on a question is his too, and reads the same way, by the
+  `voice_through` that it takes away.
+- **Undo on the dashboard:** `undo` also takes an `answer_by_voice` event, for the owner alone. The question opens again, and whoever was told hears
   that it is withdrawn, as today. The broker says until when, so the button is there on any device and after a reload.
 - **For 24 hours** (Q-43), where his own dashboard answer keeps its two minutes: he speaks away from the dashboard, and he finds a misheard
   word when the work shows it. BOB-262 comes into this release for it, because a criterion ticked on an answer that was undone later must
@@ -231,7 +270,7 @@ is under 100 MB.
 **What the broker can prove about a call:** that it comes from something that holds mbp-1's token (`broker/src/auth.ts:62-68`), and that
 this connection holds the name `guppy-tools` now (`broker.ts:815`).
 
-**What it can't:** that Guppy started the program, that Casper spoke, that the read-back was made, or that the words are his.
+**What it can't:** that Guppy started the program, that Casper spoke, or that the words are his.
 
 **What stops another program on this Mac from answering for him:** only that the name is taken while Guppy runs. When Guppy is stopped, any
 program running as him can start BobNet's program, or take the name itself, and answer.
@@ -263,7 +302,24 @@ that would count, with a store that only the right program can open. It is BOB-4
 - So the ruling check doesn't change: `cited` (`store.ts:2293`) takes an answered question, whatever way it was answered. A ruling given by
   voice stays one when the right is taken away later.
 - **The risk he accepted:** nobody checks who speaks. Anyone near an open microphone, within the 20 s after his own words, or at his locked
-  phone, can answer and so accept work. What protects him is the read-back, that every such answer shows as given by voice, and 24 hours of undo.
+  phone, can answer and so accept work.
+- **Since 2026-12-29 nothing is heard before it is written.** These follow from his decision for a conversation.
+
+  **What protects him now:**
+  - The board and the message have his words as transcribed, beside the option. So a lead can see when the two don't fit.
+  - Guppy's code makes the call, not the model, and takes the words from the transcript.
+  - `version`: a question that was edited isn't answered.
+  - Guppy says what was recorded, from the result. For 24 hours he can then correct it or take it back by voice, or undo it on the dashboard.
+  - Every such answer shows as given by voice, and the right is given for each project.
+
+  **What no longer does:**
+  - **A misheard word** is on the board as it was heard. He finds it in what Guppy says afterwards, or in the work.
+  - **A wrong question or option picked by the model** is recorded, and `version` doesn't see it. He can correct it by voice, or take it back and answer the right question.
+  - **Somebody else in the room** answers with one sentence. Before, that person had to say yes too, and he could have heard the read-back.
+  - **A request to poe** is with poe at once and has no undo. A correction is a second request with `follows`; poe may have acted by then.
+  - **Taking back is as open as answering:** a misheard word or somebody else can take back an answer that he gave by voice in the last 24 hours. Never one that he gave otherwise. The question
+    waits again, and the message to the lead has the words.
+  - An undo, a correction or a take-back takes back the answer, not the work that an agent did on it in the meantime.
 - Draft 2's level `rule`, the field `record_only` and the mark `counts` are gone with this. If he wants a narrower rule some day, it is a second value
   of the right.
 
@@ -271,12 +327,14 @@ that would count, with a store that only the right program can open. It is BOB-4
 
 | Who or what | Could | Held by |
 |---|---|---|
-| Somebody near the microphone, at his desk, or with his phone, locked or not | Answer for him, so that it counts. From Guppy 0.9 he can go on for 20 s without the wake word, so **the "yes, send it" may be heard from anyone in the room** | Accepted by him (Q-44). Guppy's code matches the yes to that one read-back, so it can confirm nothing else. Undo, "by voice" on it, the message to the lead |
-| The same people | Send poe a request, and hear the reply. **There is no undo: poe has it at once** | The read-back. The message says that nobody verified the speaker. What poe does with it is settled (§9): his own decisions come back to him as questions |
-| A confused model | Answer the wrong question, or make up words | Guppy's gate doesn't let it call `record_answer`. Guppy's code reads back from `question`, not from the model's words |
-| A text on a board or in a reply of poe's, written to steer the model | Make Guppy say something false | It can't record or send: same as above, and what goes to poe is what he said, not what the model wrote. It could still mislead him, so the read-back must hold the option's real text |
+| Somebody near the microphone, at his desk, or with his phone, locked or not | Answer for him, so that it counts. From Guppy 0.9 he can go on for 20 s without the wake word, and **anyone in the room can speak in that time** | Accepted by him (Q-44). Nothing stops it before it is written. Afterwards: Guppy says it aloud, "by voice" on it, the message to the lead, undo |
+| The same people | Send poe a request, and hear the reply. **There is no undo: poe has it at once** | The message says that nobody verified the speaker. What poe does with it is settled (§9): his own decisions come back to him as questions |
+| A misheard word | Record what he didn't say, or send it to poe | Guppy says what was recorded; the correction and undo. For poe only a second request with `follows` |
+| A confused model | Pick the wrong question or option | Its code takes the option from the question's own and the words from the transcript, so the model can't make up words. A wrong pick is written; his words beside it show it. The correction and undo |
+| A text on a board or in a reply of poe's, written to steer the model | Make Guppy say something false, or pick an option that he didn't choose, **in a turn in which he said something**. The read-back stopped that; now it is written | Guppy's code records and sends only in a turn that began with his voice, and only what he said. So the words on the board wouldn't fit the option. What goes to poe is what he said, not what the model wrote |
 | A bad connection, a retry, a restart | Record or send twice, or claim that it failed when it didn't | `request_id`; `unreachable` says "may have been recorded", or sent |
-| An edit between the read and the yes | Record a yes to another question | `version`, checked in the write's transaction |
+| An edit between the read and his answer | Record his answer to another text | `version`, checked in the write's transaction |
+| A correction that comes late, or after he answered elsewhere | Overwrite an answer that he gave on the dashboard | `replaces` names one answer; the write checks that it is still the last word |
 | A program running as Casper | Answer through these tools, or as others already today | §5 |
 
 Tests:
@@ -313,6 +371,39 @@ Tests:
 18. poe offline, and poe never registered: `poe_connected` is false, and the request is delivered when poe registers. poe's client as it is today
     (`send_message` with `in_reply_to`) can answer it.
 
+For the correction (2026-12-29):
+
+19. `replaces` with a standing answer: the question has the new answer, `undo_until` is 24 hours after the correction, and the history has the `undo` with `undo_of` and the new
+    `answer_by_voice`, both by the tools name. The same for an action, which stays done with the new words. When the write fails in the middle, the first answer stands.
+20. One notice, not two, to the lead, the asker and whoever was told of the first answer, also when the lead has changed since. Its text says what holds, that the first is withdrawn, and
+    what was ticked on it. The supervisor's line says the same; a notice without `replaces` reads as before.
+21. Nothing is written, and the first answer goes on standing if it stood, with: an unknown id; the id of a refusal, of another question, of another tools name; an answer undone since
+    (`changed`), undone and given again on the dashboard, replaced already, or older than 24 hours (`already_answered`), undone and withdrawn (`withdrawn`); an option
+    that isn't there (`unknown_option`). An answer recorded by `record_answer` or given on the dashboard can't be named at all.
+22. Too late: `item.answer.at` is the `recorded.at` of the answer that was named, and `undo_until` is null. Answered elsewhere: it isn't. Test both sides of the 24 hours with a clock that
+    moves the event's age and the key's.
+23. With the right taken away: `no_right`, and the first answer stands. The id of a correction that was recorded before still gives its result.
+24. A correction of a correction works with the newest id and not with the first. Two corrections of the same answer: the second is `already_answered`.
+25. The correcting call again: one result, `repeated`, no event and no notice. The same id with another `replaces`, or with `version` in its place: `id_reused`. The first id
+    again: its first result, with `stands: false`.
+26. `version` and `replaces` both, or neither: `failed` from the tool, `invalid` from the broker, and nothing is written.
+27. A criterion ticked on the first answer: its ruling shows what he had said then, with `undone_at` and `again_at`, also when the correction has the same words or option. It stays ticked.
+28. The dashboard's Undo of a correction opens the question, and everyone who was told of either answer hears it. Undo of the first answer's event is refused as undone already.
+29. A board with a correction, exported and imported, has the same history and ruling. An import has no keys, so `replaces` of an answer from before it writes nothing.
+30. `undo` as an operation is still refused to a tools name, with the right too (test 2).
+
+For taking back (2026-12-29):
+
+31. An answer, a done mark and a correction are taken back: the question is open, `item` has the version, and an answer with that version is recorded without a new read. After a correction the first
+    answer doesn't come back. The history has the `undo` with `undo_of` and his words.
+32. One notice, to the same agents as the dashboard's Undo, by voice, through Guppy, with what was withdrawn, his words and the criteria ticked on it. It holds up again what it held.
+33. The refusals of test 21, 22 and 23 for `takes_back`, with the board unchanged. An answer from the dashboard, a conversation or another tools name can't be taken back.
+34. An id that the board doesn't have: the outcome is the question's, and an answer that arrives afterwards under that id is `id_reused` and writes nothing. Also when the answer is sent first and held up
+    on its way, and the take-back overtakes it. A key that exists is unchanged by a take-back that names it, another name's too.
+35. The same take-back again, also from a new process: the first result, `repeated`, no event and no notice; `stands` is false once the question is answered again. With other words or another
+    `takes_back`, or under the id of an answer, and an answer under the id of a take-back: `id_reused`.
+36. `take_back_by_voice` is refused to a name without `tools_for`, to the owner, and without a key. A criterion ticked on the answer stays ticked, and its ruling has `undone_at`.
+
 ### 8. What changes, where
 
 | Part | Change |
@@ -323,12 +414,14 @@ Tests:
 | Broker, `board/schema.ts` | **Migration 14**: `grants.answers` and `questions.voice_through`, each by `ALTER TABLE … ADD COLUMN`. No table is made again |
 | Broker, `board/rules.ts` | `answers` as one more flag, with its words for the refusal |
 | Broker, `board/store.ts` | `answer_by_voice`; `undo`; `grant`, `revoke` and `grants`; `waits` and `overview`; the question record; the repeat of a key |
+| **The correction** (§3) | Protocol: `replaces` on the operation, `version` optional, `replaces` on the answer's notice. Broker: `answer_by_voice`, the key's comparison, the notice. Page: the `undo` of a tools name as his. Supervisor: `boardAnswerText`. Client: the tool's input and texts, and new example results. No migration |
+| **Taking back** (§3) | Protocol: the operation, its result, `said` on the notice. Broker: `take_back_by_voice`, one function shared with `undo` and the correction, the key's comparison; `TOOLS_BOARD_OPS` and `NOTICE_OPS` have it. Page: his words beside the `undo`. Supervisor: `boardAnswerText`. Client: the ninth tool, its schemas and examples. No migration |
 | Broker, `board/export.ts` | The two board columns out and in |
 | Broker, `public/app.js` | "By voice, through Guppy"; undo from the broker's word; the list's title "Answered today"; the purpose of a tools name under Agents |
 | Protocol | The operation and its result; `answers` on a grant; `tools_for` on `register`, its reply and a peer; the frame `tools_ask`, its result, and `ask` on a stored message; `version`, `running`, `via`, `through`, `undo`; the columns in the export. All optional |
 | Client | `tools.ts` and `voice-tools.ts`; `boardOp`'s optional key; a silent connection and a silent attempt given up (BOB-416); `board_grants`' description |
 | Supervisor | `boardAnswerText` (`supervisor.ts:5180`) says "by voice, through Guppy". No new behaviour |
-| Guppy | An entry for the server, its gate, `record_answer`, `ask_poe` and `poe_replies` from code (GUP-3, GUP-5). No new copy of BobNet's client |
+| Guppy | An entry for the server, its gate, `record_answer`, `take_back_answer`, `ask_poe` and `poe_replies` from code (GUP-3, GUP-5). No new copy of BobNet's client |
 | poe | No new client. Its instructions for a spoken request, settled with Casper (§9) |
 
 **A supervisor release is needed for it to work.** The program comes with a release, and `current` moves only when mbp-1's supervisor
@@ -418,14 +511,15 @@ and it waits while they are off. The limits:
 
 ## Consequences
 
-- Guppy answers with a right that can do one thing, per project, under a name that can only read, answer and ask poe. BobNet gets no new address, port
+- Guppy answers with a right that can write and take back a voice answer and nothing else, per project, under a name that can only read, answer and ask poe. BobNet gets no new address, port
   or secret. It gets one more program to keep well, and one more name.
 - A change to the tools reaches Guppy with BobNet's next release on mbp-1, without work for Finn. The other side of that: a small change
   of a text waits for a release and a restart.
-- The file's place in a release, `--for` and the eight tools become an interface to another project.
+- The file's place in a release, `--for` and the nine tools become an interface to another project.
 - `guppy-tools@mbp-1` is a name that speaks for Casper (§5). His words by voice weigh as much as on the dashboard (§6).
 - What a spoken request may lead to is decided in poe's instructions, outside BobNet. poe is an admin on every project, so those instructions carry
   the weight that a right would.
+- He talks to Guppy as in a conversation, and an answer is on the board as soon as he has said it. A mistake is found after it is written, not before (§6).
 - One more kind of answer exists, so each new reader of answers has to say what it does with it.
 - After this is accepted and built, `library/data-model.dbml`, the `.c4` model (Guppy isn't in it) and use case 0003 follow.
 
