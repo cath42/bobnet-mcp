@@ -13,14 +13,15 @@ with BOB-449, and the program reaches the Mac only with a release.
 | BOB-452 | `ask_poe` and `poe_replies`: a request goes once, replies are kept until Guppy says that he was told | 473bc07, 44bd229 |
 
 All suites passed on the Mac after the last fix (protocol 244, client 213, broker 382 and 657 of its UI, supervisor 868) and in the land on ubu1.
-Mario read all the source: no findings. The first run found four failures: three were the log's wording or a test's own mistake, none changed behaviour
+Mario read all the source: no findings. Peach accepted all four on their tests: 14 of 14 criteria, all Done. The first run found four failures: three were the log's wording or a test's own mistake, none changed behaviour
 (Luigi's handoff w_75efa214.md has each). The review by an agent that didn't build comes after build C.
 
 ## The figures (BOB-445 AC 6)
 
 - **A read takes 2 to 4 ms** against a local broker on the Mac (aim: under 1 s). Against the live broker the network adds its time; measured at go-live.
 - **Memory is 134 to 156 MB; the aim was under 100 MB.** It is node and the loaded code, not what the program holds, and doesn't grow with the board.
-  BOB-457 holds the decision, before go-live: ship the program as built JavaScript, or change the aim.
+  BOB-457, now a task of BOB-365 that BOB-449 depends on, holds the decision: ship the program as built JavaScript, or change the aim.
+  The aim is Peach's (in no requirement or ADR); Peach decides it once Toad has said what a built file costs a release, and Finn is told.
 
 ## Decided on the way
 
@@ -34,6 +35,7 @@ Mario read all the source: no findings. The first run found four failures: three
 - `app.js` shows a voice answer as "from the dashboard" until build C: give Guppy no right to answer before that is live.
 - After the broker's deploy, a program that was already running can say `not_supported` for up to 10 minutes.
 - BOB-447 should also name the `ticked` criteria of an undo to poe; BOB-262 also covers "done" shown as his words after an undo.
+- For Toad, small: the contract's status table names `unknown_ref` for `question` and record only; `progress` gives it too.
 - Not tried in a test: the real Keychain path, and a real older broker (only a stand-in).
 - The other dashboard tests still wait by the clock and can fail a land on a busy laptop.
 
