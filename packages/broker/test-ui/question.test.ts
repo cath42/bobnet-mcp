@@ -38,7 +38,15 @@ beforeEach(async () => {
   };
   world.laptops = [{ laptop: "mbp-1", at: iso(0), snapshot: snap() }];
 });
-afterEach(() => { dlg().getBoundingClientRect = Element.prototype.getBoundingClientRect; });
+// A decision sent here is never answered, and the page says so after 30 seconds: a reload ends that wait, so each test ends its own.
+// Left to run, it spoke in a later test's toast when the file ran slowly (a land on a loaded laptop).
+const waits: ReturnType<typeof setTimeout>[] = [], later = globalThis.setTimeout;
+beforeEach(() => { globalThis.setTimeout = ((f: () => void, ms?: number, ...a: unknown[]) => { const t = later(f, ms, ...a); if (ms === 30_000) waits.push(t); return t; }) as typeof setTimeout; });
+afterEach(() => {
+  globalThis.setTimeout = later;
+  for (const t of waits.splice(0)) clearTimeout(t);
+  dlg().getBoundingClientRect = Element.prototype.getBoundingClientRect;
+});
 const box = () => { dlg().getBoundingClientRect = () => ({ left: 100, right: 300, top: 100, bottom: 300 }) as DOMRect; };
 
 describe("Allow", () => {
