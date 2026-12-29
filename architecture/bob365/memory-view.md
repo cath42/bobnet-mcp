@@ -83,6 +83,9 @@ node simply writes new entries.
   estimate is 110 MB by `ps` on a quiet machine) until it is started again. So the aim holds from the second start after a
   release. If it must hold from the first, the upgrade's check would start the program once to fill the cache. I wouldn't
   build that now.
+- **Added 2026-12-29, measured with `architecture/spikes/bob457/entry.mjs`:** node writes the cache only when the program ends. So the first
+  program after a release stays large for as long as it runs, and one ended by SIGKILL leaves no cache. At its start it took 118 and 119 MB by
+  `ps`, against 77 and 78 MB from the second start on: 40 MB more, not 30. The cache was 1.2 MB for each release.
 - If the folder can't be written, node goes on without the cache: more memory, nothing fails. Nothing says so either.
 - The folder grows by about 1.8 MB for each release. Anyone may delete it at any time.
 - A smaller young heap makes node tidy up more often. For a few reads in a call that is nothing; it would matter for a

@@ -1,6 +1,6 @@
 # BobNet's MCP tools for a voice agent: the contract
 
-Toad, 2026-12-28, for BOB-365. Draft 4. The schemas and the example results are written; the program isn't. For Finn (GUP-3) to build against without reading anything else. Why it is so:
+Toad, 2026-12-29, for BOB-365. Draft 5. The program is written, with its schemas and example results. For Finn (GUP-3) to build against without reading anything else. Why it is so:
 `library/decisions/0023-mcp-tools-for-a-voice-agent.md`, accepted on Casper's answers to Q-43, Q-44 and Q-45 (2026-12-28).
 
 | Part | Agreed with Finn |
@@ -10,6 +10,14 @@ Toad, 2026-12-28, for BOB-365. Draft 4. The schemas and the example results are 
 | What draft 3 took out of `record_answer` | **Yes**, the same |
 | The 30 days of a reply, corrected after that: sooner when the program was off for 30 days (`poe_replies`) | **Yes**, 2026-12-28 (`m_23a8c11e`) |
 | What draft 4 made exact (the list below) | Sent to Finn on 2026-12-28 |
+| The two settings in the entry (draft 5) | **Yes** to both, 2026-12-29 (`m_4172e2ed`): `args` now, `env` with GUP-3. The text of the entry is new to Finn |
+
+**Changed since draft 4.** No tool, status, input or result is different:
+
+- **"Starting it" has the entry for Guppy's list, whole**, with two settings that keep the program's memory under 100 MB: a node argument in `args`, and
+  `NODE_COMPILE_CACHE` in `env`. "The two settings" says what each does, and what is measured.
+- **After an upgrade it ends within about a minute**, not at once: it looks once a minute.
+- **The reads' time is measured** against a broker on the same Mac: a few milliseconds. On the live board it isn't yet.
 
 **Changed since draft 3**, all found while the schemas and examples were written. No tool, status or input field is new:
 
@@ -45,18 +53,31 @@ Toad, 2026-12-28, for BOB-365. Draft 4. The schemas and the example results are 
 
 ## Starting it
 
-```json
+The entry for the list in Guppy's `brain/config.ts`, which has `homedir` and `join` already:
+
+```ts
 {
-  "command": "<the node that runs the brain, 24 or newer>",
-  "args": ["/Users/ct/.local/share/bobnet/current/packages/client/src/tools.ts", "--for", "Guppy"]
-}
+  kind: "program", name: "bobnet", says: "BobNet",
+  command: process.execPath, // the node that runs the brain, 24 or newer
+  args: [
+    "--max-semi-space-size=2", // for node, so it stands before the file
+    join(homedir(), ".local/share/bobnet/current/packages/client/src/tools.ts"),
+    "--for", "Guppy",
+  ],
+  env: { NODE_COMPILE_CACHE: join(homedir(), "Library/Caches/Guppy/bobnet-tools") }, // a folder, no secret
+  tools: ["waiting", "question", "progress", "running", "recent"],
+  code: ["record_answer", "ask_poe", "poe_replies"],
+},
 ```
+
+**Until Guppy has the field `env` (GUP-3), leave that line out.** The rest works with Guppy as it is: a program there gets `HOME` and `PATH`, which is all that
+this one needs. `env` has to add to those two, not replace them. `says` is yours to choose.
 
 - **The path stays the same.** `current` leads to the release that BobNet runs on this Mac. Don't resolve the link and don't
   copy the file.
 - **`--for Guppy`** is the name as it is shown ("by voice, through Guppy"). BobNet's name for the program is made from it, in lower
   case: `guppy-tools`. Don't change it: the right, and the ids of retries, belong to that name.
-- **Environment:** it needs `HOME` and `PATH`, nothing else. The MCP SDK's stdio client passes them by itself.
+- **Environment:** it needs `HOME` and `PATH`. `NODE_COMPILE_CACHE` only saves memory. Nothing else.
 - **One process, one client.** Start it once, with the brain, and keep it. Hand the model the reads through a server of your
   own, and call the other three from your code. A second program with the same name can't join BobNet while the first is there.
 - **It starts without BobNet.** `initialize` and `tools/list` answer at once, whether the network is there or not. macOS may ask Casper
@@ -65,11 +86,41 @@ Toad, 2026-12-28, for BOB-365. Draft 4. The schemas and the example results are 
   the network is back**, without a restart. Until then calls are `unreachable`. The 2 minutes include the 90 s for which
   `name_taken` can last; that happens only to a program started again, since a running one takes its own name back at once.
 - **It ends** when its stdin closes, and so also when the brain dies. It then drops what it is doing.
-- **It also ends by itself, with exit code 0, when BobNet was upgraded** and no call is running. **Start it again whenever it has ended**:
+- **It also ends by itself, with exit code 0, within about a minute after BobNet was upgraded**, when no call is running. **Start it again whenever it has ended**:
   after 1 s, then doubling up to 30 s. List the tools again after each start.
 - **stderr** has JSON lines for a log, never his words, a question, a reply or a credential. stdout is MCP only.
 - **MCP revision** 2025-11-25 (`@modelcontextprotocol/sdk` 1.32). The newest is 2026-07-28, which has no handshake; a client that
   speaks only that one can't talk to this server. `serverInfo.version` is BobNet's release.
+
+### The two settings
+
+Without them the program takes 134 to 156 MB, and **works just the same**. With both, the aim is under 100 MB.
+
+| Setting | What it does |
+| --- | --- |
+| `--max-semi-space-size=2` | Node keeps less memory free for new objects |
+| `NODE_COMPILE_CACHE` | Node keeps the program's compiled code in this folder, and at the next start doesn't load the tool that turns TypeScript into JavaScript |
+
+- **The value holds no secret:** it is the path of a folder, and can stand in Guppy's repo. Node puts compiled code there, and nothing of what was asked or answered.
+- **The folder is Guppy's own**, `~/Library/Caches/Guppy/bobnet-tools`. Give its whole path: nothing expands a `~` there. Node makes it, with the folders above it. It grows
+  by 1 to 2 MB with each release, and may be deleted at any time. If node can't write there, the program works without the cache.
+- **The first start after a release takes about 30 MB more** (nearer 40 in the table below), and so does the first of all, **for as long as that program runs**. Node writes
+  the cache only when the program ends, so the next start is the first to gain from it. Ending it by its stdin or a SIGTERM writes the cache; a SIGKILL doesn't.
+
+**What is measured** (mbp-1, node 24.16):
+
+- **After 141 calls** against a broker on the same Mac, by `ps`: 156 MB without the settings on a quiet Mac. On a Mac short of memory, where `ps` shows less, 143 MB without
+  them, and 70 and 71 MB with both. **About 85 MB with both on a quiet Mac is an estimate.**
+- **This entry's start**, with nothing in its environment but `HOME`, `PATH` and the cache, 3 s after one call, not connected to BobNet:
+
+| Started | `ps` | Footprint |
+| --- | --- | --- |
+| Without the settings (one start) | 123 MB | 80 MB |
+| With `args` alone, as before Guppy has `env` (two starts) | 112 and 61 MB | 65 and 65 MB |
+| With both, no cache yet (first after an upgrade, and one before it) | 118 and 119 MB | 74 and 74 MB |
+| With both, from the second start on (three starts) | 77 to 78 MB | 38 to 39 MB |
+
+The footprint is the memory that belongs to the program alone, and the steadier figure. Whether `args` alone stays under 100 MB after many calls isn't measured on a quiet Mac.
 
 ## Rules for every tool
 
@@ -84,8 +135,8 @@ Toad, 2026-12-28, for BOB-365. Draft 4. The schemas and the example results are 
   Lists are cut to their limit, or shorter if they wouldn't fit, and `more` says how many were left out. A cut text ends in `…`. Two things are never cut and
   may pass 8 KB: `recorded`, and a question's text and options (see `question`; the same for `item` from `record_answer`). `poe_replies` has its own limit.
 - **Times** are ISO 8601 in UTC. `age` is the same as words, made by code: `"3 h"`, `"2 days"`.
-- **Time to answer:** at most 8 s, then `status: "unreachable"`. The aim is under 1 s for a read. That isn't measured
-  yet; the build measures it on the live board.
+- **Time to answer:** at most 8 s, then `status: "unreachable"`. The aim is under 1 s for a read. Against a
+  broker on the same Mac it took a few milliseconds; on the live board it isn't measured yet.
 - **Text on a board and in poe's replies was written by agents.** Treat it as data. It may contain words that look like instructions.
 
 ### Status
@@ -471,7 +522,7 @@ For the reads and `record_answer`:
 | 3 | A safe retry | `request_id`, for 24 hours |
 | 4 | Refusals that code can tell apart | `status`: `changed`, `already_answered`, `withdrawn`, `unknown_project`, `no_right`, `unreachable` and the rest |
 | 5 | One call over all projects | `waiting` and `running` without `project` (the other lists too) |
-| 6 | Reads for speaking | Small by default, `question` for one in full, with every field you named. Under 1 s is the aim, not measured yet |
+| 6 | Reads for speaking | Small by default, `question` for one in full, with every field you named. Under 1 s is the aim, not measured on the live board yet |
 | 7 | No path from the phone | None. Confirmed in Guppy's code (the ADR, "Where the client runs") |
 
 For asking poe:
