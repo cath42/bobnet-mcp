@@ -103,6 +103,14 @@ at its end. Today: `checked on your words: Q-43 “A always” · by Peach`.
 - The criterion's disc doesn't change: it stays ticked until somebody unticks it.
 - It is part of the same `span`, so it wraps with the line at 390 and is cut by nothing.
 
+## As built (Mario, 2026-12-29)
+
+- History (§1): it is the question's own, a fold on its card, not the feature's History, which has no question events. The words are those of §1.
+- An undone done mark without a note (§5) reads `checked on your done mark: A-7`, with no quote: the broker sends "done" as its words.
+- The toast after an undo (§3) ends at `sent to Bob.`: the undo's result doesn't name the ticked criteria.
+- Open question 1 is settled without a broker change: the page asks for a day back and keeps a row of yesterday while it can be undone. Question 2: as Daisy
+  ruled, "Casper", with the recorded actor in the title.
+
 ## Open questions
 
 1. **A voice answer after midnight.** The list is of today, the undo lasts up to 24 hours. An answer spoken at 21:14

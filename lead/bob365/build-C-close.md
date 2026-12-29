@@ -1,15 +1,15 @@
 # BOB-365 "MCP for Guppy", build C: closed
 
-2026-12-29. What Casper sees of a voice answer is built. All of A, B and C is on v2 at LAND_COMMIT. **Nothing is deployed**: it goes live with
+2026-12-29. What Casper sees of a voice answer is built. All of A, B and C is on v2 at a4185e8. **Nothing is deployed**: it goes live with
 BOB-449, after a review by an agent that didn't build.
 
 ## What there is now
 
 | Task | What it does | Commits |
 |---|---|---|
-| BOB-446 | A voice answer reads "by voice, through Guppy" on Needs you, on the question's card and in the question's history. The list is "Answered today". Undo is there on any device and after a reload, until the time the broker gives, also past midnight. Agents and Laptops show what `guppy-tools` is for | LUIGI_COMMITS |
+| BOB-446 | A voice answer reads "by voice, through Guppy" on Needs you, on the question's card and in the question's history. The list is "Answered today". Undo is there on any device and after a reload, until the time the broker gives, also past midnight. Agents and Laptops show what `guppy-tools` is for | a24f306, b173793, a4185e8 |
 | BOB-447 | The supervisor's line to a lead says "by voice, through Guppy", and an undo's line names the criteria that were ticked on the answer. `board_grants` says what the right to answer allows | 2c7dd23 |
-| BOB-262 | A ruling keeps the words it was made on, and says when he took that answer back or gave another, in the broker's read and on the page | 78d30fb, LUIGI_COMMITS |
+| BOB-262 | A ruling keeps the words it was made on, and says when he took that answer back or gave another, in the broker's read and on the page | 78d30fb, b173793 |
 | BOB-448 | The library and the README's Security section describe what was built | 92ff125, 4d31728 |
 
 Beside the scope, for Guppy's design (poe asked): the tool contract's draft 5, ab8ced8 (BOB-457 AC 3).
