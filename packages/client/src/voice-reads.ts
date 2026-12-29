@@ -265,5 +265,6 @@ export function recentResult(read: BoardResults["status"]): Ok<"recent"> {
   return fitted((function* () {
     for (const most of [3, 2, 1]) for (const title of TITLES) yield result(title, most);
     yield result(30, 0);
+    yield result(10, 0);
   })());
 }

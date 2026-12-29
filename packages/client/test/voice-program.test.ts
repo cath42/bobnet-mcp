@@ -1,0 +1,485 @@
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { mkdirSync, mkdtempSync, renameSync, symlinkSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import type { BoardCtx, BoardOpInput, BoardResults, ServerFrame, SessionRef } from "@bobnet/protocol";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { WebSocketServer } from "ws";
+import { BrokerConnection } from "../src/connection.ts";
+import type { Logger } from "../src/log.ts";
+import { fitsSize, isErrorStatus, RESULT_MAX_BYTES, resultBytes, VOICE_SCHEMAS, type VoiceResult, type VoiceToolName } from "../src/voice-schemas.ts";
+import { type Edge, type LocalBroker, localBroker } from "./local-broker.ts";
+
+// The voice tools' program as Guppy starts it, a real process, against the real broker in another (BOB-445; the numbers
+// are the tests of ADR 0023 §7). Each test's program has an agent's name of its own, so its own name on BobNet.
+
+const PROGRAM = new URL("../src/tools.ts", import.meta.url).pathname;
+const FAST = new URL("./fixtures/fast-clock.mjs", import.meta.url).href;
+const quiet: Logger = { debug() {}, info() {}, warn() {}, error() {} };
+const SIX = ["progress", "question", "recent", "record_answer", "running", "waiting"];
+type Served = "waiting" | "question" | "progress" | "running" | "recent" | "record_answer";
+const LONG = "Ein sehr langer Text über „Größe“ und so weiter. ".repeat(90);
+/** Of exactly `n` characters: the board trims what ends in a space. */
+const long = (n: number, start = "") => `${`${start}${LONG}`.slice(0, n - 2)}..`;
+
+vi.setConfig({ testTimeout: 30_000 });
+
+const cleanup: Array<() => unknown> = [];
+afterEach(async () => {
+  for (const c of cleanup.splice(0).reverse()) await c();
+});
+const until = async (cond: () => boolean | Promise<boolean>, ms = 10_000) => {
+  const end = Date.now() + ms;
+  while (!(await cond())) {
+    if (Date.now() > end) throw new Error("condition not met");
+    await new Promise((r) => setTimeout(r, 50));
+  }
+};
+
+let broker: LocalBroker;
+let main: Edge;
+let owner: BrokerConnection;
+const as = (clientId: string, url = main.url) => {
+  const c = new BrokerConnection({ url, credentials: { clientId, clientSecret: "s" }, log: quiet, onPush() {} });
+  c.start();
+  return c;
+};
+const own = <K extends keyof BoardResults>(op: BoardOpInput & { op: K }): Promise<BoardResults[K]> => owner.request({ t: "board_op", op } as never);
+
+interface Program {
+  client: Client;
+  pid: number;
+  log: Array<Record<string, unknown>>;
+  /** What came on stdout and wasn't MCP. */
+  noise: Error[];
+  ended: Promise<void>;
+  call<T extends Served>(tool: T, args: Record<string, unknown>): Promise<VoiceResult<T>>;
+}
+
+const envFor = (url: string) => ({ BOBNET_URL: url, BOBNET_ACCESS_CLIENT_ID: "mbp-1", BOBNET_ACCESS_CLIENT_SECRET: "s", BOBNET_CONFIG: "/nonexistent" });
+
+/** Starts the program for `agent`, as an MCP client does, and waits until it has joined unless `joined` is false; each result is checked as Guppy's client would, and more strictly. */
+async function program(agent: string, o: { url?: string; env?: Record<string, string>; fast?: boolean; path?: string; joined?: boolean } = {}): Promise<Program> {
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [...(o.fast ? ["--import", FAST] : []), o.path ?? PROGRAM, "--for", agent],
+    env: { HOME: tmpdir(), PATH: process.env["PATH"]!, ...(o.env ?? envFor(o.url ?? main.url)) },
+    stderr: "pipe",
+  });
+  const log: Program["log"] = [];
+  createInterface({ input: transport.stderr as unknown as NodeJS.ReadableStream }).on("line", (l) => log.push(JSON.parse(l) as Record<string, unknown>));
+  const noise: Error[] = [];
+  const client = new Client({ name: "guppy", version: "1" });
+  const ended = new Promise<void>((r) => (client.onclose = () => r()));
+  client.onerror = (e) => noise.push(e);
+  await client.connect(transport);
+  cleanup.push(() => client.close());
+  await client.listTools(); // the SDK's client checks results against the schemas it has listed
+  const p: Program = {
+    client, pid: transport.pid!, log, noise, ended,
+    async call(tool, args) {
+      const r = await client.callTool({ name: tool, arguments: args });
+      if (!r.structuredContent) throw new Error(`no structuredContent: ${JSON.stringify(r.content)}`);
+      const result = VOICE_SCHEMAS[tool].result.parse(r.structuredContent) as VoiceResult<VoiceToolName>;
+      expect(result).toEqual(r.structuredContent);
+      expect(r.content).toEqual([{ type: "text", text: JSON.stringify(r.structuredContent) }]);
+      expect(r.isError).toBe(isErrorStatus(result.status));
+      expect(fitsSize(result), `${tool}: ${resultBytes(result)} bytes`).toBe(true);
+      return result as never;
+    },
+  };
+  // One before it by the same name may have ended this moment, and the broker not know yet.
+  if (o.joined !== false) await until(async () => (await p.call("running", {})).status !== "unreachable", 20_000);
+  return p;
+}
+const ok = <R extends { status: string }>(r: R): Extract<R, { status: "ok" }> => {
+  expect(r).toMatchObject({ status: "ok" });
+  return r as never;
+};
+
+const grant = (project: string, agent: string, answers: boolean) => own({ op: "grant", project, agent: `${agent.toLowerCase()}-tools`, laptop: "mbp-1", role: "voice", read: true, items: "none", fields: [], answers });
+/** A question on helix nobody else's test touches, and its version. */
+async function ask(text: string, options = [{ key: "A", text: "Yes, the tour", recommended: true }, { key: "B", text: "No" }]) {
+  const { ref } = await own({ op: "ask", project: "helix", text, options });
+  return { ref: ref!, version: String((await own({ op: "get", project: "helix", ref: ref! })).question!.version) };
+}
+const events = async (ref: string) => (await own({ op: "get", project: "helix", ref, history: true })).history!.filter((e) => e.op === "answer_by_voice");
+
+/** Helix, with a release, work, a running agent and long texts; arcade, to read only; quiz, that no tools name may read. */
+beforeAll(async () => {
+  broker = await localBroker();
+  main = await broker.edge();
+  owner = as("owner");
+  for (const [key, name, prefix] of [["helix", "Helix", "LAND"], ["arcade", "Arcade", "ARC"], ["quiz", "Quiz", "QUIZ"]] as const) await own({ op: "create_project", key, name, prefix, lead: "Bob@mbp-1" });
+  for (const agent of ["Guppy", "Ada", "Bea", "Cy", "Dot"]) {
+    await grant("helix", agent, true);
+    await grant("arcade", agent, false);
+  }
+  for (const title of ["Onboarding", long(300)]) await own({ op: "create_release", project: "helix", title });
+  const features: string[] = [];
+  for (let i = 0; i < 14; i++) {
+    const { ref } = await own({ op: "create", project: "helix", kind: "feature", type: "increment", title: i === 0 ? "Start page" : long(299, `${i} `) });
+    features.push(ref!);
+    await own({ op: "set_release", project: "helix", ref: ref!, release: "R1" });
+  }
+  const { ref: task } = await own({ op: "create", project: "helix", kind: "task", type: "task", title: "Build it", parent: features[0]! });
+  await own({ op: "update", project: "helix", ref: features[13]!, set: { status: "Done" } });
+  await own({ op: "update", project: "helix", ref: features[1]!, set: { status: "Ready" } });
+
+  // One session closed, one that Riker works in, and a run that failed.
+  const laptop = as("mbp-1");
+  cleanupAtEnd.push(() => laptop.stop());
+  await laptop.register({ name: "supervisor", supervisor: true, projects: ["helix"] });
+  for (const name of ["Bob", "Riker"]) await laptop.register({ name });
+  await own({ op: "grant", project: "helix", agent: "Bob", laptop: "mbp-1", role: "lead", read: true, items: "all", fields: ["status"], sessions: true, questions: true });
+  const session = (label: string): SessionRef => ({ feature: features[0]!, kind: "build", label });
+  const ctx = (worker: string, s: SessionRef | null): BoardCtx => ({ worker, role: "builder", project: "helix", session: s, tasks: [] });
+  const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+  const tokens = { input: 0, output: 0, cache_read: 0, cache_write: 0 };
+  await laptop.boardOp("Riker", { op: "session_join", project: "helix", session: session("1") }, ctx("w_1", session("1")));
+  await laptop.boardOp("Riker", { op: "run_start", project: "helix", id: "w_1", started_at: at(90), session: session("1") }, ctx("w_1", session("1")));
+  await laptop.boardOp("Riker", { op: "run_end", project: "helix", id: "w_1", ended_at: at(80), tokens, calls: 1, outcome: "done" }, ctx("w_1", session("1")));
+  await laptop.boardOp("Bob", { op: "close_session", project: "helix", session: session("1"), need: "none", summary: long(300), handoff: { path: "/x", text: "x" } });
+  await laptop.boardOp("Riker", { op: "session_join", project: "helix", session: session("2") }, ctx("w_2", session("2")));
+  await laptop.boardOp("Riker", { op: "run_start", project: "helix", id: "w_2", started_at: at(60), session: session("2") }, ctx("w_2", session("2")));
+  await laptop.boardOp("Bob", { op: "run_start", project: "helix", id: "w_3", started_at: at(50), session: null }, ctx("w_3", null));
+  await laptop.boardOp("Bob", { op: "run_end", project: "helix", id: "w_3", ended_at: at(40), tokens, calls: 1, outcome: "failed", reason: "x" }, ctx("w_3", null));
+
+  // The longest question that can be asked, one that holds work, an urgent one, and an action.
+  await own({ op: "ask", project: "helix", text: long(4000), context: LONG, options: Array.from({ length: 10 }, (_, i) => ({ key: `K${i}`, text: long(999, `${i} `) })) });
+  await own({ op: "ask", project: "helix", text: "Which colour?", urgent: true });
+  await own({ op: "ask", project: "helix", text: "Which start page?", context: LONG, options: [{ key: "A", text: "The tour", recommended: true }], holds: [task!], holds_sessions: [session("2")], holds_releases: ["R2"] });
+  await own({ op: "ask", project: "arcade", kind: "action", text: "Install it" });
+}, 120_000);
+const cleanupAtEnd: Array<() => unknown> = [];
+afterAll(async () => {
+  for (const c of cleanupAtEnd) await c();
+  owner?.stop();
+  await broker?.stop();
+});
+
+describe("the voice tools against a local broker (BOB-445 AC 1)", () => {
+  it("lists the six tools as the contract has them, and not yet the two that ask poe", async () => {
+    const { client } = await program("Guppy");
+    expect(client.getServerVersion()).toMatchObject({ name: "bobnet", version: expect.stringMatching(/^\d+\.\d+\.\d+/) });
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name).sort()).toEqual(SIX);
+    for (const t of tools) {
+      expect(t.annotations, t.name).toEqual(t.name === "record_answer" ? { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false } : { readOnlyHint: true, openWorldHint: false });
+      expect(t.outputSchema, t.name).toMatchObject({ type: "object" });
+    }
+  });
+
+  it("reads: waiting, question, progress, running and recent, over all projects and one", async () => {
+    const p = await program("Guppy");
+    const all = ok(await p.call("waiting", { limit: 10 }));
+    // What holds work, then what is urgent, then the oldest.
+    expect(all.items.map((i) => i.text).slice(0, 2)).toEqual(["Which start page?", "Which colour?"]);
+    expect(all.items[0]).toMatchObject({ project: "helix", project_name: "Helix", kind: "question", holds_work: true, urgent: false, options: [{ key: "A", text: "The tour", recommended: true }] });
+    expect(all.items[0]!.holds).toEqual(["LAND-15", "session LAND-1 build 2", "release R2"]);
+    expect(all.items.at(-1)).toMatchObject({ project: "arcade", ref: "A-1", kind: "action", options: [] });
+    expect(all.items.length + all.more).toBe(all.total);
+    expect(ok(await p.call("waiting", { project: " Arcade " }))).toMatchObject({ total: 1, more: 0, elsewhere: 0 });
+    expect(ok(await p.call("waiting", { limit: 1 }))).toMatchObject({ total: all.total, more: all.total - 1 });
+
+    const { ref, version } = all.items[0]!;
+    const { item } = ok(await p.call("question", { project: "HELIX", ref: ref.toLowerCase() }));
+    expect(item).toMatchObject({ ref, version, state: "open", context_cut: true, holds: all.items[0]!.holds, holds_work: true, answer: null });
+    expect(item.context!.length).toBeGreaterThan(2990);
+    expect(await p.call("question", { project: "helix", ref: "Q-999" })).toEqual({ status: "unknown_ref", message: "Helix has no Q-999." });
+    expect(await p.call("question", { project: "helix", ref: "the first one" })).toMatchObject({ status: "unknown_ref" });
+
+    const both = ok(await p.call("progress", {}));
+    expect(both.projects.map((r) => r.project)).toEqual(["arcade", "helix"]);
+    expect(both.projects[0]).toEqual({ project: "arcade", name: "Arcade", release: null, open: [], next: null, waiting: 1 });
+    const one = ok(await p.call("progress", { project: "helix" })).projects[0]!;
+    expect(one).toMatchObject({ release: { ref: "R1", features_done: 1, features_total: 14 }, open: [{ ref: "LAND-1", tasks_done: 0, tasks_total: 1, step: "build 2" }], next: { ref: "LAND-2" }, releases: [{ ref: "R1" }, { ref: "R2" }], releases_more: 0 });
+    expect(one.features!.length + one.features_more!).toBe(14);
+    expect(ok(await p.call("progress", { project: "helix", release: "r2" })).projects[0]).toMatchObject({ release: { ref: "R1" }, features: [], features_more: 0 });
+    expect(await p.call("progress", { project: "helix", release: "R99" })).toEqual({ status: "unknown_ref", message: "Helix has no release R99." });
+    expect(await p.call("progress", { release: "R1" })).toMatchObject({ status: "failed" });
+
+    expect(ok(await p.call("running", {}))).toMatchObject({ total: 1, more: 0, items: [{ project: "helix", agent: "Riker", role: "builder", laptop: "mbp-1", on: "LAND-1", on_title: "Start page", step: "build 2", age: "1 h" }] });
+    expect(ok(await p.call("running", { project: "arcade" }))).toEqual({ status: "ok", total: 0, items: [], more: 0 });
+
+    const lately = ok(await p.call("recent", {}));
+    expect(lately).toMatchObject({ quiet: ["arcade"], projects: [{ project: "helix", features_done: [{ ref: "LAND-14" }], sessions_closed: [{ on: "LAND-1", step: "build 1" }], releases_closed: [], lands: 0, stuck: [{ what: "a run failed", who: "Bob", on: null }], more: 0 }] });
+    expect(p.noise).toEqual([]);
+  });
+
+  it("record_answer: recorded, and each refusal with the question as it is", async () => {
+    const p = await program("Guppy");
+    const q = await ask("The tour?");
+    const say = (o: Record<string, unknown>) => p.call("record_answer", { request_id: randomUUID(), project: "helix", ref: q.ref, version: q.version, words: "The tour, short.", ...o });
+    expect(await say({ option: "Z" })).toMatchObject({ status: "unknown_option", item: { ref: q.ref, state: "open" } });
+    expect(await say({ option: "a key that is far too long for one" })).toMatchObject({ status: "unknown_option", item: { ref: q.ref } });
+    expect(await say({ version: "1" })).toMatchObject({ status: "changed", item: { version: q.version } });
+    expect(await say({ version: "latest" })).toMatchObject({ status: "changed", item: { version: q.version } });
+    expect(await say({ ref: "Q-999" })).toEqual({ status: "unknown_ref", message: "Helix has no Q-999." });
+    expect(await events(q.ref)).toEqual([]);
+
+    const done = await say({ option: "A", words: "  The tour, short. " });
+    expect(done).toMatchObject({ status: "recorded", repeated: false, stands: true, recorded: { project: "helix", ref: q.ref, kind: "question", option: "A", option_text: "Yes, the tour", words: "The tour, short.", via: "voice", through: "Guppy", by: "guppy-tools@mbp-1" } });
+    const { undo_until, recorded } = done as Extract<typeof done, { status: "recorded" }>;
+    expect(Date.parse(undo_until) - Date.parse(recorded.at)).toBe(24 * 3600_000);
+    expect(ok(await p.call("question", { project: "helix", ref: q.ref })).item).toMatchObject({ state: "answered", answer: { option: "A", option_text: "Yes, the tour", via: "voice", through: "Guppy", undo_until } });
+    expect(await say({ option: "B" })).toMatchObject({ status: "already_answered", message: `${q.ref} was answered already, by voice, through Guppy.`, item: { answer: { option: "A", undo_until } } });
+
+    const gone = await ask("Moot?");
+    await own({ op: "withdraw", project: "helix", ref: gone.ref, reason: "moot" });
+    expect(await say({ ref: gone.ref })).toMatchObject({ status: "withdrawn", item: { state: "withdrawn", answer: null } });
+    expect(await say({ project: "arcade", ref: "A-1", version: "1" })).toEqual({ status: "no_right", message: "Guppy may read Arcade but not record answers on it." });
+    // Input that doesn't fit the schema is the SDK's to refuse, without structuredContent.
+    expect(await p.client.callTool({ name: "record_answer", arguments: { project: "helix" } })).toMatchObject({ isError: true, content: [{ type: "text" }] });
+    expect(JSON.stringify(p.log)).not.toMatch(/tour|short/i);
+  });
+});
+
+describe("the same request_id (ADR 0023 §7 test 4, BOB-445 AC 2)", () => {
+  it("records once, also from a new process after the first was killed in the middle of the write", async () => {
+    const edge = await broker.edge();
+    // Asked by an agent, who gets the notice.
+    const notices: string[] = [];
+    const asker = new BrokerConnection({ url: main.url, credentials: { clientId: "mbp-2", clientSecret: "s" }, log: quiet, onPush: (f) => void (f.t === "deliver" && notices.push(JSON.stringify(f))) });
+    asker.start();
+    cleanup.push(() => asker.stop());
+    await asker.register({ name: "Asker" });
+    await own({ op: "grant", project: "helix", agent: "Asker", laptop: "mbp-2", role: "lead", read: true, items: "none", fields: [], questions: true });
+    const { ref } = await asker.boardOp("Asker", { op: "ask", project: "helix", text: "Killed in between?", options: [{ key: "A", text: "Yes" }, { key: "B", text: "No" }] });
+    const q = { ref: ref! };
+    const version = String((await own({ op: "get", project: "helix", ref: q.ref })).question!.version);
+    const args = { request_id: randomUUID(), project: "helix", ref: q.ref, version, option: "A", words: "Yes" };
+
+    const first = await program("Ada", { url: edge.url });
+    ok(await first.call("running", {}));
+    edge.holdAnswers();
+    const lost = first.client.callTool({ name: "record_answer", arguments: args }).catch(() => "killed");
+    await until(async () => (await events(q.ref)).length === 1); // written, and the program doesn't know
+    process.kill(first.pid, "SIGKILL");
+    await first.ended;
+    expect(await lost).toBe("killed");
+    edge.heal();
+
+    const second = await program("Ada", { url: edge.url });
+    const again = await second.call("record_answer", args);
+    expect(again).toMatchObject({ status: "recorded", repeated: true, stands: true, recorded: { option: "A", words: "Yes", through: "Ada" } });
+    const capitals = await second.call("record_answer", { ...args, request_id: args.request_id.toUpperCase() });
+    expect(capitals).toEqual(again);
+    expect(await events(q.ref)).toHaveLength(1);
+    for (const other of [{ words: "No" }, { option: "B" }, { version: "3" }, { ref: "Q-1" }]) {
+      expect(await second.call("record_answer", { ...args, ...other })).toEqual({ status: "id_reused", message: expect.any(String) });
+    }
+    expect(await events(q.ref)).toHaveLength(1);
+    expect(notices.filter((n) => n.includes(q.ref))).toHaveLength(1);
+  }, 60_000);
+});
+
+describe("results' sizes (ADR 0023 §7 test 10, BOB-445 AC 3)", () => {
+  it("fit on a board with long texts; `call` checks each, refusals too", async () => {
+    const p = await program("Guppy");
+    const longest = (await own({ op: "waits", project: "helix" })).waits.find((w) => w.text.length === 4000)!;
+    const { item } = ok(await p.call("question", { project: "helix", ref: longest.ref }));
+    // Its text and options alone pass 8 KB: they are whole, and the context has made way.
+    expect([item.text.length, item.options.length, item.options[0]!.text.length, item.context, item.context_cut]).toEqual([4000, 10, 999, "…", true]);
+    expect(await p.call("record_answer", { request_id: randomUUID(), project: "helix", ref: longest.ref, version: "1", words: "x".repeat(4000) })).toMatchObject({ status: "changed", item: { text: item.text } });
+    for (const [tool, args] of [["waiting", { limit: 10 }], ["progress", {}], ["progress", { project: "helix" }], ["running", {}], ["recent", { hours: 168 }], ["waiting", { project: LONG }]] as const) {
+      expect(resultBytes(await p.call(tool, args)), tool).toBeLessThanOrEqual(RESULT_MAX_BYTES);
+    }
+    const { ref, version } = await ask("Long words?");
+    expect(await p.call("record_answer", { request_id: randomUUID(), project: "helix", ref, version, words: "ü".repeat(4000) })).toMatchObject({ status: "recorded", recorded: { words: "ü".repeat(4000) } });
+  });
+});
+
+describe("an unknown project (ADR 0023 §7 test 11, BOB-445 AC 4)", () => {
+  it("and one that may not be read end the same way on every tool, with the readable ones", async () => {
+    const p = await program("Guppy");
+    const calls: Array<[Served, Record<string, unknown>]> = [["waiting", {}], ["question", { ref: "Q-1" }], ["progress", {}], ["progress", { release: "R1" }], ["running", {}], ["recent", {}], ["record_answer", { ref: "Q-1", version: "1", words: "Yes" }]];
+    for (const [tool, args] of calls) {
+      for (const project of ["quiz", "nowhere", "no such project!"]) {
+        const result = await p.call(tool, { ...args, project, ...(tool === "record_answer" ? { request_id: randomUUID() } : {}) });
+        expect(result, `${tool} ${project}`).toEqual({ status: "unknown_project", message: `No project "${project}" that Guppy may read.`, projects: [{ key: "arcade", name: "Arcade" }, { key: "helix", name: "Helix" }] });
+      }
+    }
+  });
+
+  it("is no_right for an agent that may read none", async () => {
+    const p = await program("Nobody");
+    for (const [tool, args] of [["waiting", {}], ["question", { project: "helix", ref: "Q-1" }], ["progress", {}], ["running", {}], ["recent", {}], ["record_answer", { request_id: randomUUID(), project: "helix", ref: "Q-1", version: "1", words: "Yes" }]] as const) {
+      expect(await p.call(tool, args), tool).toEqual({ status: "no_right", message: "Nobody may not read any project." });
+    }
+  });
+});
+
+describe("the program as a process (ADR 0023 §7 test 12, BOB-445 AC 5)", () => {
+  const timed = async <R>(f: Promise<R>): Promise<[R, number]> => {
+    const from = performance.now();
+    return [await f, performance.now() - from];
+  };
+
+  it("lists its tools without a broker, and says that its settings can't be read", async () => {
+    const away = await program("Guppy", { url: "ws://127.0.0.1:9/v1/ws", joined: false });
+    expect((await away.client.listTools()).tools.map((t) => t.name).sort()).toEqual(SIX);
+    const none = await program("Guppy", { env: { BOBNET_CONFIG: "/nonexistent" }, joined: false });
+    expect((await none.client.listTools()).tools).toHaveLength(6);
+    expect(await none.call("waiting", {})).toMatchObject({ status: "unreachable", reason: "settings" });
+    expect(none.noise).toEqual([]);
+  });
+
+  it("answers within 8 s when the broker is away or silent, and is well again without a restart", async () => {
+    const edge = await broker.edge();
+    edge.cut();
+    const p = await program("Bea", { url: edge.url, fast: true, joined: false });
+    const [away, ms] = await timed(p.call("waiting", {}));
+    expect(away).toMatchObject({ status: "unreachable", reason: "offline" });
+    expect(ms).toBeLessThan(8000);
+    edge.heal();
+    await until(async () => (await p.call("running", {})).status === "ok", 60_000);
+
+    edge.silence();
+    const q = await ask("Silent?");
+    const args = { request_id: randomUUID(), project: "helix", ref: q.ref, version: q.version, words: "Yes" };
+    for (const call of [timed<{ status: string }>(p.call("progress", {})), timed<{ status: string }>(p.call("record_answer", args))]) {
+      const [silent, took] = await call;
+      expect(silent).toMatchObject({ status: "unreachable", reason: "offline" });
+      expect(took).toBeLessThan(8000);
+    }
+    edge.heal();
+    await until(async () => (await p.call("running", {})).status === "ok", 60_000);
+    expect(await p.call("record_answer", args)).toMatchObject({ status: "recorded" });
+    expect(await events(q.ref)).toHaveLength(1);
+    expect(p.noise).toEqual([]);
+  }, 180_000);
+
+  it("says name_taken while another program has its name, and joins once that has ended", async () => {
+    const first = await program("Cy");
+    ok(await first.call("running", {}));
+    const second = await program("Cy", { joined: false });
+    const [taken, ms] = await timed(second.call("running", {}));
+    expect(taken).toMatchObject({ status: "unreachable", reason: "name_taken" });
+    expect(ms).toBeLessThan(8000);
+    ok(await first.call("running", {}));
+    await first.client.close();
+    await until(async () => (await second.call("running", {})).status === "ok", 15_000);
+  }, 60_000);
+
+  it("says not_supported on a broker older than the tools, and leaves it", async () => {
+    const wss = new WebSocketServer({ port: 0 });
+    let left = false;
+    wss.on("connection", (ws) => {
+      const send = (f: ServerFrame) => ws.send(JSON.stringify(f));
+      send({ t: "welcome", v: 1, identity: { kind: "laptop", laptop: "mbp-1" } });
+      ws.on("message", (raw) => {
+        const f = JSON.parse(raw.toString()) as { t: string; rid: string; name: string };
+        if (f.t === "register") send({ t: "ok", rid: f.rid, result: { address: `${f.name}@mbp-1`, queued: 0 } });
+      }).on("close", () => (left = true));
+    });
+    cleanup.push(() => new Promise<void>((r) => wss.close(() => r())));
+    const p = await program("Guppy", { url: `ws://127.0.0.1:${(wss.address() as AddressInfo).port}`, joined: false });
+    for (const tool of ["waiting", "running"] as const) expect(await p.call(tool, {})).toEqual({ status: "not_supported", message: "BobNet's broker is older than these tools." });
+    await until(() => left);
+  });
+
+  it("ends with 0 when its stdin closes, also in the middle of a call, and when its parent is killed", async () => {
+    const child = spawn(process.execPath, [PROGRAM, "--for", "Dot"], { env: { HOME: tmpdir(), PATH: process.env["PATH"]!, ...envFor("ws://127.0.0.1:9/v1/ws") }, stdio: ["pipe", "pipe", "ignore"] });
+    talk(child);
+    await once(child.stdout!, "data");
+    child.stdin!.end();
+    const [code] = (await once(child, "exit")) as [number];
+    expect(code).toBe(0);
+
+    // A parent that starts it over pipes, says its pid, and is killed.
+    const parent = spawn(process.execPath, ["-e", `const c = require("node:child_process").spawn(process.execPath, [${JSON.stringify(PROGRAM)}, "--for", "Dot"], { stdio: ["pipe", "pipe", "ignore"] }); console.log(c.pid); setInterval(() => {}, 1000);`], { env: { HOME: tmpdir(), PATH: process.env["PATH"]!, ...envFor(main.url) }, stdio: ["ignore", "pipe", "ignore"] });
+    const pid = Number(String((await once(parent.stdout!, "data"))[0]));
+    const alive = () => {
+      try {
+        return process.kill(pid, 0);
+      } catch {
+        return false;
+      }
+    };
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(alive()).toBe(true);
+    parent.kill("SIGKILL");
+    await until(() => !alive(), 5000);
+  }, 30_000);
+
+  it("ends when current leads to another release, but not during a call", async () => {
+    // Two releases that are links to this checkout's packages, with `current` leading to one, as an upgrade leaves it.
+    const root = mkdtempSync(join(tmpdir(), "releases-"));
+    const packages = new URL("../..", import.meta.url).pathname;
+    const point = (tag: string) => {
+      symlinkSync(join(root, tag), join(root, "next"));
+      renameSync(join(root, "next"), join(root, "current"));
+    };
+    // The files' real path is the checkout's for both, so the second one's program is another file.
+    mkdirSync(join(root, "a"));
+    symlinkSync(packages, join(root, "a/packages"));
+    mkdirSync(join(root, "b/packages/client/src"), { recursive: true });
+    symlinkSync(new URL("../src/bin.ts", import.meta.url).pathname, join(root, "b/packages/client/src/tools.ts"));
+    point("a");
+    const edge = await broker.edge();
+    const p = await program("Dot", { path: join(root, "current/packages/client/src/tools.ts"), url: edge.url, fast: true });
+    ok(await p.call("running", {}));
+    await new Promise((r) => setTimeout(r, 4000)); // a minute and more of its clock
+    ok(await p.call("running", {}));
+    edge.silence();
+    const during = p.call("waiting", {});
+    point("b");
+    // It has seen the move after 3 s, and the call takes 7.5: it is answered first.
+    expect(await during).toMatchObject({ status: "unreachable" });
+    await p.ended;
+    expect(p.log.at(-1)).toMatchObject({ msg: "ending", why: "another release" });
+  }, 40_000);
+});
+
+describe("a broker gone silent (ADR 0023 §7 test 13, BOB-416 AC 1)", () => {
+  it("is found again by the same program within 2 minutes, also when the next attempt gets no welcome", async () => {
+    const edge = await broker.edge();
+    const p = await program("Ada", { url: edge.url, fast: true });
+    ok(await p.call("running", {}));
+    edge.silence();
+    // 3 s are a minute of its clock: the ping goes unanswered, and one attempt or more after it.
+    await until(() => p.log.some((l) => l["reason"] === "keepalive timeout"));
+    await until(() => p.log.some((l) => l["reason"] === "no welcome"));
+    edge.heal();
+    const from = Date.now();
+    await until(async () => (await p.call("running", {})).status === "ok", 60_000);
+    // An attempt under way lasts 0.75 s more on this clock; a pause under 10 s isn't shortened, one from 10 s is.
+    expect(Date.now() - from).toBeLessThan(20_000);
+    expect(p.pid).toBeGreaterThan(0);
+    expect(() => process.kill(p.pid, 0)).not.toThrow();
+  }, 90_000);
+});
+
+describe("the figures (BOB-445 AC 6)", () => {
+  it("are printed: each read's time against the local broker, and the program's memory", async () => {
+    const p = await program("Guppy");
+    ok(await p.call("running", {}));
+    const reads: Array<[Served, Record<string, unknown>]> = [["waiting", {}], ["waiting", { limit: 10 }], ["question", { project: "helix", ref: "Q-1" }], ["progress", {}], ["progress", { project: "helix" }], ["running", {}], ["recent", {}]];
+    for (const [tool, args] of reads) {
+      const ms: number[] = [];
+      for (let i = 0; i < 20; i++) {
+        const from = performance.now();
+        ok(await p.call(tool, args));
+        ms.push(performance.now() - from);
+      }
+      ms.sort((a, b) => a - b);
+      console.log(`${tool} ${JSON.stringify(args)}: median ${ms[10]!.toFixed(1)} ms, slowest ${ms[19]!.toFixed(1)} ms`);
+    }
+    console.log(`memory after ${reads.length * 20 + 1} calls: ${(Number(execFileSync("ps", ["-o", "rss=", "-p", String(p.pid)], { encoding: "utf8" })) / 1024).toFixed(0)} MB`);
+  }, 60_000);
+});
+
+/** The first words of an MCP client, for a child that no SDK client holds. */
+function talk(child: ChildProcess): void {
+  const say = (m: object) => child.stdin!.write(`${JSON.stringify({ jsonrpc: "2.0", ...m })}\n`);
+  say({ id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "x", version: "1" } } });
+  say({ method: "notifications/initialized" });
+  say({ id: 2, method: "tools/call", params: { name: "waiting", arguments: {} } });
+}
