@@ -33,3 +33,16 @@ Not in: the review of A, B and C, go-live (BOB-449), any deploy, any right for g
 - One job per brief; stop at 150 to 200k of context with a handoff.
 - Release gate: R11 ends with Casper; nothing of a next release starts before his approval. No manual test is asked of him for a feature.
 - The Mac will be restarted once for a Guppy test; poe agrees the moment with Mario.
+
+## For run 2 (BOB-446), settled on 2026-12-29
+
+Daisy's note: design/BOB-365/wordings.md (daisy/work fc85f47; Mario lands it with the build). Its two open questions, as Toad
+answered them (consult c_eeba75dd; a ruling once his lines in ADR 0023 §4 and §6 are on v2, with his BOB-457 commit):
+
+1. **Undo after midnight: no broker change, no contract change.** The page asks `waits` with `since` = now minus 24 hours and shows
+   a row when it is of today or its `undo.until` is ahead. Only voice answers that can still be undone stay, as "yesterday 21:14".
+   The list is the newest 50 (ANSWERED_MAX); accepted. No button on the card, no `seq` on the question's read.
+2. **History's who: "Casper · by voice, through Guppy"**, the recorded actor in the title. Decided from the event (`answered_via: voice`
+   and `through`), never from the actor's name; any other event by a tools name shows the actor as recorded. The stored event stays.
+
+Also from the note: the broker's refusal of a late undo says "Undo lasts two minutes" (store.ts:3122), which is wrong for a voice answer.
