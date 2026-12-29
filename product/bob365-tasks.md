@@ -21,6 +21,7 @@ build. Design: ADR 0023 and `architecture/bob365/` (Toad). Criteria are on the b
 | 11 | BOB-262 | a ruling says its answer changed | S | C | 443 |
 | 12 | BOB-448 | library and README Security | S | beside C | 442 |
 | 13 | BOB-449 | live | S | Live | all the others |
+| 14 | BOB-458 | "No, I meant B": replace an answer Guppy recorded; no read-back in the tool texts (lands before 13) | | before the review | 442, 443, 445, 452 |
 
 Task 6's silent-broker test and task 8's test 13 need each other's code; both are Build B, the
 fullest session. If it runs over, BOB-452 can move to C. A review by an agent that didn't build
@@ -32,6 +33,14 @@ comes after C.
   reply. His words are on BOB-365.
 - **Q-44, "A always":** every voice answer counts as his acceptance, from a locked phone too.
 - **Q-45, "A":** this Mac's credential. BOB-450 stays the later release.
+
+## Ruling of 2026-12-29: a conversation, no read-back
+
+Casper, typed to poe about 12:25 CST, on Guppy's design: "Huh, you are designing guppy to work in a
+way that it repeats what I said to me and then I have to say another command to send it? Absolutely
+not, it should be a conversation like it is now". It replaces the read-back in guppy's Q-3
+(2026-12-24). BOB-458 is new (poe: now, before the review; Finn asked for it); BOB-449 waits for it
+and checks it live.
 
 ## Open
 
@@ -53,9 +62,10 @@ comes after C.
    planned. It doesn't stop asking poe: that takes a deploy of the setting, or taking the entry out
    of Guppy.
 6. **AC 5:** nobody checks who speaks, and that Casper spoke rests on Guppy's word. He accepted it
-   (Q-44).
+   (Q-44). With no read-back (2026-12-29), what is left if it mishears is the "by voice" mark, the
+   correction (BOB-458) and 24 hours of undo.
 7. **AC 7:** there is no undo for a request, and what a voice near the microphone can cause is decided
-   by poe's instructions. poe may reply wrongly (to `guppy` instead), and Guppy then hears it only as
+   by poe's instructions; with no read-back it goes as soon as it is said. poe may reply wrongly (to `guppy` instead), and Guppy then hears it only as
    a heads-up. A request is gone after 30 days, and lost if poe deregisters. `poe_connected` doesn't
    mean poe has read it.
 8. **Not checked:** whether macOS asks Casper to let the new program read the credential, and where

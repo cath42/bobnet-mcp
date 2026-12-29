@@ -57,6 +57,10 @@ can't speak to it until Guppy's side is built too.
   can't close before it. I kept them; closing on a plain MCP client would be an edit to the evidence.
 - "By voice" rests on Guppy's word: BobNet can't tell that Casper spoke. The read-back is Guppy's
   guarantee (spec draft). It belongs in the authorisation question Casper is being asked.
+  **Replaced 2026-12-29:** there is no read-back. Casper, typed to poe about 12:25 CST: "Huh, you are
+  designing guppy to work in a way that it repeats what I said to me and then I have to say another
+  command to send it? Absolutely not, it should be a conversation like it is now". He can correct an
+  answer in the conversation (BOB-458).
 - Release numbers: R11 is now "R4.2" and routine upkeep (R12) was renamed to "R4.3", so the order
   and the numbers agree. R12's goal and hold are unchanged.
 

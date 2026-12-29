@@ -11,10 +11,16 @@ Through MCP tools BobNet exposes:
    happened lately, what waits on Casper.
 2. Guppy records his answer to a board question, or an action done, marked "by voice". It counts
    as his acceptance, on gated criteria too, from a locked phone too (Q-44). He can undo it from
-   the dashboard for 24 hours.
+   the dashboard for 24 hours. In the same conversation he can correct it ("No, I meant B"): Guppy
+   replaces an answer or done mark it recorded itself, while that one stands and is within its 24
+   hours; the old one is withdrawn and the new one recorded together or not at all, and whoever was
+   told is told what holds now (BOB-458). Not a general undo by voice, and never an answer given
+   on the dashboard or by anyone else.
 3. A right that allows only that, per project, which can be taken away.
 4. For a question or request about a project that no other tool fits, Guppy sends poe his words,
-   after a read-back and his yes, and brings back poe's reply, also a late one (Q-43). Only to poe.
+   and brings back poe's reply, also a late one (Q-43). Only to poe.
+5. It is a conversation: he says it, Guppy does it and says that it did, and it asks only when it
+   can't tell what he means. No read-back and no confirm step, in the tool texts too.
 
 ## How it is met (ADR 0023, accepted)
 
@@ -40,7 +46,8 @@ BOB-440 (approvals and heads-ups over MCP).
 
 ## Settled with Casper
 
-- 2026-12-24, guppy Q-3: "3. B no restrictions" (decisions by voice with a read-back).
+- 2026-12-24, guppy Q-3: "3. B no restrictions" (then: decisions by voice with a read-back;
+  the read-back was replaced on 2026-12-29, below).
 - 2026-12-25 08:43 CST, to poe: "first version should allow me to ask questions about the state of
   projects in bobnet, progress, activity, pending questions etc. And yes allow me to answer
   questions too."
@@ -54,6 +61,9 @@ BOB-440 (approvals and heads-ups over MCP).
   question or request, guppy should determine to use a tool that message poe with the request".
 - Same message, Q-44 (do voice answers count as his acceptance): "A always". Q-45 (this Mac's
   credential): "A".
+- 2026-12-29 about 12:25 CST, typed to poe, on Guppy's design: "Huh, you are designing guppy to
+  work in a way that it repeats what I said to me and then I have to say another command to send
+  it? Absolutely not, it should be a conversation like it is now". No read-back, no confirm step.
 
 The scope is **approved** (Q-43). The builds wait for Guppy's R2 to close and for Casper's approval
 of Guppy's R2 and R4; BOB-365 and its tasks stay Draft until then.
@@ -61,6 +71,9 @@ of Guppy's R2 and R4; BOB-365 and its tasks stay Draft until then.
 ## Must not break
 
 - A question is answered once; an undo opens it again and tells whoever was told.
+- With no read-back, what still holds: his words as transcribed, never the model's wording; code
+  makes the call; one request id per answer or request; a changed question is refused; 24 hours of
+  undo for answers (a request to poe has none); the rights.
 - A request to poe reaches poe alone, and a retry doesn't send it twice.
 - Answering on the dashboard and in a project's conversation works as before.
 - Protocol version 1 and how the client finds its settings: Guppy's heads-ups depend on them
