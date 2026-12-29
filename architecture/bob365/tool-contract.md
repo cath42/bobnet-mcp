@@ -8,7 +8,7 @@ Toad, 2026-12-28, for BOB-365. Draft 3; nothing is built. For Finn (GUP-3) to bu
 | The six tools and "Starting it" | **Yes**, 2026-12-28 (`m_e443cda7`), as draft 2 had them |
 | "Asking poe": `ask_poe` and `poe_replies` | **Yes**, 2026-12-28 (`m_012206f0`), with both limits: 30 days, and a told reply that may come once more |
 | What draft 3 took out of `record_answer` | **Yes**, the same |
-| The 30 days of a reply, corrected after that: sooner when the program was off for 30 days (`poe_replies`) | Not yet |
+| The 30 days of a reply, corrected after that: sooner when the program was off for 30 days (`poe_replies`) | **Yes**, 2026-12-28 (`m_23a8c11e`) |
 
 **Changed since draft 2:**
 

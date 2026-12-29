@@ -21,7 +21,7 @@ still wait by the clock and may fail the same way.
 
 - The broker answers `id_reused`, not the program (Toad; ADR 0023 §3 corrected).
 - A reply that waits is gone sooner than 30 days when Guppy's program was off for 30 days without a break. It stays so (Toad; §9 and
-  the contract corrected). Finn was told and asked (m_0d2fde15); the contract's table says "Not yet" until Finn agrees.
+  the contract corrected). Finn agrees (m_23a8c11e).
 
 ## Next: build B (Luigi: BOB-444, 445, 452, 416)
 
