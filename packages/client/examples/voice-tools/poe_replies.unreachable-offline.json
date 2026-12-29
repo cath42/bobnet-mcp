@@ -1,5 +1,5 @@
 {
   "status": "unreachable",
   "reason": "offline",
-  "message": "BobNet didn't answer in 8 s."
+  "message": "The program isn't connected to BobNet now."
 }

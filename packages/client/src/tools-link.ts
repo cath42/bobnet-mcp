@@ -1,9 +1,10 @@
-import type { BoardOpInput, ClientInfo } from "@bobnet/protocol";
+import type { BoardOpInput, ClientInfo, ToolsAskResult } from "@bobnet/protocol";
 import type { ClientConfig } from "./config.ts";
 import { BrokerConnection, BrokerError, type ConnectionOptions } from "./connection.ts";
 import type { Logger } from "./log.ts";
+import { Replies, type WaitingReply } from "./replies.ts";
 import type { BoardOpFn } from "./voice-reads.ts";
-import { ANSWER_WITHIN_MS, AwayError } from "./voice-tools.ts";
+import { ANSWER_WITHIN_MS, type AskPoe, AwayError } from "./voice-tools.ts";
 
 /** A name that is taken, or a registration that failed, is tried again this soon: the broker gives a silent holder 90 s. */
 const JOIN_AGAIN_MS = 5_000;
@@ -32,6 +33,7 @@ export class ToolsLink {
   private connection: BrokerConnection | null = null;
   /** `joining` until the broker took the name; then the connection itself keeps it. */
   private state: "joining" | "joined" | "name_taken" | "settings" | "not_supported" = "joining";
+  private readonly poeReplies = new Replies();
   private readonly changed = new Set<() => void>();
   private timer: NodeJS.Timeout | null = null;
   private stopped = false;
@@ -61,19 +63,49 @@ export class ToolsLink {
   }
 
   /** One board operation as the tools' name, within the time a call has. */
-  readonly op = (async (op: BoardOpInput, key?: string): Promise<unknown> => {
+  readonly op = ((op: BoardOpInput, key?: string): Promise<unknown> => this.within((c, ms) => c.boardOp(this.name, op, undefined, ms, key))) as BoardOpFn;
+
+  /** One request to poe, sent again after a drop: the broker knows it by its id (ADR 0023 §9). */
+  readonly ask = (request: AskPoe): Promise<ToolsAskResult> => this.within((c, ms) => c.requestResent<ToolsAskResult>({ t: "tools_ask", as: this.name, ...request }, ms));
+
+  /**
+   * poe's replies that wait, without those he was told, which are acked here and nowhere else. It asks nobody and
+   * waits for nothing. An ack isn't answered: one that is lost is sent again when the broker brings the reply again.
+   */
+  readonly replies = (told: readonly string[]): WaitingReply[] => {
+    if (this.state !== "joined") throw this.away();
+    const connection = this.connection!;
+    if (!connection.connected || connection.heldBack(this.name) !== null) throw this.lost(connection);
+    const ids = this.poeReplies.tell(told);
+    if (ids.length > 0) {
+      connection.sendRaw({ t: "ack", as: this.name, ids });
+      this.opts.log.info("replies told", { count: ids.length });
+    }
+    return this.poeReplies.list(Date.now());
+  };
+
+  private async within<R>(run: (connection: BrokerConnection, ms: number) => Promise<R>): Promise<R> {
     const until = Date.now() + ANSWER_WITHIN_MS;
     while (this.state === "joining" && Date.now() < until) await this.nextState(until - Date.now());
-    if (this.state !== "joined") throw new AwayError(this.state === "joining" ? "offline" : this.state);
+    if (this.state !== "joined") throw this.away();
     const connection = this.connection!;
     try {
-      return await connection.boardOp(this.name, op, undefined, Math.max(0, until - Date.now()), key);
+      return await run(connection, Math.max(0, until - Date.now()));
     } catch (err) {
       // After a reconnect the name wasn't given back: another program took it, or the broker was too slow.
-      if (err instanceof BrokerError && err.code === "not_hosted") throw new AwayError(connection.heldBack(this.name) === "name_in_use" ? "name_taken" : "offline");
+      if (err instanceof BrokerError && err.code === "not_hosted") throw this.lost(connection);
       throw err;
     }
-  }) as BoardOpFn;
+  }
+
+  private away(): AwayError {
+    return new AwayError(this.state === "joining" || this.state === "joined" ? "offline" : this.state);
+  }
+
+  /** It had joined, and the broker doesn't have the name now. */
+  private lost(connection: BrokerConnection): AwayError {
+    return new AwayError(connection.heldBack(this.name) === "name_in_use" ? "name_taken" : "offline");
+  }
 
   private become(state: ToolsLink["state"]): void {
     if (state !== this.state) this.opts.log.info("link", { state });
@@ -100,8 +132,15 @@ export class ToolsLink {
       ...settings,
       log: this.opts.log,
       client: this.opts.client,
-      // poe's replies come here (BOB-452). Until then they aren't acked, so the broker keeps them.
-      onPush: () => {},
+      onPush: (frame) => {
+        if (frame.t !== "deliver") return;
+        const { id } = frame.msg;
+        const what = this.poeReplies.receive(frame.msg);
+        if (what === "new") this.opts.log.info("a reply came", { id });
+        else if (what === "other") this.opts.log.warn("a message that is no reply to a request", { id });
+        // At a reconnect it can come before the connection counts as ready, which drops an ack: a turn later it is.
+        else if (what === "told") setImmediate(() => connection.sendRaw({ t: "ack", as: this.name, ids: [id] }));
+      },
       onRegistered: (_, reply) => {
         if (reply.tools_for !== undefined || old) return;
         // A broker that doesn't know `tools_for` made it an ordinary agent, which it must not be: leave, and look again later.

@@ -1,5 +1,5 @@
 {
   "status": "unreachable",
   "reason": "name_taken",
-  "message": "Another program is on BobNet as guppy-tools; after a lost network this can last 90 s."
+  "message": "Another program is on BobNet as guppy-tools; after a lost network this can last 90 s. The answer may have been recorded: call again with the same request_id."
 }

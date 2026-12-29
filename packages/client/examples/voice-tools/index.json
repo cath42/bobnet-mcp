@@ -1139,7 +1139,7 @@
   {
     "file": "poe_replies.unreachable-offline.json",
     "tool": "poe_replies",
-    "case": "no connection, or no answer in 8 s",
+    "case": "not connected now: it says so at once, and nothing is lost",
     "status": "unreachable",
     "isError": true,
     "input": {}

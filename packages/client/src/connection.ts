@@ -149,9 +149,13 @@ export class BrokerConnection {
    * outlives this process, so that a new one can repeat it (ADR 0023 §3).
    */
   async boardOp<K extends keyof BoardResults>(as: string, op: BoardOpInput & { op: K }, ctx?: BoardCtx, waitMs = BOARD_WAIT_MS, writeKey?: string): Promise<BoardResults[K]> {
-    const until = Date.now() + waitMs;
     const key = BOARD_READS.includes(op.op) ? undefined : (writeKey ?? randomUUID());
-    const frame = { t: "board_op", as, ...(ctx ? { ctx } : {}), ...(key ? { key } : {}), op } as RequestFrame;
+    return this.requestResent<BoardResults[K]>({ t: "board_op", as, ...(ctx ? { ctx } : {}), ...(key ? { key } : {}), op } as RequestFrame, waitMs);
+  }
+
+  /** A request that may be sent again without being done twice: it is, after a drop or an unavailable board, until `waitMs` is over. */
+  async requestResent<R>(frame: RequestFrame, waitMs: number): Promise<R> {
+    const until = Date.now() + waitMs;
     let since: Date | null = null;
     const unavailable = () => new BrokerError("unavailable", `the board is unavailable since ${(this.downSince ?? since ?? new Date()).toISOString()}; wait and retry`);
     for (;;) {
@@ -161,7 +165,7 @@ export class BrokerConnection {
         throw unavailable();
       }
       try {
-        return await this.sendRequest<BoardResults[K]>(frame);
+        return await this.sendRequest<R>(frame);
       } catch (err) {
         if (!(err instanceof BrokerError) || !RESENT.includes(err.code)) throw err;
         since ??= new Date();

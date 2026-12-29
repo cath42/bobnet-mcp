@@ -1,15 +1,16 @@
 import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import type { BoardOpInput, BoardResults, OverviewRow, ProjectRecord, QuestionRecord, StatusRow, WaitRecord } from "@bobnet/protocol";
+import type { BoardOpInput, BoardResults, Envelope, OverviewRow, ProjectRecord, QuestionRecord, StatusRow, WaitRecord } from "@bobnet/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadConfig, loadConfigLater } from "../src/config.ts";
 import { BrokerError } from "../src/connection.ts";
+import { Replies, type WaitingReply } from "../src/replies.ts";
 import { ageOf, cut, pressing, progressResult, questionItem, recentResult, runningResult, waitingResult } from "../src/voice-reads.ts";
-import { fitsSize, RESULT_MAX_BYTES, resultBytes, VOICE_SCHEMAS } from "../src/voice-schemas.ts";
-import { AwayError, callVoiceTool, type VoiceDeps } from "../src/voice-tools.ts";
+import { fitsSize, REPLIES_MAX_BYTES, RESULT_MAX_BYTES, resultBytes, VOICE_SCHEMAS } from "../src/voice-schemas.ts";
+import { type AskPoe, AwayError, callVoiceTool, repliesResult, type VoiceDeps } from "../src/voice-tools.ts";
 
-// The voice tools' shaping and their failures, without a process or a broker (BOB-445): voice-program.test.ts has both.
+// The voice tools' shaping and their failures, without a process or a broker (BOB-445, BOB-452): voice-program.test.ts has both.
 
 const NOW = Date.parse("2026-12-28T21:00:00.000Z");
 const ago = (h: number) => new Date(NOW - h * 3600_000).toISOString();
@@ -140,10 +141,48 @@ describe("results' sizes on the largest texts (BOB-445 AC 3)", () => {
   });
 });
 
+describe("poe's replies in memory (BOB-452)", () => {
+  const A = "0b6e2a52-6f0e-4a0e-9d4e-1f0c1b1f7a11";
+  const reply = (id: string, o: Partial<Envelope> = {}): Envelope => ({ id, type: "message", from: "poe@mbp-1", to: ["guppy-tools@mbp-1"], team: null, laptop: "mbp-1", in_reply_to: `m_ask_${A}`, urgent: false, body: `text of ${id}`, created_at: ago(1), expires_at: ago(-1), ...o });
+
+  it("are kept once, in order, until told; a told one that comes again is to be acked again", () => {
+    const r = new Replies();
+    expect(["m_1", "m_2", "m_1"].map((id) => r.receive(reply(id)))).toEqual(["new", "new", "known"]);
+    expect(r.list(NOW)).toEqual(["m_1", "m_2"].map((id) => ({ id, request_id: A, at: ago(1), text: `text of ${id}` })));
+    expect(r.tell(["m_1", "m_9"])).toEqual(["m_1"]);
+    expect(r.tell(["m_1"])).toEqual([]);
+    // m_9 was told to the program before this one, and only now does the broker bring it.
+    expect(["m_1", "m_9"].map((id) => r.receive(reply(id)))).toEqual(["told", "told"]);
+    expect(r.list(NOW).map((x) => x.id)).toEqual(["m_2"]);
+  });
+
+  it("go when they expire, and what is no reply to a request isn't among them", () => {
+    const r = new Replies();
+    for (const in_reply_to of [null, "m_1", "m_ask_the-first"]) expect(r.receive(reply("m_3", { in_reply_to }))).toBe("other");
+    r.receive(reply("m_4", { expires_at: ago(0) }));
+    expect(r.list(NOW - 1)).toHaveLength(1);
+    expect(r.list(NOW)).toEqual([]);
+  });
+
+  it("fit 32 KB, or are one alone", () => {
+    const some = (n: number, text: string): WaitingReply[] => Array.from({ length: n }, (_, i) => ({ id: `m_${i}`, request_id: A, at: ago(1), text }));
+    for (const [waiting, shown] of [[some(0, ""), 0], [some(13, "x"), 10], [some(13, "x".repeat(8000)), 4], [some(2, huge(16_384)), 1]] as const) {
+      const result = repliesResult(waiting, NOW);
+      expect([result.replies.length, result.more]).toEqual([shown, waiting.length - shown]);
+      expect(VOICE_SCHEMAS.poe_replies.result.parse(result)).toEqual(result);
+      expect(fitsSize(result)).toBe(true);
+      if (shown > 1) expect(resultBytes(result)).toBeLessThanOrEqual(REPLIES_MAX_BYTES);
+    }
+  });
+});
+
 describe("a call that can't be made", () => {
   const logged: unknown[] = [];
   const say = (_: string, f?: object) => void logged.push(f);
-  const deps = (op: (op: BoardOpInput, key?: string) => Promise<unknown>): VoiceDeps => ({ agent: "Guppy", name: "guppy-tools", op: op as VoiceDeps["op"], log: { debug: say, info: say, warn: say, error: say } });
+  const unused = () => {
+    throw new Error("not in this test");
+  };
+  const deps = (op: (op: BoardOpInput, key?: string) => Promise<unknown>, poe: Partial<Pick<VoiceDeps, "ask" | "replies">> = {}): VoiceDeps => ({ agent: "Guppy", name: "guppy-tools", op: op as VoiceDeps["op"], ask: unused, replies: unused, ...poe, log: { debug: say, info: say, warn: say, error: say } });
   const fails = (err: unknown) => deps(async () => Promise.reject(err));
   const record = { request_id: "0B6E2A52-6F0E-4A0E-9D4E-1F0C1B1F7A11", project: "helix", ref: "Q-1", version: "7", words: "Yes" };
 
@@ -155,6 +194,36 @@ describe("a call that can't be made", () => {
     expect(await callVoiceTool(fails(new TypeError("his secret words")), "record_answer", record)).toMatchObject({ status: "failed" });
     expect(await callVoiceTool(fails(new BrokerError("timeout", "x")), "record_answer", record)).toMatchObject({ message: expect.stringContaining("may have been recorded") });
     expect(JSON.stringify(logged)).not.toContain("secret");
+  });
+
+  it("ask_poe: each failure and refusal, one form of the ids, and nothing of his words in a message or the log", async () => {
+    logged.length = 0;
+    const sent: AskPoe[] = [];
+    const asked = (what: unknown) => callVoiceTool(deps(unused, { ask: async (r) => (sent.push(r), what instanceof Error ? Promise.reject(what) : (what as never)) }), "ask_poe", { request_id: record.request_id, words: " his secret words ", project: "Helix", follows: record.request_id });
+    for (const err of [new BrokerError("unavailable", "x"), new BrokerError("internal", "x"), new AwayError("offline"), new AwayError("name_taken")]) expect(await asked(err)).toMatchObject({ status: "unreachable", message: expect.stringContaining("may have been sent") });
+    expect(await asked(new AwayError("settings"))).toMatchObject({ status: "unreachable", reason: "settings" });
+    expect(await asked(new BrokerError("unsupported", "x"))).toMatchObject({ status: "not_supported" });
+    expect(await asked(new BrokerError("forbidden", "his secret words"))).toEqual({ status: "no_right", message: "Guppy may not ask poe." });
+    expect(await asked(new BrokerError("bad_frame", "his secret words"))).toEqual({ status: "failed", message: "BobNet refused this (bad_frame)." });
+    for (const outcome of ["id_reused", "unknown_request", "looks_secret"] as const) expect(await asked({ outcome })).toEqual({ status: outcome, message: expect.stringMatching(/nothing was sent/) });
+    const id = record.request_id.toLowerCase();
+    expect(await asked({ outcome: "sent", id: `m_ask_${id}`, at: ago(0), poe_connected: false, repeated: true })).toEqual({ status: "sent", request_id: record.request_id, message_id: `m_ask_${id}`, at: ago(0), poe_connected: false, repeated: true });
+    for (const r of sent) expect(r).toEqual({ id, words: " his secret words ", project: "Helix", follows: id });
+    expect(JSON.stringify(logged)).not.toContain("secret");
+  });
+
+  it("poe_replies: says at once why it can't, and logs no call", async () => {
+    logged.length = 0;
+    for (const [away, status] of [["offline", "unreachable"], ["name_taken", "unreachable"], ["settings", "unreachable"], ["not_supported", "not_supported"]] as const) {
+      const d = deps(unused, { replies: () => { throw new AwayError(away); } });
+      expect(await callVoiceTool(d, "poe_replies", {})).toMatchObject({ status, ...(status === "unreachable" ? { reason: away } : {}) });
+    }
+    const told: Array<readonly string[]> = [];
+    const d = deps(unused, { replies: (t) => (told.push(t), []) });
+    expect(await callVoiceTool(d, "poe_replies", {})).toEqual({ status: "ok", replies: [], more: 0 });
+    await callVoiceTool(d, "poe_replies", { told: ["m_1"] });
+    expect(told).toEqual([[], ["m_1"]]);
+    expect(logged).toEqual([]);
   });
 
   it("answers in time when nothing else does, and says failed for what doesn't fit the schema", async () => {

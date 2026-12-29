@@ -1,12 +1,14 @@
-import { type BoardResults, ProjectKey, type ProjectRecord, QuestionRef, ReleaseRef } from "@bobnet/protocol";
+import { type BoardResults, ProjectKey, type ProjectRecord, QuestionRef, ReleaseRef, type ToolsAskFrame, type ToolsAskResult } from "@bobnet/protocol";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { z } from "zod";
 import { BrokerError } from "./connection.ts";
 import type { Logger } from "./log.ts";
-import { asks, type BoardOpFn, cut, pressing, progressResult, type QuestionItem, questionItem, recentResult, runningResult, shortName, waitingResult } from "./voice-reads.ts";
-import { fitsSize, isErrorStatus, RESULT_MAX_BYTES, resultBytes, VOICE_SCHEMAS, type VoiceInput, type VoiceResult, type VoiceToolName } from "./voice-schemas.ts";
+import type { WaitingReply } from "./replies.ts";
+import { ageOf, asks, type BoardOpFn, cut, pressing, progressResult, type QuestionItem, questionItem, recentResult, runningResult, shortName, waitingResult } from "./voice-reads.ts";
+import { fitsSize, isErrorStatus, REPLIES_MAX_BYTES, RESULT_MAX_BYTES, resultBytes, VOICE_SCHEMAS, type VoiceInput, type VoiceResult, type VoiceToolName } from "./voice-schemas.ts";
 
-// The tools a voice agent's program serves (ADR 0023 §3, architecture/bob365/tool-contract.md). They need only a function
-// that runs a board operation and one that says why it can't, so another host than tools.ts can serve them too.
+// The tools a voice agent's program serves (ADR 0023 §3 and §9, architecture/bob365/tool-contract.md). They need only the
+// functions of `VoiceDeps`, which throw `AwayError` when they can't, so another host than tools.ts can serve them too.
 
 /** A call answers within 8 s, whatever the connection does; this leaves the answer itself its time. */
 export const ANSWER_WITHIN_MS = 7_500;
@@ -24,6 +26,9 @@ export class AwayError extends Error {
   }
 }
 
+/** A request to poe, as the broker takes it: whom it goes to is the broker's to know. */
+export type AskPoe = Pick<z.infer<typeof ToolsAskFrame>, "id" | "words" | "project" | "follows">;
+
 export interface VoiceDeps {
   /** The agent the tools are for, as it is shown: "Guppy". */
   agent: string;
@@ -31,11 +36,11 @@ export interface VoiceDeps {
   name: string;
   /** One board operation as that name. A write's `key` is its caller's own, for a repeat. */
   op: BoardOpFn;
+  ask: (request: AskPoe) => Promise<ToolsAskResult>;
+  /** poe's replies that wait, oldest first, after those in `told` have left. From memory: it returns at once. */
+  replies: (told: readonly string[]) => WaitingReply[];
   log: Logger;
 }
-
-// `ask_poe` and `poe_replies` come with BOB-452: each is an entry here and in `TOOLS`.
-type Served = Exclude<VoiceToolName, "ask_poe" | "poe_replies">;
 
 /** A result that ends a call early, from any depth of it. */
 class Refused extends Error {
@@ -47,13 +52,15 @@ class Refused extends Error {
   }
 }
 
-interface Tool<T extends Served> {
+interface Tool<T extends VoiceToolName> {
   description: string;
   annotations: { readOnlyHint: boolean; destructiveHint?: boolean; idempotentHint?: boolean; openWorldHint: false };
   run(deps: VoiceDeps, input: VoiceInput<T>): Promise<VoiceResult<T>>;
 }
 
 const READ = { readOnlyHint: true, openWorldHint: false } as const;
+/** `poe_replies` gives at most so many a call. */
+const REPLIES_MAX = 10;
 /** Answers since then tell until when each can be undone: a day, and what the clocks may differ. */
 const UNDO_LOOKBACK_MS = 25 * 3600_000;
 
@@ -126,7 +133,7 @@ function refusedAnswer(status: "changed" | "already_answered" | "withdrawn" | "u
   return { status, message, item };
 }
 
-const TOOLS: { [T in Served]: Tool<T> } = {
+const TOOLS: { [T in VoiceToolName]: Tool<T> } = {
   waiting: {
     description:
       "What is waiting for Casper: open questions he should answer and actions only he can do, on all his projects or one. Most pressing first. " +
@@ -254,7 +261,53 @@ const TOOLS: { [T in Served]: Tool<T> } = {
       }
     },
   },
+
+  ask_poe: {
+    description:
+      "Sends Casper's own words to poe, the agent that looks after all his projects, and returns at once; poe's reply comes later. Only for a question " +
+      "or request about his projects that no other tool fits. First try waiting, question, progress, running and recent. An answer to an open " +
+      "question or a finished action is never for poe: that is record_answer. Not for small talk, nor for anything outside his projects. Call it " +
+      "only after he heard his words read back and confirmed them.",
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    async run(deps, input) {
+      const { request_id, words, project, follows } = input;
+      let r: ToolsAskResult;
+      try {
+        // A UUID is the same in capitals; the broker's id wouldn't be.
+        r = await deps.ask({ id: request_id.toLowerCase(), words, ...(project === undefined ? {} : { project }), ...(follows === undefined ? {} : { follows: follows.toLowerCase() }) });
+      } catch (err) {
+        if (err instanceof BrokerError && err.code === "forbidden") return { status: "no_right", message: `${deps.agent} may not ask poe.` };
+        throw err;
+      }
+      switch (r.outcome) {
+        case "sent":
+          return { status: "sent", request_id, message_id: r.id, at: r.at, poe_connected: r.poe_connected, repeated: r.repeated };
+        case "id_reused":
+          return { status: "id_reused", message: "This request_id was used for something else; nothing was sent now." };
+        case "unknown_request":
+          return { status: "unknown_request", message: `BobNet has no request ${follows} for this one to follow; nothing was sent.` };
+        case "looks_secret":
+          return { status: "looks_secret", message: "The words look like a password or a key, which BobNet never stores; nothing was sent." };
+      }
+    },
+  },
+
+  poe_replies: {
+    description: "poe's replies to Casper's requests that he hasn't been told yet, oldest first. For Guppy's code, which also says here which ones he was told.",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    async run(deps, input) {
+      return repliesResult(deps.replies(input.told ?? []), Date.now());
+    },
+  },
 };
+
+/** As many of the oldest as fit, each whole, and at least one, which alone may be larger. */
+export function repliesResult(waiting: WaitingReply[], now: number): Extract<VoiceResult<"poe_replies">, { status: "ok" }> {
+  const replies = waiting.slice(0, REPLIES_MAX).map((r) => ({ id: r.id, request_id: r.request_id, at: r.at, age: ageOf(r.at, now), text: r.text }));
+  const result = () => ({ status: "ok" as const, replies, more: waiting.length - replies.length });
+  while (replies.length > 1 && resultBytes(result()) > REPLIES_MAX_BYTES) replies.pop();
+  return result();
+}
 
 /** A list with all its pages: a project's releases, or a release's features. */
 async function everyPage(deps: VoiceDeps, list: { project: string; of: "releases" } | { project: string; of: "features"; release: string }) {
@@ -271,20 +324,26 @@ async function everyPage(deps: VoiceDeps, list: { project: string; of: "releases
 
 // ---------- One call ----------
 
+/** What an `unreachable` write may have done all the same: its answer was lost, also when the name was taken before it was sent again. */
+const MAYBE: Partial<Record<VoiceToolName, string>> = {
+  record_answer: " The answer may have been recorded: call again with the same request_id.",
+  ask_poe: " The request may have been sent: call again with the same request_id.",
+};
 /** Failures after which a call may be made again as it is; what it wrote is then known by its id. */
 const AGAIN: readonly string[] = ["disconnected", "timeout", "unavailable", "internal"];
 
-function awayResult(deps: VoiceDeps, tool: Served, away: Away) {
+function awayResult(deps: VoiceDeps, tool: VoiceToolName, away: Away) {
   if (away === "not_supported") return { status: "not_supported", message: "BobNet's broker is older than these tools." };
   const message = {
-    offline: `BobNet didn't answer in 8 s.${tool === "record_answer" ? " The answer may have been recorded: call again with the same request_id." : ""}`,
-    name_taken: `Another program is on BobNet as ${deps.name}; after a lost network this can last 90 s.`,
+    offline: tool === "poe_replies" ? "The program isn't connected to BobNet now." : `BobNet didn't answer in 8 s.${MAYBE[tool] ?? ""}`,
+    name_taken: `Another program is on BobNet as ${deps.name}; after a lost network this can last 90 s.${MAYBE[tool] ?? ""}`,
+    // It was never connected, so nothing was sent.
     settings: "BobNet's settings on this Mac can't be read; start the program again once they can.",
   }[away];
   return { status: "unreachable", reason: away, message };
 }
 
-function failure(deps: VoiceDeps, tool: Served, err: unknown): unknown {
+function failure(deps: VoiceDeps, tool: VoiceToolName, err: unknown): unknown {
   if (err instanceof Refused) return err.result;
   if (err instanceof AwayError) return awayResult(deps, tool, err.away);
   if (err instanceof BrokerError) {
@@ -299,7 +358,7 @@ function failure(deps: VoiceDeps, tool: Served, err: unknown): unknown {
 }
 
 /** One call: a result of the contract within 8 s, whatever happens. */
-export async function callVoiceTool<T extends Served>(deps: VoiceDeps, tool: T, input: VoiceInput<T>, withinMs = ANSWER_WITHIN_MS): Promise<VoiceResult<T>> {
+export async function callVoiceTool<T extends VoiceToolName>(deps: VoiceDeps, tool: T, input: VoiceInput<T>, withinMs = ANSWER_WITHIN_MS): Promise<VoiceResult<T>> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new AwayError("offline")), withinMs);
@@ -310,18 +369,19 @@ export async function callVoiceTool<T extends Served>(deps: VoiceDeps, tool: T, 
   if (!checked.success) deps.log.error("a result doesn't fit its schema", { tool, at: checked.error.issues.slice(0, 5).map((i) => i.path.join(".")) });
   const result = (checked.success ? checked.data : failure(deps, tool, null)) as VoiceResult<T>;
   if (!fitsSize(result)) deps.log.warn("a result is larger than its limit", { tool, bytes: resultBytes(result) });
-  deps.log.info("call", { tool, status: result.status, ms: Math.round(performance.now() - started) });
+  // Asked every few seconds: what comes and what was told is logged where it happens.
+  if (tool !== "poe_replies") deps.log.info("call", { tool, status: result.status, ms: Math.round(performance.now() - started) });
   return result;
 }
 
 /** Lists the tools on `server`. `around` runs each call: the program counts those that go on. */
 export function serveVoiceTools(server: McpServer, deps: VoiceDeps, around: <R>(call: () => Promise<R>) => Promise<R> = (call) => call()): void {
-  const serve = <T extends Served>(name: T) => {
+  const serve = <T extends VoiceToolName>(name: T) => {
     const { description, annotations } = TOOLS[name];
     server.registerTool(name, { description, annotations, inputSchema: VOICE_SCHEMAS[name].input, outputSchema: VOICE_SCHEMAS[name].output }, (async (input: VoiceInput<T>) => {
       const result = await around(() => callVoiceTool(deps, name, input));
       return { structuredContent: result, content: [{ type: "text", text: JSON.stringify(result) }], isError: isErrorStatus(result.status) };
     }) as never);
   };
-  for (const name of Object.keys(TOOLS) as Served[]) serve(name);
+  for (const name of Object.keys(TOOLS) as VoiceToolName[]) serve(name);
 }

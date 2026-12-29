@@ -44,7 +44,7 @@ const end = (why: string): never => {
 
 let calls = 0;
 const server = new McpServer({ name: "bobnet", version: ownPackage.version });
-serveVoiceTools(server, { agent, name: toolsName(agent), op: link.op, log }, async (call) => {
+serveVoiceTools(server, { agent, name: toolsName(agent), op: link.op, ask: link.ask, replies: link.replies, log }, async (call) => {
   calls++;
   try {
     return await call();

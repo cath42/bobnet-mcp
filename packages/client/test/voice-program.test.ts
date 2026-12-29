@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import type { BoardCtx, BoardOpInput, BoardResults, ServerFrame, SessionRef } from "@bobnet/protocol";
+import { type BoardCtx, type BoardOpInput, type BoardResults, type Envelope, type Results, type ServerFrame, type SessionRef, toolsAskId } from "@bobnet/protocol";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -16,14 +16,13 @@ import type { Logger } from "../src/log.ts";
 import { fitsSize, isErrorStatus, RESULT_MAX_BYTES, resultBytes, VOICE_SCHEMAS, type VoiceResult, type VoiceToolName } from "../src/voice-schemas.ts";
 import { type Edge, type LocalBroker, localBroker } from "./local-broker.ts";
 
-// The voice tools' program as Guppy starts it, a real process, against the real broker in another (BOB-445; the numbers
+// The voice tools' program as Guppy starts it, a real process, against the real broker in another (BOB-445, BOB-452; the numbers
 // are the tests of ADR 0023 §7). Each test's program has an agent's name of its own, so its own name on BobNet.
 
 const PROGRAM = new URL("../src/tools.ts", import.meta.url).pathname;
 const FAST = new URL("./fixtures/fast-clock.mjs", import.meta.url).href;
 const quiet: Logger = { debug() {}, info() {}, warn() {}, error() {} };
-const SIX = ["progress", "question", "recent", "record_answer", "running", "waiting"];
-type Served = "waiting" | "question" | "progress" | "running" | "recent" | "record_answer";
+const EIGHT = ["ask_poe", "poe_replies", "progress", "question", "recent", "record_answer", "running", "waiting"];
 const LONG = "Ein sehr langer Text über „Größe“ und so weiter. ".repeat(90);
 /** Of exactly `n` characters: the board trims what ends in a space. */
 const long = (n: number, start = "") => `${`${start}${LONG}`.slice(0, n - 2)}..`;
@@ -59,7 +58,7 @@ interface Program {
   /** What came on stdout and wasn't MCP. */
   noise: Error[];
   ended: Promise<void>;
-  call<T extends Served>(tool: T, args: Record<string, unknown>): Promise<VoiceResult<T>>;
+  call<T extends VoiceToolName>(tool: T, args: Record<string, unknown>): Promise<VoiceResult<T>>;
 }
 
 const envFor = (url: string) => ({ BOBNET_URL: url, BOBNET_ACCESS_CLIENT_ID: "mbp-1", BOBNET_ACCESS_CLIENT_SECRET: "s", BOBNET_CONFIG: "/nonexistent" });
@@ -165,13 +164,14 @@ afterAll(async () => {
 });
 
 describe("the voice tools against a local broker (BOB-445 AC 1)", () => {
-  it("lists the six tools as the contract has them, and not yet the two that ask poe", async () => {
+  it("lists the eight tools as the contract has them", async () => {
     const { client } = await program("Guppy");
     expect(client.getServerVersion()).toMatchObject({ name: "bobnet", version: expect.stringMatching(/^\d+\.\d+\.\d+/) });
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(SIX);
+    expect(tools.map((t) => t.name).sort()).toEqual(EIGHT);
     for (const t of tools) {
-      expect(t.annotations, t.name).toEqual(t.name === "record_answer" ? { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false } : { readOnlyHint: true, openWorldHint: false });
+      const writes = { record_answer: { destructiveHint: true }, ask_poe: { destructiveHint: true }, poe_replies: { destructiveHint: false } }[t.name];
+      expect(t.annotations, t.name).toEqual(writes ? { readOnlyHint: false, ...writes, idempotentHint: true, openWorldHint: false } : { readOnlyHint: true, openWorldHint: false });
       expect(t.outputSchema, t.name).toMatchObject({ type: "object" });
     }
   });
@@ -299,7 +299,7 @@ describe("results' sizes (ADR 0023 §7 test 10, BOB-445 AC 3)", () => {
 describe("an unknown project (ADR 0023 §7 test 11, BOB-445 AC 4)", () => {
   it("and one that may not be read end the same way on every tool, with the readable ones", async () => {
     const p = await program("Guppy");
-    const calls: Array<[Served, Record<string, unknown>]> = [["waiting", {}], ["question", { ref: "Q-1" }], ["progress", {}], ["progress", { release: "R1" }], ["running", {}], ["recent", {}], ["record_answer", { ref: "Q-1", version: "1", words: "Yes" }]];
+    const calls: Array<[VoiceToolName, Record<string, unknown>]> = [["waiting", {}], ["question", { ref: "Q-1" }], ["progress", {}], ["progress", { release: "R1" }], ["running", {}], ["recent", {}], ["record_answer", { ref: "Q-1", version: "1", words: "Yes" }]];
     for (const [tool, args] of calls) {
       for (const project of ["quiz", "nowhere", "no such project!"]) {
         const result = await p.call(tool, { ...args, project, ...(tool === "record_answer" ? { request_id: randomUUID() } : {}) });
@@ -324,9 +324,9 @@ describe("the program as a process (ADR 0023 §7 test 12, BOB-445 AC 5)", () => 
 
   it("lists its tools without a broker, and says that its settings can't be read", async () => {
     const away = await program("Guppy", { url: "ws://127.0.0.1:9/v1/ws", joined: false });
-    expect((await away.client.listTools()).tools.map((t) => t.name).sort()).toEqual(SIX);
+    expect((await away.client.listTools()).tools.map((t) => t.name).sort()).toEqual(EIGHT);
     const none = await program("Guppy", { env: { BOBNET_CONFIG: "/nonexistent" }, joined: false });
-    expect((await none.client.listTools()).tools).toHaveLength(6);
+    expect((await none.client.listTools()).tools).toHaveLength(8);
     expect(await none.call("waiting", {})).toMatchObject({ status: "unreachable", reason: "settings" });
     expect(none.noise).toEqual([]);
   });
@@ -457,11 +457,235 @@ describe("a broker gone silent (ADR 0023 §7 test 13, BOB-416 AC 1)", () => {
   }, 90_000);
 });
 
+/** poe on BobNet, as its client is today: it acks what it gets, and replies with in_reply_to. */
+async function poeOn() {
+  const got: Envelope[] = [];
+  const c: BrokerConnection = new BrokerConnection({
+    url: main.url, credentials: { clientId: "mbp-1", clientSecret: "s" }, log: quiet,
+    onPush(f) {
+      if (f.t !== "deliver") return;
+      got.push(f.msg);
+      c.sendRaw({ t: "ack", as: "poe", ids: [f.msg.id] });
+    },
+  });
+  c.start();
+  cleanup.push(() => c.stop());
+  // The one of the test before may have gone this moment.
+  await until(() => c.register({ name: "poe" }).then(() => true, () => false));
+  return {
+    got,
+    /** What came of the request `id`. */
+    of: (id: string) => got.filter((m) => m.id === toolsAskId(id)),
+    off: () => c.stop(),
+    async reply(id: string, body: string): Promise<string> {
+      await new Promise((r) => setTimeout(r, 5)); // the queue's order is by the millisecond
+      return (await c.request<Results["send"]>({ t: "send", as: "poe", to: ["guppy-tools@mbp-1"], body, in_reply_to: toolsAskId(id) })).id;
+    },
+  };
+}
+const replies = async (p: Program, told?: string[]) => ok(await p.call("poe_replies", told ? { told } : {}));
+/** The replies once `n` wait; they come a moment after the program has joined. */
+async function waitingFor(p: Program, n: number) {
+  await until(async () => (await replies(p)).replies.length >= n);
+  return (await replies(p)).replies;
+}
+/** An ack isn't answered, but the broker takes a connection's frames in their order: once it answers a read, it has the ack. */
+const acked = async (p: Program) => void ok(await p.call("running", {}));
+const close = async (p: Program) => {
+  await p.client.close();
+  await p.ended;
+};
+
+describe("asking poe against a local broker (BOB-452 AC 1)", () => {
+  it("ask_poe: sent, to a poe that is there and one that isn't, and each refusal", async () => {
+    const p = await program("Guppy");
+    const [first, second, third] = [randomUUID(), randomUUID(), randomUUID()];
+    const words = "Tell Bob to hold the release.";
+    let poe = await poeOn();
+    const sent = await p.call("ask_poe", { request_id: first.toUpperCase(), words, project: "helix" });
+    expect(sent).toEqual({ status: "sent", request_id: first.toUpperCase(), message_id: toolsAskId(first), at: expect.any(String), poe_connected: true, repeated: false });
+    await until(() => poe.of(first).length === 1);
+    expect(poe.of(first)[0]).toMatchObject({ from: "guppy-tools@mbp-1", to: ["poe@mbp-1"], ask: { through: "Guppy", words, project: "helix", follows: null } });
+    expect(await p.call("ask_poe", { request_id: second, words: "And the import?", follows: first.toUpperCase() })).toMatchObject({ status: "sent" });
+    await until(() => poe.of(second).length === 1);
+    expect(poe.of(second)[0]).toMatchObject({ ask: { project: null, follows: first } });
+
+    poe.off();
+    await until(async () => {
+      const again = await p.call("ask_poe", { request_id: first, words, project: "helix" });
+      expect(again).toMatchObject({ status: "sent", repeated: true });
+      return again.status === "sent" && !again.poe_connected;
+    });
+    expect(await p.call("ask_poe", { request_id: third, words: "x".repeat(4000), project: "y".repeat(60) })).toMatchObject({ status: "sent", poe_connected: false, repeated: false });
+
+    const none = randomUUID();
+    expect(await p.call("ask_poe", { request_id: none, words: "And then?", follows: randomUUID() })).toMatchObject({ status: "unknown_request" });
+    expect(await p.call("ask_poe", { request_id: none, words: "The password=hunter2hunter2 is new" })).toMatchObject({ status: "looks_secret" });
+    for (const bad of [{ words: "x".repeat(4001) }, { words: " " }, { words, project: "y".repeat(61) }, { words, follows: "the first" }, { words, request_id: "1" }]) {
+      const r = await p.client.callTool({ name: "ask_poe", arguments: { request_id: none, ...bad } });
+      expect(r).toMatchObject({ isError: true });
+      expect(r.structuredContent).toBeUndefined();
+    }
+    // A refusal doesn't use up the id, and what waited comes when poe is back.
+    expect(await p.call("ask_poe", { request_id: none, words: "And then?" })).toMatchObject({ status: "sent", repeated: false });
+    poe = await poeOn();
+    await until(() => poe.of(none).length === 1);
+    expect(poe.got.map((m) => m.id)).toEqual([toolsAskId(third), toolsAskId(none)]);
+
+    const ada = await program("Ada");
+    expect(await ada.call("ask_poe", { request_id: randomUUID(), words })).toEqual({ status: "no_right", message: "Ada may not ask poe." });
+    expect(JSON.stringify([p.log, ada.log])).not.toMatch(/release|import|hunter/i);
+  }, 60_000);
+
+  it("poe_replies: at most ten a call and 32 KB, each whole; more come as these are told; no line in the log for a call", async () => {
+    const p = await program("Guppy");
+    const poe = await poeOn();
+    const id = randomUUID();
+    await p.call("ask_poe", { request_id: id, words: "How is it?" });
+    for (let i = 0; i < 12; i++) await poe.reply(id, `Step ${i}`);
+    for (let i = 0; i < 2; i++) await poe.reply(id, `${i}${"é".repeat(16_383)}`);
+    await until(async () => (await replies(p)).more === 4);
+    const ten = await replies(p);
+    expect(ten.replies.map((r) => r.text)).toEqual(Array.from({ length: 10 }, (_, i) => `Step ${i}`));
+    expect(ten.replies[0]).toEqual({ id: expect.stringMatching(/^m_/), request_id: id, at: expect.any(String), age: "0 min", text: "Step 0" });
+    const two = await replies(p, ten.replies.map((r) => r.id));
+    expect([two.replies.map((r) => r.text), two.more]).toEqual([["Step 10", "Step 11"], 2]);
+    const one = await replies(p, two.replies.map((r) => r.id));
+    expect([one.replies.map((r) => r.text), one.more]).toEqual([[`0${"é".repeat(16_383)}`], 1]);
+    const last = await replies(p, one.replies.map((r) => r.id));
+    expect([last.replies.map((r) => r.text), last.more]).toEqual([[`1${"é".repeat(16_383)}`], 0]);
+    expect(await replies(p, last.replies.map((r) => r.id))).toEqual({ status: "ok", replies: [], more: 0 });
+    expect(await p.client.callTool({ name: "poe_replies", arguments: { told: Array.from({ length: 51 }, () => "m_1") } })).toMatchObject({ isError: true });
+    expect(p.log.filter((l) => l["tool"] === "poe_replies")).toEqual([]);
+    expect(JSON.stringify(p.log)).not.toMatch(/Step|é|How is it/);
+    expect(p.noise).toEqual([]);
+  }, 60_000);
+
+  it("without a connection: ask_poe says that it may have been sent, poe_replies says so at once and keeps what it has", async () => {
+    const away = await program("Guppy", { url: "ws://127.0.0.1:9/v1/ws", joined: false });
+    const from = performance.now();
+    expect(await away.call("poe_replies", {})).toMatchObject({ status: "unreachable", reason: "offline" });
+    expect(performance.now() - from).toBeLessThan(1000);
+    expect(await away.call("ask_poe", { request_id: randomUUID(), words: "Anything new?" })).toMatchObject({ status: "unreachable", reason: "offline", message: expect.stringContaining("may have been sent") });
+    expect(performance.now() - from).toBeLessThan(9000);
+    await close(away);
+
+    const edge = await broker.edge();
+    const p = await program("Guppy", { url: edge.url });
+    const poe = await poeOn();
+    const id = randomUUID();
+    await p.call("ask_poe", { request_id: id, words: "Anything new?" });
+    const told = [await poe.reply(id, "Nothing.")];
+    expect((await waitingFor(p, 1)).map((r) => r.id)).toEqual(told);
+    edge.cut();
+    await until(async () => (await p.call("poe_replies", {})).status === "unreachable");
+    expect(await p.call("poe_replies", { told })).toMatchObject({ status: "unreachable", reason: "offline" });
+    edge.heal();
+    await until(async () => (await p.call("running", {})).status === "ok", 20_000);
+    expect((await replies(p)).replies.map((r) => r.id)).toEqual(told);
+    expect(await replies(p, told)).toEqual({ status: "ok", replies: [], more: 0 });
+    await acked(p);
+  }, 60_000);
+});
+
+describe("the same request to poe (ADR 0023 §7 test 15, BOB-452 AC 2)", () => {
+  it("is one message, also from a new process after the first was killed in the middle of the send; with anything else it is id_reused", async () => {
+    const edge = await broker.edge();
+    const poe = await poeOn();
+    const [earlier, id, later] = [randomUUID(), randomUUID(), randomUUID()];
+    const first = await program("Guppy", { url: edge.url });
+    await first.call("ask_poe", { request_id: earlier, words: "Is the import running?" });
+    const args = { request_id: id, words: "Then hold the release.", project: "helix", follows: earlier };
+    edge.holdAnswers();
+    const lost = first.client.callTool({ name: "ask_poe", arguments: args }).catch(() => "killed");
+    await until(() => poe.of(id).length === 1); // sent, and the program doesn't know
+    process.kill(first.pid, "SIGKILL");
+    await first.ended;
+    expect(await lost).toBe("killed");
+    edge.heal();
+
+    const second = await program("Guppy", { url: edge.url });
+    expect(await second.call("ask_poe", args)).toEqual({ status: "sent", request_id: id, message_id: toolsAskId(id), at: poe.of(id)[0]!.created_at, poe_connected: true, repeated: true });
+    for (const other of [{ words: "Then hold it." }, { project: "arcade" }, { project: undefined }, { follows: undefined }, { follows: later }]) {
+      expect(await second.call("ask_poe", { ...args, ...other })).toEqual({ status: "id_reused", message: expect.any(String) });
+    }
+    // One more, so that whatever was sent before it is there too.
+    await second.call("ask_poe", { request_id: later, words: "Thanks." });
+    await until(() => poe.of(later).length === 1);
+    expect(poe.got.map((m) => m.id)).toEqual([earlier, id, later].map(toolsAskId));
+  }, 60_000);
+});
+
+describe("poe's replies (ADR 0023 §7 test 17, BOB-452 AC 3)", () => {
+  it("come under their request, in order, over restarts until they were told, and not after that", async () => {
+    const poe = await poeOn();
+    const [a, b] = [randomUUID(), randomUUID()];
+    const seen = (list: Array<{ request_id: string; text: string }>) => list.map((r) => [r.request_id, r.text]);
+    let p = await program("Guppy");
+    await p.call("ask_poe", { request_id: a, words: "Hold the release." });
+    await p.call("ask_poe", { request_id: b, words: "Is the import running?" });
+    const ids = [await poe.reply(a, "Bob holds it."), await poe.reply(b, "Yes, since noon.")];
+    expect(seen(await waitingFor(p, 2))).toEqual([[a, "Bob holds it."], [b, "Yes, since noon."]]);
+    await close(p);
+    ids.push(await poe.reply(a, "The page is ready.")); // while the program is off
+    const all = [[a, "Bob holds it."], [b, "Yes, since noon."], [a, "The page is ready."]];
+
+    p = await program("Guppy");
+    expect(seen(await waitingFor(p, 3))).toEqual(all);
+    process.kill(p.pid, "SIGKILL");
+    await p.ended;
+
+    p = await program("Guppy");
+    const again = await waitingFor(p, 3);
+    expect(seen(again)).toEqual(all);
+    expect(again.map((r) => r.id)).toEqual(ids);
+    expect(seen((await replies(p, [ids[1]!, "m_nobody_knows"])).replies)).toEqual([all[0], all[2]]);
+    await acked(p);
+    await close(p);
+
+    p = await program("Guppy");
+    expect(seen(await waitingFor(p, 2))).toEqual([all[0], all[2]]);
+    expect((await replies(p, ids)).replies).toEqual([]);
+    await acked(p);
+    await close(p);
+
+    p = await program("Guppy");
+    const last = await poe.reply(b, "It has ended."); // after whatever waited
+    expect(seen(await waitingFor(p, 1))).toEqual([[b, "It has ended."]]);
+    await replies(p, [last]);
+    await acked(p);
+  }, 90_000);
+
+  it("are acked again when the ack was lost with the network, and don't come once more", async () => {
+    const edge = await broker.edge();
+    const poe = await poeOn();
+    const id = randomUUID();
+    let p = await program("Guppy", { url: edge.url, fast: true });
+    await p.call("ask_poe", { request_id: id, words: "Hold the release." });
+    const told = [await poe.reply(id, "Bob holds it.")];
+    await waitingFor(p, 1);
+    edge.silence();
+    expect((await replies(p, told)).replies).toEqual([]); // it doesn't know yet that nobody hears the ack
+    await until(() => p.log.some((l) => l["reason"] === "keepalive timeout"));
+    edge.heal();
+    await until(async () => (await p.call("running", {})).status === "ok", 60_000);
+    expect((await replies(p)).replies).toEqual([]);
+    await acked(p);
+    await close(p);
+
+    p = await program("Guppy", { url: edge.url });
+    const last = await poe.reply(id, "It is out.");
+    expect((await waitingFor(p, 1)).map((r) => r.id)).toEqual([last]);
+    await replies(p, [last]);
+    await acked(p);
+  }, 120_000);
+});
+
 describe("the figures (BOB-445 AC 6)", () => {
   it("are printed: each read's time against the local broker, and the program's memory", async () => {
     const p = await program("Guppy");
     ok(await p.call("running", {}));
-    const reads: Array<[Served, Record<string, unknown>]> = [["waiting", {}], ["waiting", { limit: 10 }], ["question", { project: "helix", ref: "Q-1" }], ["progress", {}], ["progress", { project: "helix" }], ["running", {}], ["recent", {}]];
+    const reads: Array<[VoiceToolName, Record<string, unknown>]> = [["waiting", {}], ["waiting", { limit: 10 }], ["question", { project: "helix", ref: "Q-1" }], ["progress", {}], ["progress", { project: "helix" }], ["running", {}], ["recent", {}]];
     for (const [tool, args] of reads) {
       const ms: number[] = [];
       for (let i = 0; i < 20; i++) {
