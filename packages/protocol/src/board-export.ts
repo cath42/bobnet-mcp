@@ -144,6 +144,8 @@ const Question = z.object({
   answered_by: text.nullable(),
   answered_at: at.nullable(),
   answered_via: z.enum(["dashboard", "conversation"]).nullable(),
+  /** Whom he spoke to, for an answer by voice, whose `answered_via` is "conversation" (ADR 0023 §4); an older document has none. */
+  voice_through: z.string().min(1).nullable().optional(),
   created_at: at,
   options: z.array(z.object({ key: z.string().min(1), text: z.string(), recommended: z.boolean() })),
   holds: z.array(z.union([z.object({ item: ItemRef }), z.object({ session: SessionRef })])),
@@ -216,6 +218,8 @@ const Grant = z.object({
   sessions: z.boolean(),
   questions: z.boolean(),
   admin: z.boolean(),
+  /** Answers for Casper by voice (ADR 0023 §4); an older document has none, read as no. */
+  answers: z.boolean().optional(),
 });
 
 /** The tables an event's record is in. */

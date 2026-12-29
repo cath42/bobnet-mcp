@@ -50,6 +50,7 @@ import {
   type UsageDay,
   type UsagePoint,
   type UsageSeries,
+  type VoiceAnswerResult,
   BOARD_SENDER,
   downsample,
   USAGE_WEIGHTS,
@@ -73,6 +74,10 @@ const PAGE = 100;
 const ORD_STEP = 1000;
 /** How long Casper may take back his dashboard answer (§7: the toast's Undo). */
 const UNDO_MS = 2 * 60 * 1000;
+/** How long he may take back an answer he gave by voice (ADR 0023 §4; Casper, Q-43). */
+const VOICE_UNDO_MS = 24 * 60 * 60 * 1000;
+/** The events that say what the answer to a question is: the newest of them is the last word on it. */
+const ANSWER_OPS = "'answer_question', 'mark_done', 'record_answer', 'answer_by_voice', 'undo'";
 /** "Answered from here today" lists this many at most. */
 const ANSWERED_MAX = 50;
 /** How long a write's operation key is kept (§12). */
@@ -301,6 +306,7 @@ interface QuestionRow {
   answer_key: string | null;
   answer_words: string | null;
   answered_via: "dashboard" | "conversation" | null;
+  voice_through: string | null;
   urgent: number;
   [k: string]: SqlStorageValue;
 }
@@ -1736,7 +1742,7 @@ export class BoardStore {
   private grants(caller: BoardCaller, key: string): BoardResults["grants"] {
     const p = this.readable(caller, key);
     const rows = this.sql
-      .exec<{ pk: number; project: number | null; agent: string; laptop: string; role: string; read: number; items: GrantRecord["items"]; sessions: number; questions: number; admin: number }>(
+      .exec<{ pk: number; project: number | null; agent: string; laptop: string; role: string; read: number; items: GrantRecord["items"]; sessions: number; questions: number; admin: number; answers: number }>(
         "SELECT * FROM grants WHERE project IS NULL OR project = ? ORDER BY project IS NOT NULL, agent, laptop",
         p.pk,
       )
@@ -1753,6 +1759,7 @@ export class BoardStore {
         sessions: g.sessions === 1,
         questions: g.questions === 1,
         admin: g.admin === 1,
+        answers: g.answers === 1,
       })),
     };
   }
@@ -1799,20 +1806,37 @@ export class BoardStore {
   /**
    * A write with an operation key (§12): once per key. A repeat by the same actor and op answers the
    * first reply and writes nothing, so no second notice either (ADR 0009 §1); keys last a day. A refused write rolls back,
-   * key and all, so its retry is refused again.
+   * key and all, so its retry is refused again. An answer by voice says more on a repeat, and its refusals are
+   * results, so they are kept too (ADR 0023 §3).
    */
   writeOnce(caller: BoardCaller, op: Exclude<BoardOp, Op<BoardReadName>>, key: string): ReturnType<BoardStore["write"]> {
+    if (op.op === "answer_by_voice") voiceOnly(caller);
     const at = new Date();
     this.sql.exec("DELETE FROM op_keys WHERE at < ?", new Date(at.getTime() - OP_KEY_MS).toISOString());
     const actor = whoOf(caller);
     const had = this.sql.exec<{ actor: string; op: string; reply: string }>("SELECT actor, op, reply FROM op_keys WHERE key = ?", key).toArray()[0];
     if (had) {
+      if (op.op === "answer_by_voice" && had.actor === actor) return this.voiceAgain(op, had.op, had.reply);
       if (had.actor !== actor || had.op !== op.op) throw new BoardError("invalid", `Operation key ${key} is another write's`);
       return JSON.parse(had.reply) as ReturnType<BoardStore["write"]>;
     }
     const reply = this.write(caller, op);
-    this.sql.exec("INSERT INTO op_keys (key, actor, op, at, reply) VALUES (?, ?, ?, ?, ?)", key, actor, op.op, at.toISOString(), JSON.stringify(reply));
+    this.sql.exec("INSERT INTO op_keys (key, actor, op, at, reply) VALUES (?, ?, ?, ?, ?)", key, actor, op.op, at.toISOString(), JSON.stringify(op.op === "answer_by_voice" ? { ...reply, sent: op } : reply));
     return reply;
+  }
+
+  /**
+   * An answer by voice under a key its sender has used (ADR 0023 §3): the first result, a refusal too, when everything sent
+   * is the same, with whether the answer still stands; else `id_reused`. Nothing is written.
+   */
+  private voiceAgain(op: Op<"answer_by_voice">, hadOp: string, kept: string): { result: VoiceAnswerResult; changed: ReturnType<BoardStore["write"]>["changed"] } {
+    const { sent, ...first } = JSON.parse(kept) as { sent?: Op<"answer_by_voice">; result: VoiceAnswerResult; changed: ReturnType<BoardStore["write"]>["changed"] };
+    const same = hadOp === op.op && sent !== undefined && (["project", "ref", "key", "words", "version"] as const).every((k) => sent[k] === op[k]);
+    if (!same) return { result: { outcome: "id_reused", ref: null, seq: this.lastSeq() }, changed: null };
+    if (first.result.outcome === "id_reused") return first;
+    if (first.result.outcome !== "recorded") return { ...first, result: { ...first.result, repeated: true } };
+    const q = this.question(this.project(op.project), op.ref);
+    return { ...first, result: { ...first.result, repeated: true, stands: this.lastWord(q.pk) === first.result.seq } };
   }
 
   private apply(tx: Tx, op: Exclude<BoardOp, Op<BoardReadName>>): Written {
@@ -1864,6 +1888,8 @@ export class BoardStore {
         return this.editQuestion(tx, op);
       case "record_answer":
         return this.recordAnswer(tx, op);
+      case "answer_by_voice":
+        return this.answerByVoice(tx, op);
       case "answer_question":
         return this.answerQuestion(tx, op);
       case "mark_done":
@@ -2546,19 +2572,22 @@ export class BoardStore {
     const key = `${op.agent}@${op.laptop} on ${op.project}`;
     const old = this.grantRow(p?.pk ?? null, op.agent, op.laptop);
     const fields = [...new Set(op.fields)].sort();
-    const values = { role: op.role, read: op.read, items: op.items, sessions: op.sessions, questions: op.questions, admin: op.admin };
+    // `answers` left out stays as it is: an older client, or the dashboard's admin switch, doesn't know it (ADR 0023 §4).
+    const answers = op.answers ?? old?.["answers"] === 1;
+    const values = { role: op.role, read: op.read, items: op.items, sessions: op.sessions, questions: op.questions, admin: op.admin, ...(op.answers === undefined ? {} : { answers }) };
     let pk: number;
     const changes: Change[] = [];
     if (old) {
       pk = old.pk;
       this.sql.exec(
-        "UPDATE grants SET role = ?, read = ?, items = ?, sessions = ?, questions = ?, admin = ? WHERE pk = ?",
+        "UPDATE grants SET role = ?, read = ?, items = ?, sessions = ?, questions = ?, admin = ?, answers = ? WHERE pk = ?",
         op.role,
         op.read ? 1 : 0,
         op.items,
         op.sessions ? 1 : 0,
         op.questions ? 1 : 0,
         op.admin ? 1 : 0,
+        answers ? 1 : 0,
         pk,
       );
       for (const [k, v] of Object.entries(values)) {
@@ -2568,7 +2597,7 @@ export class BoardStore {
     } else {
       pk = this.sql
         .exec<{ pk: number }>(
-          "INSERT INTO grants (project, agent, laptop, role, read, items, sessions, questions, admin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING pk",
+          "INSERT INTO grants (project, agent, laptop, role, read, items, sessions, questions, admin, answers) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING pk",
           p?.pk ?? null,
           op.agent,
           op.laptop,
@@ -2578,6 +2607,7 @@ export class BoardStore {
           op.sessions ? 1 : 0,
           op.questions ? 1 : 0,
           op.admin ? 1 : 0,
+          answers ? 1 : 0,
         )
         .one().pk;
       changes.push(["agent", null, op.agent], ["laptop", null, op.laptop], ...Object.entries(values).map(([k, v]): Change => [k, null, v]));
@@ -2598,7 +2628,7 @@ export class BoardStore {
     const fields = this.grantFields(old.pk);
     this.sql.exec("DELETE FROM grant_fields WHERE grant_pk = ?", old.pk);
     this.sql.exec("DELETE FROM grants WHERE pk = ?", old.pk);
-    const changes: Change[] = [["role", old.role as string, null], ["read", old.read === 1, null], ["items", old.items as string, null], ...fields.map((f): Change => ["field", f, null])];
+    const changes: Change[] = [["role", old.role as string, null], ["read", old.read === 1, null], ["items", old.items as string, null], ...(old["answers"] === 1 ? [["answers", true, null] as Change] : []), ...fields.map((f): Change => ["field", f, null])];
     return { ref: key, seq: tx.event("revoke", "grants", old.pk, key, changes) };
   }
 
@@ -3044,6 +3074,67 @@ export class BoardStore {
     return { ref: q.ref, seq, told: this.notify(tx, p, q, seq, said, lines, tx.caller) };
   }
 
+  /**
+   * Casper's answer or done mark by voice (ADR 0023 §3, §4), from a tools name with the right: write-once, and only to the
+   * question as it was read back to him. What its program must tell apart is a result; a missing right is an error.
+   */
+  private answerByVoice(tx: Tx, op: Op<"answer_by_voice">): VoiceAnswerResult {
+    const through = voiceOnly(tx.caller);
+    const p = tx.project(this.project(op.project));
+    this.rules.requireRead(tx.caller, p);
+    this.rules.requireFlag(tx.caller, p, "answers");
+    const q = this.sql.exec<QuestionRow>("SELECT * FROM questions WHERE project = ? AND ref = ?", p.pk, op.ref).toArray()[0];
+    if (!q) return { outcome: "unknown_ref", ref: null, seq: this.lastSeq(), repeated: false };
+    const refused = (outcome: "changed" | "already_answered" | "withdrawn" | "unknown_option"): VoiceAnswerResult => ({
+      outcome,
+      ref: q.ref,
+      seq: this.lastSeq(),
+      question: this.questionRecord(q.pk),
+      repeated: false,
+    });
+    if (q.state !== "open") return refused(q.state === "withdrawn" ? "withdrawn" : "already_answered");
+    if (this.versionOf(q.pk) !== op.version) return refused("changed");
+    const option = op.key === undefined ? null : this.sql.exec<{ text: string }>("SELECT text FROM question_options WHERE question = ? AND key = ?", q.pk, op.key).toArray()[0];
+    if (option === undefined) return refused("unknown_option");
+    const state = q.kind === "action" ? "done" : "answered";
+    this.sql.exec(
+      "UPDATE questions SET state = ?, answer_key = ?, answer_words = ?, answered_by = ?, answered_at = ?, answered_via = 'conversation', voice_through = ? WHERE pk = ?",
+      state,
+      op.key ?? null,
+      op.words,
+      tx.who,
+      tx.at,
+      through,
+      q.pk,
+    );
+    const changes: Change[] = [["state", "open", state], ["answer_key", null, op.key], ["answer_words", null, op.words], ["answered_via", null, "voice"], ["voice_through", null, through]];
+    const seq = tx.event("answer_by_voice", "questions", q.pk, q.ref, changes);
+    const lines = [`Casper ${state === "done" ? `marked ${q.ref} done` : `answered ${q.ref}`} (${p.key}), by voice, through ${through}: ${q.text}`];
+    if (option) lines.push(`Option ${op.key}: ${option.text}`);
+    lines.push(`His words: ${op.words}`);
+    const said = { state, key: op.key ?? null, option: option?.text ?? null, words: op.words, via: "voice", through } as const;
+    return {
+      outcome: "recorded",
+      ref: q.ref,
+      seq,
+      recorded: { project: p.key, ref: q.ref, kind: q.kind, key: said.key, option: said.option, words: op.words, at: tx.at, via: "voice", through, by: tx.who },
+      undo_until: new Date(Date.parse(tx.at) + VOICE_UNDO_MS).toISOString(),
+      repeated: false,
+      stands: true,
+      told: this.notify(tx, p, q, seq, said, lines),
+    };
+  }
+
+  /** A question's version (ADR 0023 §3): the newest event on it that isn't a keep; 0 for one that came over without events. */
+  private versionOf(question: number): number {
+    return this.sql.exec<{ seq: number | null }>("SELECT max(seq) AS seq FROM events WHERE tbl = 'questions' AND pk = ? AND op != 'keep'", question).one().seq ?? 0;
+  }
+
+  /** The event that last answered a question, or undid its answer. */
+  private lastWord(question: number): number | null {
+    return this.sql.exec<{ seq: number | null }>(`SELECT max(seq) AS seq FROM events WHERE tbl = 'questions' AND pk = ? AND op IN (${ANSWER_OPS})`, question).one().seq;
+  }
+
   /** Casper's answer from the dashboard (§7): write-once, the owner's alone, and the lead hears it. */
   private answerQuestion(tx: Tx, op: Op<"answer_question">): BoardWritten & BoardTold {
     ownerOnly(tx.caller, "Answering a question");
@@ -3112,13 +3203,7 @@ export class BoardStore {
       throw new BoardError("invalid", `Event ${op.seq} is a ${e.op}: undo takes back only Casper's answer or done mark, a feature's release or a release's close, from the dashboard`);
     }
     const q = this.questionRow(e.pk!);
-    const last = this.sql
-      .exec<{ seq: number }>(
-        "SELECT max(seq) AS seq FROM events WHERE tbl = 'questions' AND pk = ? AND op IN ('answer_question', 'mark_done', 'record_answer', 'undo')",
-        q.pk,
-      )
-      .one().seq;
-    if (q.state === "open" || last !== e.seq) throw new BoardError("conflict", `Event ${op.seq} on ${q.ref} is undone already`);
+    if (q.state === "open" || this.lastWord(q.pk) !== e.seq) throw new BoardError("conflict", `Event ${op.seq} on ${q.ref} is undone already`);
     if (Date.parse(tx.at) - Date.parse(e.at) > UNDO_MS) {
       throw new BoardError("conflict", `Too late to undo ${q.ref}'s answer: Undo lasts two minutes; ask the lead to reopen it`);
     }
@@ -3255,6 +3340,7 @@ export class BoardStore {
       // Never the owner's email: he is "owner" in a message.
       by: tx.caller.kind === "owner" ? "owner" : tx.who,
       via: said.via,
+      ...(said.through === undefined ? {} : { through: said.through }),
       asked_by: address(q.asked_by),
       lead: address(p.lead),
       holds: { items, sessions, releases },
@@ -3872,6 +3958,7 @@ export class BoardStore {
         answered_by: string | null;
         answered_at: string | null;
         answered_via: "dashboard" | "conversation" | null;
+        voice_through: string | null;
         created_at: string;
         urgent: number;
       }>("SELECT * FROM questions WHERE pk = ?", pk)
@@ -3904,8 +3991,9 @@ export class BoardStore {
       answer:
         q.answered_at === null
           ? null
-          : { key: q.answer_key, words: q.answer_words, by: q.answered_by ?? "", at: q.answered_at, via: q.answered_via ?? "conversation" },
+          : { key: q.answer_key, words: q.answer_words, by: q.answered_by ?? "", at: q.answered_at, ...(q.voice_through === null ? { via: q.answered_via ?? "conversation" } : { via: "voice", through: q.voice_through }) },
       created_at: q.created_at,
+      version: this.versionOf(pk),
     };
   }
 
@@ -4045,7 +4133,9 @@ interface Said {
   key: string | null;
   option: string | null;
   words: string | null;
-  via: "dashboard" | "conversation";
+  via: "dashboard" | "conversation" | "voice";
+  /** Whom he spoke to, with `via: "voice"`. */
+  through?: string;
 }
 
 /**
@@ -4179,6 +4269,12 @@ function shown(v: Value): string | null {
 /** An answered, done or withdrawn question or action stays as it is (BOB-119). */
 function notOpen(ref: string, state: string): BoardError {
   return new BoardError("conflict", `not_open: ${ref} is ${state}; an answered or closed question isn't edited: ask a new one that names it`);
+}
+
+/** Whom a tools name runs BobNet's tools for; any other caller, the owner too, is refused: his answer by voice is only its to record (ADR 0023 §3). */
+function voiceOnly(caller: BoardCaller): string {
+  if (caller.kind !== "agent" || !caller.tools_for) throw new BoardError("forbidden", "An answer by voice is recorded only by a name that runs BobNet's tools for the agent he spoke to");
+  return caller.tools_for;
 }
 
 function ownerOnly(caller: BoardCaller, what: string): void {

@@ -99,9 +99,11 @@ and its close: `need`, `minors_fixed`, `summary`, `handoff_path`, `handoff_text`
 ### A question or action
 
 Its text and context, who asked it and in which session, `needed_before` (`{item}`, `{release}` or
-`{text}`), its state and answer, `options` in their order, and `holds` (`{item}` or `{session}`).
+`{text}`), its state and answer (`voice_through`: whom he spoke to, for an answer by voice, whose
+`answered_via` is `conversation`; ADR 0023 §4), `options` in their order, and `holds` (`{item}` or `{session}`).
 `urgent` is its asker's mark, and `holds_releases` the refs of the releases it holds (ADR 0022 §4). A
-document from before them has neither: the ask imports as not urgent, holding no release.
+document from before them has neither: the ask imports as not urgent, holding no release. One without
+`voice_through` imports as an answer not given by voice.
 
 ### A run
 
@@ -118,7 +120,8 @@ session it ran for, and `tasks`.
 ### A rule
 
 `agent`, `laptop`, `role`, `read`, `items`, `fields` (sorted), `sessions`, `questions`, `admin`
-(ADR 0001 §5).
+(ADR 0001 §5), and `answers`, whether it may answer for Casper by voice (ADR 0023 §4); a document
+without it imports as no.
 
 ### An event
 

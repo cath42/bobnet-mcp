@@ -376,6 +376,8 @@ export const BoardOp = z.discriminatedUnion("op", [
     sessions: z.boolean().default(false),
     questions: z.boolean().default(false),
     admin: z.boolean().default(false),
+    /** Answer for Casper by voice (ADR 0023 §4); left out, a rule keeps what it has, and a new one has it not. */
+    answers: z.boolean().optional(),
   }),
   z.object({ op: z.literal("revoke"), project: z.union([ProjectKey, z.literal("*")]), agent: name, laptop: laptop.default("*") }),
   /** Anyone's capture into the triage list (§12): `capture_id` is made where it was captured, so a second send stores nothing. */
@@ -477,6 +479,19 @@ export const BoardOp = z.discriminatedUnion("op", [
     ref: QuestionRef,
     key: z.string().trim().min(1).max(20).optional(),
     words: z.string().trim().min(1).max(4000),
+  }),
+  /**
+   * Casper's answer or done mark as he spoke it (ADR 0023 §3): from a name that runs BobNet's tools for a voice agent, and
+   * nobody else, with the `answers` right. `version` is the question's as it was read back to him; another one now writes
+   * nothing. What code must tell apart is the result's `outcome`, never an error.
+   */
+  z.object({
+    op: z.literal("answer_by_voice"),
+    ...project,
+    ref: QuestionRef,
+    key: z.string().trim().min(1).max(20).optional(),
+    words: z.string().trim().min(1).max(4000),
+    version: z.number().int().nonnegative(),
   }),
   /** Casper's answer from the dashboard (§7): an option's key, his words verbatim, or both. Write-once, the owner's alone. */
   z.object({
@@ -1031,8 +1046,11 @@ export interface QuestionRecord {
   holds_releases?: string[];
   urgent?: boolean;
   state: "open" | "answered" | "done" | "withdrawn";
-  answer: { key: string | null; words: string | null; by: string; at: string; via: "dashboard" | "conversation" } | null;
+  /** `through`: whom he spoke to, set with `via: "voice"` only (ADR 0023 §4). */
+  answer: { key: string | null; words: string | null; by: string; at: string; via: "dashboard" | "conversation" | "voice"; through?: string } | null;
   created_at: string;
+  /** The newest event on it that isn't a keep (ADR 0023 §3), 0 for one imported without any; an older broker sends none. */
+  version?: number;
 }
 
 export interface BoardEvent {
@@ -1057,6 +1075,8 @@ export interface GrantRecord {
   sessions: boolean;
   questions: boolean;
   admin: boolean;
+  /** Answers for Casper by voice (ADR 0023 §4); an older broker sends none. */
+  answers?: boolean;
 }
 
 /** What a project's status page shows over a span (ADR 0005 §2): derived on read, never stored. */
@@ -1341,6 +1361,34 @@ export interface BoardTold {
   supervisor?: string | null;
 }
 
+/**
+ * What `answer_by_voice` answers (ADR 0023 §3). `recorded`: what was written, as it was written, and until when he may undo it.
+ * Else nothing was: `question` is as it is now. A repeat under the same operation key gives the first result, a refusal's too,
+ * with `repeated`; `stands` then says whether the answer is still the last word on the question. `id_reused`: the key was
+ * sent before with something else.
+ */
+export type VoiceAnswerResult = BoardWritten &
+  (
+    | (BoardTold & { outcome: "recorded"; recorded: VoiceAnswer; undo_until: string; repeated: boolean; stands: boolean })
+    | { outcome: "changed" | "already_answered" | "withdrawn" | "unknown_option"; question: QuestionRecord; repeated: boolean }
+    | { outcome: "unknown_ref"; repeated: boolean }
+    | { outcome: "id_reused" }
+  );
+
+/** An answer as `answer_by_voice` wrote it: `option` is the text of `key` as it read then, `by` the tools name. */
+export interface VoiceAnswer {
+  project: string;
+  ref: string;
+  kind: "question" | "action";
+  key: string | null;
+  option: string | null;
+  words: string;
+  at: string;
+  via: "voice";
+  through: string;
+  by: string;
+}
+
 export interface BoardResults {
   projects: { projects: ProjectRecord[] };
   list: { releases?: ReleaseRecord[]; items?: ItemSummary[]; total: number; cursor: string | null };
@@ -1385,6 +1433,7 @@ export interface BoardResults {
   supervisor_ask: BoardWritten & { existing: boolean };
   edit_question: BoardWritten;
   record_answer: BoardWritten & BoardTold;
+  answer_by_voice: VoiceAnswerResult;
   answer_question: BoardWritten & BoardTold;
   mark_done: BoardWritten & BoardTold;
   undo: BoardWritten & BoardTold;

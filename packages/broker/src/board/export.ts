@@ -122,6 +122,7 @@ export function exportBoard(sql: SqlStorage, by: Reader, source: string | null =
       sessions: bool(g["sessions"]),
       questions: bool(g["questions"]),
       admin: bool(g["admin"]),
+      answers: bool(g["answers"]),
     }));
 
   /** A feature's session plan (ADR 0022 §1); null with none. */
@@ -268,6 +269,7 @@ export function exportBoard(sql: SqlStorage, by: Reader, source: string | null =
         answered_by: str(q["answered_by"]),
         answered_at: str(q["answered_at"]),
         answered_via: q["answered_via"] as "dashboard" | "conversation" | null,
+        voice_through: str(q["voice_through"]),
         created_at: q["created_at"] as string,
         options: all<Row>("SELECT * FROM question_options WHERE question = ? ORDER BY ord", q["pk"]).map((o) => ({ key: o["key"] as string, text: o["text"] as string, recommended: bool(o["recommended"]) })),
         holds: all<Rows<{ item: number | null; session: number | null }>>("SELECT item, session FROM question_holds WHERE question = ? ORDER BY rowid", q["pk"]).map((h) =>
@@ -642,8 +644,8 @@ function importProject(sql: SqlStorage, p: ProjectRows, doc: BoardRows, at: stri
     const pk = sql
       .exec<{ pk: number }>(
         `INSERT INTO questions (project, ref, kind, text, context, asked_by, session, needed_before_item, needed_before_release, needed_before_text, state,
-                                answer_key, answer_words, answered_by, answered_at, answered_via, created_at, ask_key, urgent)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING pk`,
+                                answer_key, answer_words, answered_by, answered_at, answered_via, created_at, ask_key, urgent, voice_through)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING pk`,
         project,
         q.ref,
         q.kind,
@@ -663,6 +665,7 @@ function importProject(sql: SqlStorage, p: ProjectRows, doc: BoardRows, at: stri
         q.created_at,
         q.ask_key ?? null,
         q.urgent ? 1 : 0,
+        q.voice_through ?? null,
       )
       .one().pk;
     questionPk.set(q.ref, pk);
@@ -824,7 +827,7 @@ function insertGrants(sql: SqlStorage, project: number | null, grants: Iterable<
   for (const g of grants) {
     const pk = sql
       .exec<{ pk: number }>(
-        "INSERT INTO grants (project, agent, laptop, role, read, items, sessions, questions, admin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING pk",
+        "INSERT INTO grants (project, agent, laptop, role, read, items, sessions, questions, admin, answers) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING pk",
         project,
         g.agent,
         g.laptop,
@@ -834,6 +837,7 @@ function insertGrants(sql: SqlStorage, project: number | null, grants: Iterable<
         g.sessions ? 1 : 0,
         g.questions ? 1 : 0,
         g.admin ? 1 : 0,
+        g.answers ? 1 : 0,
       )
       .one().pk;
     for (const f of new Set(g.fields)) sql.exec("INSERT INTO grant_fields (grant_pk, field) VALUES (?, ?)", pk, f);

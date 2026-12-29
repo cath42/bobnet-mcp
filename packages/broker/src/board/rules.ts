@@ -15,6 +15,7 @@ interface GrantRow {
   sessions: number;
   questions: number;
   admin: number;
+  answers: number;
   fields: string | null;
   [k: string]: SqlStorageValue;
 }
@@ -36,7 +37,7 @@ const SAYS: Record<GrantField, string> = {
   release: "organize releases (the 'release' field)",
 };
 
-const FLAGS = { sessions: "plan or close sessions", questions: "ask Casper or record his answers", admin: "change the rules" } as const;
+const FLAGS = { sessions: "plan or close sessions", questions: "ask Casper or record his answers", admin: "change the rules", answers: "answer for Casper by voice" } as const;
 export type Flag = keyof typeof FLAGS;
 
 export class Rules {

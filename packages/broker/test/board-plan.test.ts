@@ -286,6 +286,8 @@ describe("board migration 13: session_plans, planned_sessions, questions.urgent,
     await ok(picard, { op: "ask", ...p, text: "Which blue?" });
     await ok(owner, { op: "answer_question", ...p, ref: "Q-2", words: "Navy" });
     const NEW = ["session_plans", "planned_sessions", "question_releases"];
+    // The columns that came with 13 and, after it, with 14.
+    const LATER: Record<string, string[]> = { questions: ["urgent", "voice_through"], grants: ["answers"] };
 
     const { before, after, version } = await runInDurableObject(board(), (_, state) => {
       const sql = state.storage.sql;
@@ -301,17 +303,20 @@ describe("board migration 13: session_plans, planned_sessions, questions.urgent,
         for (const [table, list] of Object.entries(rows)) {
           if (table === "meta" || NEW.includes(table)) continue;
           for (const r of list) {
-            const cols = Object.keys(r).filter((c) => !(table === "questions" && c === "urgent"));
+            const cols = Object.keys(r).filter((c) => !LATER[table]?.includes(c));
             sql.exec(`INSERT INTO ${table} (${cols.map((c) => `"${c}"`).join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`, ...cols.map((c) => r[c]!));
           }
         }
         const before = dump();
         expect(before["questions"]![0]).not.toHaveProperty("urgent");
         expect(tables()).not.toContain("session_plans");
-        // The Board's own start: only 13 is left to run. A second start runs nothing.
+        // The Board's own start at 13: only 13 is left to run. A second start runs nothing.
+        migrate(sql, BOARD_MIGRATIONS.slice(0, 13));
+        migrate(sql, BOARD_MIGRATIONS.slice(0, 13));
+        const at13 = { before, after: dump(), version: sql.exec<{ value: string }>("SELECT value FROM meta WHERE key = 'schema_version'").one().value };
+        // The rest, for the operations below.
         migrate(sql, BOARD_MIGRATIONS);
-        migrate(sql, BOARD_MIGRATIONS);
-        return { before, after: dump(), version: sql.exec<{ value: string }>("SELECT value FROM meta WHERE key = 'schema_version'").one().value };
+        return at13;
       });
     });
     expect(version).toBe("13");

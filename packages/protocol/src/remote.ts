@@ -239,7 +239,8 @@ const HeldSession = z.looseObject({ feature: z.string(), kind: z.string(), label
 /**
  * An answer's event (ADR 0009 §3): from the board (`BobNet@board`), to the supervisor that runs its
  * project, which tells its orchestrator (§4). `by` is "owner" for Casper's answer on the dashboard,
- * else the recorder's address; `key` and `words` are what was withdrawn when `state` is withdrawn.
+ * else the recorder's address; `via` is "dashboard", "conversation" or "voice", the last with `through`, whom he spoke to
+ * (ADR 0023 §4); `key` and `words` are what was withdrawn when `state` is withdrawn.
  * `holds.releases` is absent from an older board (ADR 0022 §4). `still_held`: the other open questions
  * that hold the items and sessions this one holds, never its releases. An older supervisor's
  * RemoteEvent refuses it (an unknown event), and it is dropped.
@@ -257,6 +258,7 @@ export const BoardAnswerEvent = z.looseObject({
   words: z.string().nullable(),
   by: z.string().min(1),
   via: z.string().nullable(),
+  through: z.string().optional(),
   asked_by: z.string().nullable(),
   holds: z.looseObject({ items: z.array(z.string()), sessions: z.array(HeldSession), releases: z.array(z.string()).optional() }),
   still_held: z.array(z.looseObject({ item: z.string().optional(), session: HeldSession.optional(), by: z.array(z.string()) })),

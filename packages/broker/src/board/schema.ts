@@ -624,4 +624,10 @@ export const BOARD_MIGRATIONS: readonly string[] = [
     FOREIGN KEY (project, release) REFERENCES releases (project, pk)
   );
   `,
+  // 14: Casper's answers by voice (ADR 0023 §4). The right to make them, no by default; and whom he spoke to, null for
+  // every other answer. Such an answer's `answered_via` is 'conversation', which an older reader sees.
+  `
+  ALTER TABLE grants ADD COLUMN answers INTEGER NOT NULL DEFAULT 0 CHECK (answers IN (0, 1));
+  ALTER TABLE questions ADD COLUMN voice_through TEXT CHECK (length(voice_through) > 0);
+  `,
 ];

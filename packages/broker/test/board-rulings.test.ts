@@ -41,6 +41,8 @@ describe("board migration 12: grant items any_open_feature (Riker's close of ano
       const fields = () => sql.exec("SELECT grant_pk, field FROM grant_fields ORDER BY grant_pk, field").toArray();
       const before = { rows: rows(), fields: fields(), seq: sql.exec<{ seq: number }>("SELECT seq FROM sqlite_sequence WHERE name = 'grants'").one().seq };
       sql.exec(BOARD_MIGRATIONS[11]!);
+      // Migration 14's column, which the older table drops.
+      sql.exec("ALTER TABLE grants ADD COLUMN answers INTEGER NOT NULL DEFAULT 0");
       const after = { rows: rows(), fields: fields(), seq: sql.exec<{ seq: number }>("SELECT seq FROM sqlite_sequence WHERE name = 'grants'").one().seq };
       const tables = sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'grant%' ORDER BY name").toArray().map((r) => r["name"]);
       const fk = sql.exec("SELECT \"table\" FROM pragma_foreign_key_list('grant_fields')").toArray().map((r) => r["table"]);
