@@ -44,3 +44,9 @@ Mario read all the source: no findings. Peach accepted all four on their tests: 
 BOB-456, "Flip poe between machines", is release R13, approved by Casper (Q-46: "46 yes appeoved"; Q-47: poe's rights are the same on any machine).
 Its design must start by Friday 8 January 2027; if R11 isn't finished then, R11 pauses and R13 goes first. Requirements: product/requirements/poe-flip.md.
 From 2026-12-28 22:28 CST BobNet's workers run on claude-fable-5-2 (Casper, via poe).
+
+## A land that failed by the clock
+
+The land of this file failed on ubu1 at 00:01 CST on 29 December, on one dashboard test (`test-ui/project.test.ts`, "the weigh switch…"): it builds its data
+from the real clock, and a running worker's tokens from before local midnight aren't today's, so its totals differ in the first half hour of a day.
+Nothing in build B caused it. Luigi fixes the test in a land of its own; this file landed after 08:00, when the test passes again.
