@@ -1,8 +1,20 @@
 # 14. Flip poe between machines (BOB-456)
 
-**State:** Draft. Release R13 "R4.3 Flip poe between machines", proposed; its scope and place wait for
-Casper: Q-46 (scope and place) and Q-47 (what poe on ubu2 may do). No design or build before he has
-answered. The criteria live on the board (BOB-456).
+**State:** Draft, approved. Release R13 "R4.3 Flip poe between machines": Casper approved its scope and
+place on 2026-12-28 (Q-46, below). Nothing starts before the design session is opened. The criteria live
+on the board (BOB-456).
+
+## Casper's answers (2026-12-28, about 22:30 CST, to poe; recorded verbatim on the board by Mario)
+
+- **Q-46, scope and place, option A:** "46 yes appeoved". This scope, in a release of its own after MCP for
+  Guppy (R11). If R11 isn't finished by Friday 8 January, R11 pauses and this goes first, so that the
+  trip is covered.
+- **Q-47, what poe on ubu2 may do, no option taken; he rejected the question:** "47 the question makes no
+  sense, its Poe his access and authorization is the same no matter what machine he runs on".
+  poe's reading, passed on with it: poe's rights go with poe, not with the machine, as a standing rule.
+  That only one poe is live at a time is already in Q-46's approved scope.
+  **Don't ask him about rights per machine again.** Only a real security choice that the design finds
+  goes to him.
 
 **Who needs it:** Casper, on 2026-12-28 at 22:20 CST, to poe:
 
@@ -23,7 +35,7 @@ on the real machines.
 - poe in the cloud (Casper's call).
 - An automatic flip. Casper starts each one: a Mac that is only asleep would otherwise lose poe.
 - Moving a project's team to ubu2. Helix, BobNet, Vitals and Guppy run on mbp-1, so they stand still
-  while it is off, wherever poe is. The question to Casper says so.
+  while it is off, wherever poe is. Q-46 said so, and he approved it.
 - Flipping by voice through Guppy, which itself runs on mbp-1.
 - Setting up ubu2, which is Casper's (below).
 
@@ -37,8 +49,11 @@ on the real machines.
 | poe may start a lead on another machine without Casper's hands | Casper, 2026-12-13: "You can spawn a supervisor on ubu1 without me doing it for you" (BOB-349) |
 | `supervisor.yaml` is poe's, but for the keys that touch security | Casper, 2026-11-22; ADR 0021 |
 | No file reads between machines: poe talks to the agents there | Casper, Q-7, 2026-11-16 |
+| poe's access and authorization are the same on whatever machine it runs | Casper, Q-47, 2026-12-28 |
+| This scope; one live poe; R11 pauses on 8 January if it isn't finished | Casper, Q-46 (A), 2026-12-28 |
 
-These were given for poe on mbp-1. Whether a poe on ubu2 gets the same is new, and asked.
+The earlier rulings were given for poe on mbp-1. By Q-47 they hold for poe on ubu2 as well, with the same
+limits.
 
 ## What the December stand-in on ubu1 showed (13 and 14 December, poe's log)
 
@@ -62,8 +77,9 @@ These were given for poe on mbp-1. Whether a poe on ubu2 gets the same is new, a
 
 1. **Which poe is live, and who keeps that.** A mbp-1 that runs but is cut off from BobNet can't be told.
    What may its poe still do there?
-2. **Security: what the other machines check** before they obey a poe on ubu2, and what a stolen or
-   broken-into ubu2 could do. The design brings Casper anything that is his to decide.
+2. **Security: how the other machines know** that it is poe, and the live one, whatever machine it runs
+   on, and what a stolen or broken-into ubu2 could do. Whether poe on ubu2 has poe's rights is settled
+   (Q-47): it has. The design brings Casper only a real security choice, never rights per machine.
 3. **poe's address.** Leads write to `poe@mbp-1`; poe's admin rule on the board is bound to mbp-1; and
    Guppy's requests go to `poe@mbp-1` by a broker setting that changes only with a deploy (ADR 0023 §9).
 4. **Work the old poe started.** ADR 0007 §8 has no takeover: a worker answers only to the supervisor that
@@ -85,7 +101,7 @@ BOB-334, BOB-349 and BOB-354 (tell poe after a crash) touch this; the design say
 | By | What | Who |
 |---|---|---|
 | Fri 8 January | ubu2 set up: logins, its BobNet credential, a supervisor that is online; it stays on and online at home | Casper |
-| Fri 8 January | The design starts, at the latest | Mario |
+| Fri 8 January | The design starts, at the latest; better Mon 4 January | Mario |
 | Thu 14 January | Built and reviewed | Mario |
 | Fri 15 January | Live on all three machines, with Casper's hand edits | poe, Casper |
 | Sat 16 January | First rehearsal, mbp-1 really off | Casper, poe |
@@ -98,6 +114,6 @@ weeks is the live part: BOB-190's builds ended on 30 November and its real check
 ubu1 was set up; BOB-158's real use came 20 days after its build. So the live part gets five days here, with
 room for one failed rehearsal. A start on Monday 4 January would leave room for a second one.
 
-**The risk.** R11 can't close before Guppy's side is built, since its criteria ask for spoken checks through
-Guppy. If it is still open on 8 January, this release misses its date unless Casper lets it go first.
-That is in the question to him.
+**The risk, and his ruling.** R11 can't close before Guppy's side is built, since its criteria ask for
+spoken checks through Guppy. If it is still open on 8 January, R11 pauses and this release goes first
+(Q-46, A).
