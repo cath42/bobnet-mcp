@@ -56,6 +56,11 @@ const NOTICE_RETRY_MS = 60_000;
 /** The writes that leave a notice (ADR 0009 §1): what the board says of whom it told is the broker's to fill in. */
 const NOTICE_OPS = new Set(["answer_question", "mark_done", "record_answer", "undo"]);
 
+/** What the broker takes from a name that only runs BobNet's tools (ADR 0023 §2), whatever its rule says: these frames, */
+const TOOLS_FRAMES: ReadonlySet<ClientFrame["t"]> = new Set(["ack", "board_op"]);
+/** and of the board's operations these. */
+const TOOLS_BOARD_OPS: ReadonlySet<BoardOpName> = new Set(BOARD_READS);
+
 interface Conn {
   connId: string;
   identity: Identity;
@@ -77,6 +82,7 @@ interface PeerRow {
   last_seen: string;
   instance: string | null;
   client: string | null;
+  tools_for: string | null;
   [k: string]: SqlStorageValue;
 }
 
@@ -157,6 +163,7 @@ export class Broker extends DurableObject<Env> {
       }
       const parsed = ClientFrame.safeParse(raw);
       if (!parsed.success) throw new FrameError("bad_frame", parsed.error.issues[0]?.message ?? "Invalid frame");
+      this.checkTools(conn, parsed.data);
       if (parsed.data.t === "board_op") await this.boardOp(conn, parsed.data);
       else this.dispatch(ws, conn, parsed.data);
     } catch (err) {
@@ -230,12 +237,23 @@ export class Broker extends DurableObject<Env> {
     }
   }
 
+  /** The one check of what a tools name may send (ADR 0023 §2); one this connection doesn't host is its handler's to refuse. */
+  private checkTools(conn: Conn, frame: ClientFrame): void {
+    if (conn.identity.kind !== "laptop" || !("as" in frame) || frame.as === undefined) return;
+    const peer = this.peer(addressKey({ name: frame.as, laptop: conn.identity.laptop }));
+    if (!peer?.tools_for || peer.conn_id !== conn.connId) return;
+    if (frame.t === "board_op" ? TOOLS_BOARD_OPS.has(frame.op.op) : TOOLS_FRAMES.has(frame.t)) return;
+    const what = frame.t === "board_op" ? `the board operation ${frame.op.op}` : frame.t;
+    throw new FrameError("forbidden", `${formatAddress(peer)} only runs BobNet's tools for ${peer.tools_for}: ${what} isn't taken from it, whatever its rule says`);
+  }
+
   private register(
     ws: WebSocket,
     conn: Conn,
     frame: Extract<ClientFrame, { t: "register" }>,
   ): void {
     if (conn.identity.kind !== "laptop") throw new FrameError("forbidden", "Only laptops host peers");
+    if (frame.tools_for !== undefined && frame.supervisor) throw new FrameError("bad_frame", "A supervisor's name can't be one that only runs tools (tools_for)");
     const laptop = conn.identity.laptop;
     const key = addressKey({ name: frame.name, laptop });
     const existing = this.peer(key);
@@ -264,22 +282,23 @@ export class Broker extends DurableObject<Env> {
 
     const peer = this.sql
       .exec<PeerRow>(
-        `INSERT INTO peers (key, name, laptop, team, purpose, expertise, status, conn_id, last_seen, instance, client)
-         VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)
+        `INSERT INTO peers (key, name, laptop, team, purpose, expertise, status, conn_id, last_seen, instance, client, tools_for)
+         VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)
          ON CONFLICT (key) DO UPDATE SET name = excluded.name, team = excluded.team, purpose = excluded.purpose,
            expertise = excluded.expertise, conn_id = excluded.conn_id, last_seen = excluded.last_seen,
-           instance = excluded.instance, client = excluded.client
+           instance = excluded.instance, client = excluded.client, tools_for = excluded.tools_for
          RETURNING *`,
         key,
         frame.name,
         laptop,
         frame.team ?? null,
-        frame.purpose ?? null,
+        frame.tools_for !== undefined ? toolsPurpose(frame.tools_for) : (frame.purpose ?? null),
         JSON.stringify(frame.expertise ?? []),
         conn.connId,
         new Date().toISOString(),
         frame.instance ?? null,
         frame.client ? JSON.stringify(frame.client) : null,
+        frame.tools_for ?? null,
       )
       .one();
 
@@ -298,9 +317,11 @@ export class Broker extends DurableObject<Env> {
     if (!wasOnline) this.presence("joined", peer);
     this.audit(conn, "register", { peer: key, team: peer.team });
 
+    // What waited for the name from before it was a tools name is not for it.
+    if (peer.tools_for !== null && existing?.tools_for == null) this.sql.exec("DELETE FROM deliveries WHERE to_key = ?", key);
     const pending = this.pendingFor(key);
     // The ok goes first so the client knows the address before deliveries arrive.
-    this.ok(ws, frame.rid, { address: formatAddress(peer), queued: pending.length } satisfies Results["register"]);
+    this.ok(ws, frame.rid, { address: formatAddress(peer), queued: pending.length, ...(peer.tools_for !== null ? { tools_for: peer.tools_for, purpose: toolsPurpose(peer.tools_for) } : {}) } satisfies Results["register"]);
     for (const msg of pending) this.send(ws, { t: "deliver", to: formatAddress(peer), wake: wakes(msg), msg });
     // A notice the last drain couldn't send goes now, to its supervisor among others (ADR 0009 §1).
     if (frame.supervisor) this.ctx.waitUntil(this.drainSafely());
@@ -328,6 +349,7 @@ export class Broker extends DurableObject<Env> {
       else unknown.push(raw);
     }
     if (unknown.length > 0) throw new FrameError("unknown_peer", `No such peer: ${unknown.join(", ")}`);
+    for (const r of recipients) if (r.tools_for !== null) throw new FrameError("unknown_peer", `${formatAddress(r)} runs BobNet's tools for ${r.tools_for} and takes no messages`);
     if (frame.in_reply_to !== undefined && !this.messageExists(frame.in_reply_to)) {
       throw new FrameError("unknown_message", `No message ${frame.in_reply_to}`);
     }
@@ -357,8 +379,8 @@ export class Broker extends DurableObject<Env> {
 
     const recipients =
       frame.scope === "team"
-        ? this.sql.exec<PeerRow>("SELECT * FROM peers WHERE team = ? AND key != ?", sender.team, sender.key).toArray()
-        : this.sql.exec<PeerRow>("SELECT * FROM peers WHERE key != ?", sender.key).toArray();
+        ? this.sql.exec<PeerRow>("SELECT * FROM peers WHERE team = ? AND key != ? AND tools_for IS NULL", sender.team, sender.key).toArray()
+        : this.sql.exec<PeerRow>("SELECT * FROM peers WHERE key != ? AND tools_for IS NULL", sender.key).toArray();
 
     const msg = this.store(sender, "broadcast", recipients, {
       body: frame.body,
@@ -528,7 +550,10 @@ export class Broker extends DurableObject<Env> {
       if (!addr || addr.laptop.toLowerCase() === BOARD_SENDER.laptop) continue;
       const key = addressKey(addr);
       if (recipients.some((r) => r.key === key)) continue;
-      recipients.push(this.peer(key) ?? { key, name: addr.name, laptop: addr.laptop, conn_id: null });
+      const peer = this.peer(key);
+      // A tools name takes no messages, the board's neither (ADR 0023 §2).
+      if (peer?.tools_for) continue;
+      recipients.push(peer ?? { key, name: addr.name, laptop: addr.laptop, conn_id: null });
     }
     return recipients;
   }
@@ -567,7 +592,7 @@ export class Broker extends DurableObject<Env> {
     const pinned = this.supervisorOf(peer.laptop);
     const sup = pinned === undefined ? undefined : this.peer(addressKey({ name: pinned, laptop: peer.laptop }));
     const supervisor = sup !== undefined && sup.conn_id === conn.connId;
-    if (!supervisor) return { kind: "agent", name: peer.name, laptop: peer.laptop, supervisor, ctx: null };
+    if (!supervisor) return { kind: "agent", name: peer.name, laptop: peer.laptop, supervisor, ctx: null, ...(peer.tools_for !== null ? { tools_for: peer.tools_for } : {}) };
     const serves = this.sql.exec<{ projects: string | null }>("SELECT projects FROM laptop_supervisors WHERE laptop = ?", peer.laptop).toArray()[0]?.projects;
     return { kind: "agent", name: peer.name, laptop: peer.laptop, supervisor, ctx: frame.ctx ?? null, serves: serves ? (JSON.parse(serves) as string[]) : [] };
   }
@@ -838,18 +863,21 @@ export class Broker extends DurableObject<Env> {
       online: p.conn_id !== null && this.isLive(p.conn_id),
       last_seen: p.last_seen,
       client: p.client ? (JSON.parse(p.client) as ClientInfo) : null,
+      ...(p.tools_for !== null ? { tools_for: p.tools_for } : {}),
     };
   }
 
   /**
    * Tells every other connection about a peer's change. A connection hears it
    * if it hosts a peer on the same team or a peer with no team, and owner
-   * connections hear everything.
+   * connections hear everything. A tools name is no agent's business: only the owners hear of it, and
+   * it hears of nobody (ADR 0023 §2).
    */
   private presence(event: "joined" | "left" | "status", subject: PeerRow): void {
     const frame: ServerFrame = { t: "presence", event, peer: this.info(subject) };
     const listeners = new Set<string>();
-    for (const p of this.sql.exec<PeerRow>("SELECT * FROM peers WHERE conn_id IS NOT NULL AND key != ?", subject.key)) {
+    for (const p of this.sql.exec<PeerRow>("SELECT * FROM peers WHERE conn_id IS NOT NULL AND key != ? AND tools_for IS NULL", subject.key)) {
+      if (subject.tools_for !== null) break;
       if (p.team === null || p.team === subject.team) listeners.add(p.conn_id!);
     }
     for (const ws of this.ctx.getWebSockets()) {
@@ -941,6 +969,9 @@ export class Broker extends DurableObject<Env> {
     }
   }
 }
+
+/** What the peers list says of a tools name (ADR 0023 §2): the broker's words, not the client's. */
+const toolsPurpose = (toolsFor: string) => `BobNet's tools for ${toolsFor}; takes only poe's replies`;
 
 function traffic(msg: Envelope): TrafficItem {
   return { id: msg.id, type: msg.type, from: msg.from, to: msg.to, urgent: msg.urgent, at: msg.created_at };

@@ -77,6 +77,8 @@ export const PeerInfo = z.object({
   last_seen: z.string(),
   /** Null for a client too old to say; absent from a broker too old to keep it. */
   client: ClientInfo.nullable().optional(),
+  /** Whom this name runs BobNet's tools for (ADR 0023 §2): it takes no messages. Only on such a name. */
+  tools_for: z.string().optional(),
 });
 export type PeerInfo = z.infer<typeof PeerInfo>;
 
@@ -440,6 +442,11 @@ export const RegisterFrame = z.object({
   projects: z.array(z.string().regex(/^[a-z][a-z0-9-]{0,31}$/)).max(100).optional(),
   /** Which client this is. Optional: clients before it still register. */
   client: ClientInfo.optional(),
+  /**
+   * This name only runs BobNet's tools for that agent, spelled as it is to be shown (ADR 0023 §2): the
+   * broker keeps it out of messages and takes little from it. An older broker's reply doesn't repeat it.
+   */
+  tools_for: segment.optional(),
 });
 
 export const DeregisterFrame = z.object({ t: z.literal("deregister"), rid, as: segment });
@@ -606,7 +613,8 @@ export type ServerFrame =
 
 /** Results carried by `ok` frames, per request type. */
 export interface Results {
-  register: { address: string; queued: number };
+  /** `tools_for` and the `purpose` the broker gave it: only for a name registered with `tools_for`. */
+  register: { address: string; queued: number; tools_for?: string; purpose?: string };
   deregister: { address: string };
   send: { id: string; queued_for: string[]; delivered_to: string[] };
   broadcast: { id: string; recipients: number };

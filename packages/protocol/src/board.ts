@@ -107,6 +107,8 @@ export type BoardCaller =
       ctx: BoardCtx | null;
       /** The supervisor's projects on the service, as it registered them (§10); set only when `supervisor`. */
       serves?: string[];
+      /** Whom this name runs BobNet's tools for (ADR 0023 §2), as it registered; set only for such a name. */
+      tools_for?: string;
     };
 
 const NewCriterion = z.object({

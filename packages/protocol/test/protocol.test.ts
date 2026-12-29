@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { ActionResultFrame, addressKey, CleanupReport, CLIENT_FRAME_TYPES, ClientFrame, ErrorCode, findSecret, LaptopSnapshot, redactSecrets, parseRecipient, PROTOCOL_VERSION, WorkerSnapshot } from "../src/index.ts";
+import { ActionResultFrame, addressKey, CleanupReport, CLIENT_FRAME_TYPES, ClientFrame, ErrorCode, findSecret, LaptopSnapshot, redactSecrets, parseRecipient, PROTOCOL_VERSION, RegisterFrame, WorkerSnapshot } from "../src/index.ts";
 import { redactSecrets as redactSecretsBb51add } from "./fixtures/secrets-bb51add.ts";
 
 describe("parseRecipient", () => {
@@ -481,6 +481,13 @@ describe("ClientFrame", () => {
     expect(ClientFrame.parse({ t: "register", rid: "1", name: "Bob", client })).toMatchObject({ client });
     expect(ClientFrame.parse({ t: "register", rid: "1", name: "Bob" })).not.toHaveProperty("client");
     expect(ClientFrame.safeParse({ t: "register", rid: "1", name: "Bob", client: { package: "x" } }).success).toBe(false);
+  });
+  it("takes a register with or without tools_for, which an older broker drops (ADR 0023 §2)", () => {
+    const frame = { t: "register", rid: "1", name: "guppy-tools", tools_for: "Guppy" };
+    expect(ClientFrame.parse(frame)).toMatchObject({ tools_for: "Guppy" });
+    expect(ClientFrame.parse({ t: "register", rid: "1", name: "Bob" })).not.toHaveProperty("tools_for");
+    expect(ClientFrame.safeParse({ ...frame, tools_for: "two\nlines" }).success).toBe(false);
+    expect(RegisterFrame.omit({ tools_for: true }).parse(frame)).not.toHaveProperty("tools_for");
   });
   it("lists every client frame type, for the broker to tell an unknown one", () => {
     expect(CLIENT_FRAME_TYPES).toContain("register");

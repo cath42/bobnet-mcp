@@ -102,6 +102,10 @@ const MIGRATIONS: readonly string[] = [
   -- older supervisors, which then report no CI runs (ADR 0001 §10).
   ALTER TABLE laptop_supervisors ADD COLUMN projects TEXT;
   `,
+  `
+  -- Whom a name runs BobNet's tools for, as it registered (ADR 0023 §2); NULL for every other peer.
+  ALTER TABLE peers ADD COLUMN tools_for TEXT;
+  `,
 ];
 
 export function migrate(sql: SqlStorage, migrations: readonly string[] = MIGRATIONS): void {
