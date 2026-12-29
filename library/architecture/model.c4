@@ -16,6 +16,14 @@ model {
     technology 'git, Actions'
     description 'Each project\'s repo: code, docs and the library on main; its CI runs'
   }
+  guppy = external 'Guppy' {
+    technology 'Casper\'s voice agent, a project of its own, on mbp-1'
+    description 'Casper speaks to it. It starts BobNet\'s tools program, reads the boards aloud, records his spoken answers after a read-back, and passes his requests to poe; its own channel client only hears heads-ups'
+  }
+  poe = external 'poe' {
+    technology 'An interactive Claude Code agent with a channel client, admin on every project'
+    description 'Casper\'s operator: rolls releases and deploys, gives the rules. Takes his spoken requests through the tools program and replies to them (ADR 0023 §9)'
+  }
   access = external 'Cloudflare Access' {
     technology 'Zero Trust'
     description 'Who is calling: Casper\'s user JWT, a service token per laptop and per CI'
@@ -42,11 +50,11 @@ model {
       }
       network = component 'Broker object' {
         technology 'Durable Object, broker.ts'
-        description 'The roster and presence, messages and deliveries, laptop reports, owner actions to supervisors'
+        description 'The roster and presence, messages and deliveries, laptop reports, owner actions to supervisors; what a tools name may do, and whom it may ask'
       }
       board = component 'Board object' {
         technology 'Durable Object, board/'
-        description 'Every project\'s board: items, releases, sessions, questions, runs, CI, grants, the history, notices and the library cache (ADR 0001)'
+        description 'Every project\'s board: items, releases, sessions, questions and their answers (the dashboard\'s, recorded words, by voice), runs, CI, grants, the history, notices and the library cache (ADR 0001)'
       }
     }
 
@@ -107,6 +115,11 @@ model {
       description 'Puts an interactive Claude Code session on BobNet: its name, messages as channel turns, the board tools, an offline capture queue'
     }
 
+    voiceTools = container 'Tools program' {
+      technology 'Node.js, MCP server over stdio; packages/client/src/tools.ts, in the installed release'
+      description 'BobNet\'s tools for a voice agent (ADR 0023): five reads, record_answer, ask_poe and poe_replies. Joins as guppy-tools@mbp-1, a name that takes no messages, with this Mac\'s credential; no port, writes no file, ends when a newer release is current'
+    }
+
     protocol = container 'Protocol' {
       technology 'TypeScript, zod; a package linked into the others'
       description 'The wire: every frame, operation and read as a schema, and the library standard as code. Changes additively'
@@ -115,6 +128,18 @@ model {
 
   casper -> bobnet.dashboard 'follows the teams, answers, gates releases'
   casper -> access 'signs in with'
+  casper -> guppy 'asks and answers by voice'
+  guppy -> bobnet.voiceTools 'starts it; the model calls the reads, its code the answer and the requests to poe' {
+    technology 'MCP, stdio'
+  }
+  bobnet.voiceTools -> bobnet.broker.edge 'one socket, as guppy-tools: board reads, answer_by_voice, tools_ask, acks' {
+    technology 'WebSocket, Access service token'
+  }
+  bobnet.broker.network -> poe 'Casper\'s spoken request, to the one recipient its TOOLS_ASK setting names'
+  poe -> bobnet.broker.edge 'replies with in_reply_to, kept for the tools program until Guppy told him' {
+    technology 'WebSocket, its channel client'
+  }
+  bobnet.broker.network -> bobnet.voiceTools 'poe\'s replies to its own requests, nothing else'
   agent -> claude 'runs in'
   claude -> bobnet.supervisor 'calls the tools of' {
     technology 'MCP, in-process'
@@ -173,6 +198,7 @@ model {
   bobnet.broker -> bobnet.protocol 'checks every frame with'
   bobnet.supervisor -> bobnet.protocol 'checks every frame with'
   bobnet.client -> bobnet.protocol 'checks every frame with'
+  bobnet.voiceTools -> bobnet.protocol 'checks every frame with'
 }
 
 deployment {
@@ -188,6 +214,10 @@ deployment {
       instanceOf bobnet.supervisor
       instanceOf bobnet.supervisorStore
       instanceOf bobnet.client
+    }
+    node voiceMac 'mbp-1, beside Guppy' {
+      description 'The tools program runs from the supervisor\'s installed release (current/packages/client/src/tools.ts), as a child of Guppy\'s brain; an upgrade of mbp-1 brings the next one'
+      instanceOf bobnet.voiceTools
     }
   }
 }

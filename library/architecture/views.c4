@@ -1,19 +1,20 @@
 // BobNet's views: the C4 levels, one dynamic view per use case that has a flow, and production.
+// uc0003 has both ways to answer: on the dashboard, then by voice through Guppy (ADR 0023).
 
 views {
   view index {
     title 'Context'
-    include casper, agent, bobnet, claude, github, access
+    include casper, agent, bobnet, claude, github, access, guppy, poe
   }
 
   view containers of bobnet {
     title 'Containers'
-    include *, casper, agent, claude, github, access
+    include *, casper, agent, claude, github, access, guppy, poe
   }
 
   view brokerComponents of bobnet.broker {
     title 'Broker'
-    include *, bobnet.dashboard, bobnet.supervisor, bobnet.client, bobnet.store, access
+    include *, bobnet.dashboard, bobnet.supervisor, bobnet.client, bobnet.voiceTools, bobnet.store, access, poe
   }
 
   view supervisorComponents of bobnet.supervisor {
@@ -50,6 +51,31 @@ views {
     bobnet.dashboard -> bobnet.broker.edge 'the answer, as the owner'
     bobnet.broker.edge -> bobnet.broker.board 'writes the answer and its notice'
     bobnet.broker.network -> bobnet.supervisor.router 'the notice, to the lead, the asker and the project\'s supervisor'
+    casper -> guppy 'or by voice: asks what waits'
+    guppy -> bobnet.voiceTools 'waiting, question: the text, the options and its version'
+    bobnet.voiceTools -> bobnet.broker.edge 'board reads, as guppy-tools'
+    bobnet.broker.edge -> bobnet.broker.network 'a tools name: reads, answer_by_voice, tools_ask and ack only'
+    bobnet.broker.network -> bobnet.broker.board 'the read, with the caller and whom it runs tools for'
+    casper -> guppy 'says his answer, and yes to the read-back'
+    guppy -> bobnet.voiceTools 'record_answer from its code: ref, option, words, version, request id'
+    bobnet.voiceTools -> bobnet.broker.edge 'answer_by_voice, keyed by the request id'
+    bobnet.broker.network -> bobnet.broker.board 'checks the right to answer, that it is open, the version and the option; writes the answer, its event and its notice'
+    bobnet.broker.board -> bobnet.store 'the answer with voice_through, the key for 24 hours'
+    bobnet.broker.network -> bobnet.supervisor.router 'the notice: by voice, through Guppy'
+    casper -> bobnet.dashboard 'sees it under Answered today, and may undo it for 24 hours'
+  }
+
+  dynamic view uc0006 {
+    title 'Ask poe by voice'
+    casper -> guppy 'a request that no other tool fits'
+    guppy -> bobnet.voiceTools 'ask_poe from its code: his words, a request id'
+    bobnet.voiceTools -> bobnet.broker.edge 'tools_ask'
+    bobnet.broker.edge -> bobnet.broker.network 'the recipient from its TOOLS_ASK setting; stores m_ask_<id> once'
+    bobnet.broker.network -> poe 'his words as transcribed, marked by voice, through Guppy'
+    poe -> bobnet.broker.edge 'a reply with in_reply_to, to guppy-tools alone'
+    bobnet.broker.network -> bobnet.voiceTools 'the reply, delivered until acked'
+    guppy -> bobnet.voiceTools 'poe_replies; told, once he has heard it'
+    guppy -> casper 'says the reply'
   }
 
   dynamic view uc0004 {

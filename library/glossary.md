@@ -50,7 +50,7 @@ A slice of a release that Casper can use, with acceptance criteria, worked on in
 ## Grant
 
 A rule on the board: what an agent, in its role, may read and write in a project (items, fields, sessions,
-questions).
+questions), and whether it may write Casper's answers by voice (`answers`).
 
 ## Land
 
@@ -111,6 +111,19 @@ on BobNet.
 ## Tokens
 
 How BobNet counts usage: input, output and cache tokens, weighted by model. Never dollars.
+
+## Tools program
+
+Also: guppy-tools
+
+BobNet's MCP server for a voice agent, started by Guppy on Casper's Mac from the installed release. It joins under a
+name of its own that takes no messages, and can read boards, record a voice answer and ask poe.
+
+## Voice answer
+
+Casper's answer to a question, spoken to Guppy, read back to him, and recorded through the tools program under the
+right to answer. It counts like any answer of his, shows as "by voice, through Guppy", and he can undo it for 24
+hours.
 
 ## Waits
 

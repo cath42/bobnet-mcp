@@ -29,12 +29,13 @@ Table peers {
   last_seen text [not null]
   instance text
   client text [note: 'JSON {package, version, protocol}; null for older clients']
-  Note: 'An agent on the network: a name on a laptop, online while a socket hosts it.'
+  tools_for text [note: 'Whom this name runs BobNet\'s tools for, as it registered: Guppy for guppy-tools@mbp-1. Null for every other peer (ADR 0023 §2)']
+  Note: 'An agent on the network: a name on a laptop, online while a socket hosts it. A name with tools_for is no agent: it takes no messages but the replies to its own requests, is left out of broadcasts and presence, and may only read boards, answer by voice, ask whom the broker\'s TOOLS_ASK setting names, and ack (ADR 0023 §2, §9).'
 }
 
 Table messages {
   id text [pk]
-  envelope text [not null, note: 'JSON Envelope (packages/protocol)']
+  envelope text [not null, note: 'JSON Envelope (packages/protocol). A request from a tools name has the id m_ask_<request id> and ask: {through, words, project, follows}, so a repeat of that id sends nothing (ADR 0023 §9)']
   created_at text [not null]
   expires_at text [not null]
   Note: 'A message an agent sent. It outlives its deliveries until it expires, so a reply can still cite it.'
@@ -266,7 +267,7 @@ Table criterion_rulings {
   indexes {
     criterion
   }
-  Note: 'One act on a Casper-gated criterion on his recorded ruling (ADR 0018); never changed or deleted.'
+  Note: 'One act on a Casper-gated criterion on his recorded ruling (ADR 0018); never changed or deleted. When the cited answer was undone later, nothing is written here: a read works it out from the question\'s events and gives the ruling answer: {undone_at, again_at?}, with words as he said them in the answer cited, never the live answer (ADR 0023 §4, BOB-262).'
 }
 
 // ---------- The Board object: sessions and questions ----------
@@ -356,10 +357,11 @@ Table questions {
   answer_words text [note: 'Casper\'s words verbatim, or the done note']
   answered_by text
   answered_at text
-  answered_via text [note: 'dashboard or conversation']
+  answered_via text [note: 'dashboard or conversation. A voice answer is conversation here, which an older reader sees; voice_through tells it apart']
   created_at text [not null]
   urgent integer [not null, default: 0, note: 'The asker\'s mark (ADR 0022 §4; migration 13, BOB-362)']
   ask_key text [note: 'A supervisor\'s ask\'s key (ADR 0019): one row per (project, ask_key), ever. An agent\'s ask has none']
+  voice_through text [note: 'Whom Casper spoke to, for an answer by voice: the tools_for of the name that wrote it (Guppy). Null for every other answer, and again after an undo. A read then says via voice and through (ADR 0023 §4; migration 14, BOB-442)']
   indexes {
     (project, ref) [unique]
     (project, ask_key) [unique, note: 'Where ask_key is not null']
@@ -578,6 +580,7 @@ Table grants {
   sessions integer [not null, default: 0]
   questions integer [not null, default: 0]
   admin integer [not null, default: 0]
+  answers integer [not null, default: 0, note: 'May write Casper\'s answer by voice (answer_by_voice) on this project, and nothing else; needs read. A grant that does not say it leaves it as it is (ADR 0023 §4; migration 14, BOB-442)']
   Note: 'Who may write what: one rule per project and agent (ADR 0001 §5).'
 }
 
@@ -612,7 +615,7 @@ Table events {
   ref text
   reason text
   undo_of integer [ref: > events.seq]
-  Note: 'The history: one per change, written in its transaction, never updated or deleted.'
+  Note: 'The history: one per change, written in its transaction, never updated or deleted. An answer by voice is the op answer_by_voice with the tools name as actor; its changes have answered_via voice and voice_through, which is what a reader goes by, never the actor\'s name (ADR 0023 §4). The owner may undo it for 24 hours, his own dashboard answer for two minutes.'
 }
 
 Table event_changes {
@@ -628,8 +631,8 @@ Table op_keys {
   actor text [not null]
   op text [not null]
   at text [not null]
-  reply text [not null, note: 'The cached wire reply']
-  Note: 'A write\'s operation key, so a resent write gets its first reply and writes nothing (ADR 0001 §12). Not board data.'
+  reply text [not null, note: 'The cached wire reply. For answer_by_voice also the call as sent, so a repeat with other arguments is told id_reused (ADR 0023 §3)']
+  Note: 'A write\'s operation key, so a resent write gets its first reply and writes nothing (ADR 0001 §12). Kept for 24 hours. A voice answer\'s key is the voice agent\'s request id, and a refusal that is a result is kept under it too. Not board data.'
 }
 
 Table notices {
