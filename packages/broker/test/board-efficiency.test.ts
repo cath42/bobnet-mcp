@@ -323,4 +323,21 @@ describe("usual and spent tokens (ADR 0022 §5, BOB-370 AC 1)", () => {
       { session: r, role: "toad", tokens: 0, lost: 1 },
     ]);
   });
+
+  it("gives a project's running runs, oldest first, in a session or outside one, and none that ended (BOB-444 AC 2)", async () => {
+    const w = new Work();
+    const a = w.session("build", "A", 20, null);
+    w.run(a, "luigi", 1000, 20);
+    w.run(a, "luigi", 0, 12, { outcome: "lost" });
+    w.run(a, "toad", 0, 5, { open: true });
+    w.run(null, "mario", 0, 10, { open: true });
+    const other = new Work("helix", "LAND");
+    other.run(null, "bob", 1000, 3);
+    await load(w, other);
+    expect((await overview()).running).toEqual([
+      { agent: "Mario", role: "mario", laptop: "mbp-1", session: null, started_at: ago(9.75) },
+      { agent: "Toad", role: "toad", laptop: "mbp-1", session: a, started_at: ago(4.75) },
+    ]);
+    expect((await overview("helix")).running).toEqual([]);
+  });
 });

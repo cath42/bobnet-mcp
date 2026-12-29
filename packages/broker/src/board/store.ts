@@ -76,6 +76,8 @@ const ORD_STEP = 1000;
 const UNDO_MS = 2 * 60 * 1000;
 /** How long he may take back an answer he gave by voice (ADR 0023 §4; Casper, Q-43). */
 const VOICE_UNDO_MS = 24 * 60 * 60 * 1000;
+/** How long he may take back what an event of this operation did. */
+const undoMs = (op: string): number => (op === "answer_by_voice" ? VOICE_UNDO_MS : UNDO_MS);
 /** The events that say what the answer to a question is: the newest of them is the last word on it. */
 const ANSWER_OPS = "'answer_question', 'mark_done', 'record_answer', 'answer_by_voice', 'undo'";
 /** "Answered from here today" lists this many at most. */
@@ -690,7 +692,7 @@ export class BoardStore {
       .filter((p) => readable === null || readable.has(p.pk));
   }
 
-  /** What waits on Casper (§7), oldest first, and what he answered from here since `since`. */
+  /** What waits on Casper (§7), oldest first, and what he answered since `since`, from the dashboard or by voice. */
   private waits(caller: BoardCaller, op: Op<"waits">): BoardResults["waits"] {
     const projects = this.readableProjects(caller, op.project);
     const waits = projects.flatMap((p) => this.waitsOf(p)).sort(oldestFirst);
@@ -702,15 +704,25 @@ export class BoardStore {
       projects.length === 0
         ? []
         : this.sql
-            .exec<{ project: number; ref: string; kind: AnsweredRecord["kind"]; text: string; answer_key: string | null; answer_words: string | null; answered_at: string }>(
-              `SELECT project, ref, kind, text, answer_key, answer_words, answered_at FROM questions
-               WHERE project IN (${projects.map(() => "?").join(", ")}) AND answered_via = 'dashboard' AND answered_at >= ?
+            .exec<{ pk: number; project: number; ref: string; kind: AnsweredRecord["kind"]; text: string; answer_key: string | null; answer_words: string | null; answered_at: string; voice_through: string | null }>(
+              `SELECT pk, project, ref, kind, text, answer_key, answer_words, answered_at, voice_through FROM questions
+               WHERE project IN (${projects.map(() => "?").join(", ")}) AND (answered_via = 'dashboard' OR voice_through IS NOT NULL) AND answered_at >= ?
                ORDER BY answered_at DESC, pk DESC LIMIT ${ANSWERED_MAX}`,
               ...projects.map((p) => p.pk),
               since,
             )
             .toArray()
-            .map((q) => ({ project: keys.get(q.project)!, ref: q.ref, kind: q.kind, text: q.text, key: q.answer_key, words: q.answer_words, at: q.answered_at }));
+            .map((q) => ({
+              project: keys.get(q.project)!,
+              ref: q.ref,
+              kind: q.kind,
+              text: q.text,
+              key: q.answer_key,
+              words: q.answer_words,
+              at: q.answered_at,
+              ...(q.voice_through === null ? { via: "dashboard" as const } : { via: "voice" as const, through: q.voice_through }),
+              undo: this.undoOf(q.pk),
+            }));
     return { waits, answered };
   }
 
@@ -749,6 +761,7 @@ export class BoardStore {
         edits: this.questionEdits(pk),
         fix: null,
         ...this.aging(p, "questions", pk, q.ref, q.created_at, agentAddress(q.asked_by)),
+        version: this.versionOf(pk),
       });
     }
     const gated = this.sql
@@ -890,6 +903,7 @@ export class BoardStore {
           ci: this.ciOf(p),
           usual: this.usualOf(p),
           spent: this.spentOf(p),
+          running: this.runningOf(p),
         };
       }),
     };
@@ -931,6 +945,17 @@ export class BoardStore {
       )
       .toArray()
       .map((r) => ({ session: this.sessionRef(r.session)!, role: r.role, tokens: r.tokens, lost: r.lost }));
+  }
+
+  /** Its runs without an end, oldest first (ADR 0023 §3). */
+  private runningOf(p: ProjectRow): NonNullable<OverviewRow["running"]> {
+    return this.sql
+      .exec<{ agent: string; role: string; laptop: string; session: number | null; started_at: string }>(
+        "SELECT agent, role, laptop, session, started_at FROM runs WHERE project = ? AND ended_at IS NULL ORDER BY started_at, pk",
+        p.pk,
+      )
+      .toArray()
+      .map((r) => ({ ...r, session: r.session === null ? null : this.sessionRef(r.session) }));
   }
 
   /**
@@ -3135,6 +3160,16 @@ export class BoardStore {
     return this.sql.exec<{ seq: number | null }>(`SELECT max(seq) AS seq FROM events WHERE tbl = 'questions' AND pk = ? AND op IN (${ANSWER_OPS})`, question).one().seq;
   }
 
+  /** What takes back the answer a question has, by `undo`'s own rules, and until when; null when nothing does, or no longer. */
+  private undoOf(question: number): { seq: number; until: string } | null {
+    const seq = this.lastWord(question);
+    if (seq === null) return null;
+    const e = this.sql.exec<{ at: string; op: string; actor_kind: string }>("SELECT at, op, actor_kind FROM events WHERE seq = ?", seq).one();
+    if (e.op !== "answer_by_voice" && !((e.op === "answer_question" || e.op === "mark_done") && e.actor_kind === "owner")) return null;
+    const until = Date.parse(e.at) + undoMs(e.op);
+    return this.now() > until ? null : { seq, until: new Date(until).toISOString() };
+  }
+
   /** Casper's answer from the dashboard (§7): write-once, the owner's alone, and the lead hears it. */
   private answerQuestion(tx: Tx, op: Op<"answer_question">): BoardWritten & BoardTold {
     ownerOnly(tx.caller, "Answering a question");
@@ -3206,7 +3241,7 @@ export class BoardStore {
     }
     const q = this.questionRow(e.pk!);
     if (q.state === "open" || this.lastWord(q.pk) !== e.seq) throw new BoardError("conflict", `Event ${op.seq} on ${q.ref} is undone already`);
-    if (Date.parse(tx.at) - Date.parse(e.at) > (voice ? VOICE_UNDO_MS : UNDO_MS)) {
+    if (Date.parse(tx.at) - Date.parse(e.at) > undoMs(e.op)) {
       throw new BoardError("conflict", `Too late to undo ${q.ref}'s answer: Undo lasts ${voice ? "24 hours for an answer by voice" : "two minutes"}; ask the lead to reopen it`);
     }
     this.sql.exec("UPDATE questions SET state = 'open', answer_key = NULL, answer_words = NULL, answered_by = NULL, answered_at = NULL, answered_via = NULL, voice_through = NULL WHERE pk = ?", q.pk);

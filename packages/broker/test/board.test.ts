@@ -1769,7 +1769,7 @@ describe("the views' reads: waits, overview, the roadmap's counts (ADR 0001 §7,
     await ok(owner, { op: "archive", project: "helix", ref: bug, reason: "fixed" });
     const after = await waits();
     expect(after.waits.map((w) => w.ref)).toEqual(["A-1", "Q-2"]);
-    expect(after.answered).toEqual([{ project: "helix", ref: "Q-1", kind: "question", text: "Which chart?", key: "b", words: "Lines, thin", at: expect.any(String) }]);
+    expect(after.answered).toEqual([{ project: "helix", ref: "Q-1", kind: "question", text: "Which chart?", key: "b", words: "Lines, thin", at: expect.any(String), via: "dashboard", undo: { seq: expect.any(Number), until: expect.any(String) } }]);
     // His day starts where the dashboard says it does.
     expect((await waits(owner, { since: new Date(Date.now() + 60_000).toISOString() })).answered).toEqual([]);
     // An answer from conversation isn't "from here".

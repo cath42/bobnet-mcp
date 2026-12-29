@@ -765,6 +765,8 @@ export interface WaitRecord {
   stale?: { changed_at: string; owner: string | null; flagged_at: string | null } | null;
   /** The owner's latest keep since the record's last other change. */
   kept?: { by: string; at: string; reason: string } | null;
+  /** A question's or action's, as `QuestionRecord.version`; a review gate and a bug have none, nor does an older broker's. */
+  version?: number;
 }
 
 /** One edit of an open question or action (BOB-119): the fields it changed, before and after, who, when and why. */
@@ -777,7 +779,7 @@ export interface QuestionEdit {
   changes: Array<{ field: string; old: string | null; new: string | null }>;
 }
 
-/** An answer or done mark Casper sent from the dashboard (spec: "Answered from here today"). */
+/** An answer or done mark Casper gave himself: from the dashboard (spec: "Answered from here today"), or by voice (ADR 0023 §3). */
 export interface AnsweredRecord {
   project: string;
   ref: string;
@@ -786,6 +788,11 @@ export interface AnsweredRecord {
   key: string | null;
   words: string | null;
   at: string;
+  /** An older broker sends none of these three, and lists the dashboard's alone. `through`: whom he spoke to, with `voice` only. */
+  via?: "dashboard" | "voice";
+  through?: string;
+  /** What `undo` takes to take it back, and until when; null once it is too late. */
+  undo?: { seq: number; until: string } | null;
 }
 
 /** A feature's session plan as written (ADR 0022 §1), for its lead to edit: `by` and `at` are its last change's. */
@@ -851,6 +858,8 @@ export interface OverviewRow {
    * are the snapshots'. `lost`: those of them whose tokens are unknown and not in `tokens`. An older broker sends none.
    */
   spent?: Array<{ session: SessionRef; role: string; tokens: number; lost: number }>;
+  /** Its runs without an end, oldest first (ADR 0023 §3); `session` null for work outside one. An older broker sends none. */
+  running?: Array<{ agent: string; role: string; laptop: string; session: SessionRef | null; started_at: string }>;
 }
 
 /** A CI workflow's latest run and the 5 before it, newest first, passed ones too (ADR 0014 §3a). Slot runs are no workflow. */

@@ -443,3 +443,89 @@ describe("a voice answer as a ruling (ADR 0023 §6, §7 test 7; BOB-443 AC 2)", 
     await expect(tick(2, "Q-1")).resolves.toMatchObject({ ref: "LAND-1" });
   });
 });
+
+describe("what the voice tools' reads need (ADR 0023 §3; BOB-444)", () => {
+  const waits = (c: Client, as?: string) => op(c, { op: "waits", since: new Date(Date.now() - 2 * DAY_MS).toISOString() }, as);
+  const later = (ms: number) => vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + ms });
+
+  it("a wait has its question's version, which an edit and an undone answer change and a keep doesn't; a bug's has none (AC 1)", async () => {
+    const { o, picard, g } = await helix();
+    await op(o, { op: "capture", project: "helix", capture_id: crypto.randomUUID(), title: "It stops", type: "bug", bug_where: "production", blocks_use: true });
+    const versions = async () => {
+      const all = (await waits(g, "guppy-tools")).waits;
+      const [w, a, bug] = [all.find((x) => x.ref === "Q-1")!, all.find((x) => x.ref === "A-1")!, all.find((x) => x.kind === "bug")!];
+      expect(w.version).toBe((await read(g, "Q-1", "guppy-tools")).version);
+      expect(a.version).toBe((await read(g, "A-1", "guppy-tools")).version);
+      expect(bug).not.toHaveProperty("version");
+      expect(w.version).toBe((await history(o)).filter((e) => e.op !== "keep").at(-1)!.seq);
+      return w.version!;
+    };
+    const asked = await versions();
+    await op(picard, { op: "keep", project: "helix", ref: "Q-1", reason: "Still open" }, "Picard");
+    expect(await versions()).toBe(asked);
+    const edit = await op(picard, { op: "edit_question", project: "helix", ref: "Q-1", set: { text: "Which tour now?" } }, "Picard");
+    expect(await versions()).toBe(edit.seq);
+    // The version of the wait is one that an answer by voice is taken with.
+    const res = await voice(g, { project: "helix", ref: "Q-1", key: "A", words: "The tour", version: edit.seq });
+    expect(res.outcome).toBe("recorded");
+    const undone = await op(o, { op: "undo", project: "helix", seq: res.seq });
+    expect(await versions()).toBe(undone.seq);
+  });
+
+  it("the answered list has voice answers too, each with its way, whom he spoke to, and what undoes it until when (AC 3)", async () => {
+    const { o, picard, g } = await helix();
+    for (const text of ["By hand?", "In a conversation?"]) await op(picard, { op: "ask", project: "helix", text }, "Picard");
+    const q1 = (await voice(g, { project: "helix", ref: "Q-1", key: "A", words: "The tour", version: (await read(o)).version! })) as Recorded;
+    const a1 = (await voice(g, { project: "helix", ref: "A-1", words: "Installed", version: (await read(o, "A-1")).version! })) as Recorded;
+    const q2 = await op(o, { op: "answer_question", project: "helix", ref: "Q-2", words: "Yes" });
+    await op(picard, { op: "record_answer", project: "helix", ref: "Q-3", words: "No" }, "Picard");
+    const listed = async () => new Map((await waits(o)).answered.map((x) => [x.ref, x]));
+
+    const all = await listed();
+    expect([...all.keys()].sort()).toEqual(["A-1", "Q-1", "Q-2"]);
+    expect(all.get("Q-1")).toEqual({
+      project: "helix", ref: "Q-1", kind: "question", text: "Which tour?", key: "A", words: "The tour", at: q1.recorded.at,
+      via: "voice", through: "Guppy", undo: { seq: q1.seq, until: q1.undo_until },
+    });
+    expect(all.get("A-1")).toMatchObject({ kind: "action", key: null, words: "Installed", via: "voice", through: "Guppy", undo: { seq: a1.seq, until: a1.undo_until } });
+    const typed = all.get("Q-2")!;
+    expect(typed).toMatchObject({ via: "dashboard", undo: { seq: q2.seq, until: new Date(Date.parse(typed.at) + 120_000).toISOString() } });
+    expect(typed).not.toHaveProperty("through");
+
+    // Two minutes on, only the voice answers can be undone, with the seq the list gave; an undone one leaves it.
+    later(121_000);
+    expect((await listed()).get("Q-2")!.undo).toBeNull();
+    await op(o, { op: "undo", project: "helix", seq: (await listed()).get("Q-1")!.undo!.seq });
+    expect([...(await listed()).keys()].sort()).toEqual(["A-1", "Q-2"]);
+    vi.useRealTimers();
+    later(DAY_MS + 1000);
+    expect((await listed()).get("A-1")).toMatchObject({ via: "voice", undo: null });
+  });
+
+  it("a reader from before the new fields still parses the replies, and sees what it saw (AC 4)", async () => {
+    const { o, g } = await helix();
+    await op(o, { op: "answer_question", project: "helix", ref: "Q-1", key: "A" });
+    await voice(g, { project: "helix", ref: "A-1", words: "Installed", version: (await read(o, "A-1")).version! });
+    await op(o, { op: "ask", project: "helix", text: "And now?" });
+    // The shapes as they were: every field that a reader had is there with its type, and what it doesn't know it drops.
+    const Answered = z.object({ project: z.string(), ref: z.string(), kind: z.enum(["question", "action"]), text: z.string(), key: z.string().nullable(), words: z.string().nullable(), at: z.iso.datetime() });
+    const Wait = z.object({
+      project: z.string(), kind: z.enum(["question", "action", "review_gate", "bug"]), ref: z.string(), feature: z.string().nullable(), text: z.string(),
+      recommended: z.object({ key: z.string(), text: z.string() }).nullable(), context: z.string().nullable(),
+      holds: z.object({ items: z.array(z.string()), sessions: z.array(z.unknown()), releases: z.array(z.string()) }), waiting_sessions: z.array(z.unknown()),
+      needed_before: z.unknown().nullable(), asked_by: z.string().nullable(), since: z.iso.datetime(), blocking: z.boolean(), urgent: z.boolean(), edits: z.array(z.unknown()),
+      fix: z.null(), stale: z.null(), kept: z.null(),
+    });
+    const Row = z.object({
+      project: z.object({ key: z.string() }), release: z.null(), release_number: z.null(), done_unclosed: z.array(z.unknown()), open: z.array(z.unknown()), tracks: z.array(z.unknown()), next_ready: z.null(),
+      waits_on_you: z.string().nullable(), backlog: z.object({}), no_release: z.object({}), ci: z.array(z.unknown()), usual: z.array(z.unknown()), spent: z.array(z.unknown()),
+    });
+    const w = z.object({ waits: z.array(Wait), answered: z.array(Answered) }).parse(await waits(o));
+    expect(w.waits.map((x) => x.ref)).toEqual(["Q-2"]);
+    expect(w.waits[0]).not.toHaveProperty("version");
+    expect(w.answered.map((x) => [x.ref, x.key, x.words]).sort()).toEqual([["A-1", null, "Installed"], ["Q-1", "A", null]]);
+    const row = z.object({ projects: z.array(Row) }).parse(await op(o, { op: "overview" })).projects[0]!;
+    expect(row.project.key).toBe("helix");
+    expect(row).not.toHaveProperty("running");
+  });
+});
