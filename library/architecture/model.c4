@@ -18,7 +18,7 @@ model {
   }
   guppy = external 'Guppy' {
     technology 'Casper\'s voice agent, a project of its own, on mbp-1'
-    description 'Casper speaks to it. It starts BobNet\'s tools program, reads the boards aloud, records his spoken answers after a read-back, and passes his requests to poe; its own channel client only hears heads-ups'
+    description 'Casper speaks to it. It starts BobNet\'s tools program, reads the boards aloud, records his answers as he says them, and passes his requests to poe; its own channel client only hears heads-ups'
   }
   poe = external 'poe' {
     technology 'An interactive Claude Code agent with a channel client, admin on every project'
@@ -117,7 +117,7 @@ model {
 
     voiceTools = container 'Tools program' {
       technology 'Node.js, MCP server over stdio; packages/client/src/tools.ts, in the installed release'
-      description 'BobNet\'s tools for a voice agent (ADR 0023): five reads, record_answer, ask_poe and poe_replies. Joins as guppy-tools@mbp-1, a name that takes no messages, with this Mac\'s credential; no port, writes no file, ends when a newer release is current'
+      description 'BobNet\'s tools for a voice agent (ADR 0023): five reads, record_answer, ask_poe and poe_replies; take_back_answer is decided, not built yet. Joins as guppy-tools@mbp-1, a name that takes no messages, with this Mac\'s credential; no port, writes no file, ends when a newer release is current'
     }
 
     protocol = container 'Protocol' {

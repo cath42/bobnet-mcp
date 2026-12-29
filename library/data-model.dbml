@@ -615,7 +615,7 @@ Table events {
   ref text
   reason text
   undo_of integer [ref: > events.seq]
-  Note: 'The history: one per change, written in its transaction, never updated or deleted. An answer by voice is the op answer_by_voice with the tools name as actor; its changes have answered_via voice and voice_through, which is what a reader goes by, never the actor\'s name (ADR 0023 §4). The owner may undo it for 24 hours, his own dashboard answer for two minutes.'
+  Note: 'The history: one per change, written in its transaction, never updated or deleted. An answer by voice is the op answer_by_voice with the tools name as actor; its changes have answered_via voice and voice_through, which is what a reader goes by, never the actor\'s name (ADR 0023 §4). The owner may undo it for 24 hours, his own dashboard answer for two minutes. A correction by voice is an undo and an answer_by_voice, both by the tools name, in one transaction; taking one back by voice is that undo alone, with his words as reason (ADR 0023 §3; both decided, not built yet).'
 }
 
 Table event_changes {
@@ -632,7 +632,7 @@ Table op_keys {
   op text [not null]
   at text [not null]
   reply text [not null, note: 'The cached wire reply. For answer_by_voice also the call as sent, so a repeat with other arguments is told id_reused (ADR 0023 §3)']
-  Note: 'A write\'s operation key, so a resent write gets its first reply and writes nothing (ADR 0001 §12). Kept for 24 hours. A voice answer\'s key is the voice agent\'s request id, and a refusal that is a result is kept under it too. Not board data.'
+  Note: 'A write\'s operation key, so a resent write gets its first reply and writes nothing (ADR 0001 §12). Kept for 24 hours. A voice answer\'s key is the voice agent\'s request id, and a refusal that is a result is kept under it too. A take-back that names an id which isn\'t here puts it here, so that the answer can\'t arrive later (ADR 0023 §3; decided, not built yet). Not board data.'
 }
 
 Table notices {

@@ -56,12 +56,13 @@ views {
     bobnet.voiceTools -> bobnet.broker.edge 'board reads, as guppy-tools'
     bobnet.broker.edge -> bobnet.broker.network 'a tools name: reads, answer_by_voice, tools_ask and ack only'
     bobnet.broker.network -> bobnet.broker.board 'the read, with the caller and whom it runs tools for'
-    casper -> guppy 'says his answer, and yes to the read-back'
+    casper -> guppy 'says his answer'
     guppy -> bobnet.voiceTools 'record_answer from its code: ref, option, words, version, request id'
     bobnet.voiceTools -> bobnet.broker.edge 'answer_by_voice, keyed by the request id'
     bobnet.broker.network -> bobnet.broker.board 'checks the right to answer, that it is open, the version and the option; writes the answer, its event and its notice'
     bobnet.broker.board -> bobnet.store 'the answer with voice_through, the key for 24 hours'
     bobnet.broker.network -> bobnet.supervisor.router 'the notice: by voice, through Guppy'
+    guppy -> casper 'says what was recorded'
     casper -> bobnet.dashboard 'sees it under Answered today, and may undo it for 24 hours'
   }
 

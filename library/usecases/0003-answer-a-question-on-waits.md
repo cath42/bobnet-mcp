@@ -30,14 +30,21 @@ without anyone relaying it.
 - 1a. A row has waited a day unchanged: BobNet flags it to its owner once a day (ADR 0011).
 - 2a. Casper answers in a conversation instead: the lead records his words verbatim with `board_ask` `answer`.
 - 2b. The question is moot: its asker withdraws it, and it leaves Waits.
-- 2c. Casper answers by voice (ADR 0023; BOB-365). Guppy reads him the question with BobNet's tools, reads his
-  answer back, and on his yes records it with `record_answer`. BobNet writes it as given "by voice, through
+- 2c. Casper answers by voice (ADR 0023; BOB-365). Guppy tells him the question with BobNet's tools, records
+  his answer with `record_answer` as soon as he has said it, and says what was recorded. It asks him first only
+  when it can't tell which question or option he means. BobNet writes it as given "by voice, through
   Guppy", and it counts as any answer of his (Q-44). Steps 3 to 5 follow.
   - 2c1. The question changed since Guppy read it, is answered or withdrawn, or the option doesn't exist:
     nothing is written, and Guppy gets the question as it is now.
   - 2c2. No right to answer on that project: refused, and nothing is written.
   - 2c3. Guppy sends the same request again, after a lost connection or a restart: BobNet gives the first
     result and writes nothing, for 24 hours.
+  - 2c4. "No, I meant B": Guppy sends a correction that names the answer it replaces. BobNet takes that one
+    back and records the new one together, and whoever was told gets one message that says which holds. For
+    24 hours, and only while that answer still stands. (Decided 2026-12-29, not built yet; ADR 0023 §3.)
+  - 2c5. "Forget it", "that was for the other question" or "no, I haven't done it": Guppy takes the answer back.
+    The question is open again, as after 5a, under the same limits as 2c4. An answer to the other question is
+    recorded after that, on its own. (Decided 2026-12-29, not built yet; ADR 0023 §3.)
 - 2d. What he says is no answer but a request: use case 0006, asking poe.
 - 5a. Casper undoes an answer on the dashboard: his own dashboard answer within two minutes, a voice answer
   within 24 hours (Q-43). The question is open again, and whoever was told hears that it is withdrawn, with

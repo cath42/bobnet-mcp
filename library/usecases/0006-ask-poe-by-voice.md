@@ -20,7 +20,8 @@ through Guppy.
 ## Main scenario
 
 1. Casper speaks his request to Guppy.
-2. Guppy's code sends it with `ask_poe`, under a request id that it wrote down first.
+2. Guppy's code sends it at once with `ask_poe`, under a request id that it wrote down first, and says that it
+   did. It asks him first only when it can't tell what he wants asked.
 3. BobNet stores it once and delivers it to poe, marked as Casper's request by voice, through Guppy, with
    his words as transcribed and the note that nobody verified who spoke.
 4. poe acts within its authority, as on his typed words, and replies to that message.
@@ -29,7 +30,9 @@ through Guppy.
 ## Extensions
 
 - 2a. The same request id comes again: nothing is sent twice; other words under that id are refused.
-- 2b. The words look like a credential: refused, and nothing is stored.
+- 2b. He corrects himself: a new request that names the first (`follows`). There is no undo, and poe may have
+  acted on the first.
+- 2c. The words look like a credential: refused, and nothing is stored.
 - 3a. poe is offline: the request waits, for up to 30 days.
 - 4a. A decision that is Casper's own: poe brings it back to him as a question (use case 0003).
 - 4b. poe writes a new message instead of a reply, or adds a recipient: refused, with the reason.

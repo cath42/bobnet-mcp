@@ -117,13 +117,13 @@ How BobNet counts usage: input, output and cache tokens, weighted by model. Neve
 Also: guppy-tools
 
 BobNet's MCP server for a voice agent, started by Guppy on Casper's Mac from the installed release. It joins under a
-name of its own that takes no messages, and can read boards, record a voice answer and ask poe.
+name of its own that takes no messages, and can read boards, record a voice answer or take it back, and ask poe.
 
 ## Voice answer
 
-Casper's answer to a question, spoken to Guppy, read back to him, and recorded through the tools program under the
-right to answer. It counts like any answer of his, shows as "by voice, through Guppy", and he can undo it for 24
-hours.
+Casper's answer to a question, spoken to Guppy and recorded at once through the tools program, under the right to
+answer. It counts like any answer of his, shows as "by voice, through Guppy", and for 24 hours he can undo it
+on the dashboard, or correct it or take it back by voice (these two aren't built yet).
 
 ## Waits
 
