@@ -1,6 +1,6 @@
 # BobNet's MCP tools for a voice agent: the contract
 
-Toad, 2026-12-28, for BOB-365. Draft 3; nothing is built. For Finn (GUP-3) to build against without reading anything else. Why it is so:
+Toad, 2026-12-28, for BOB-365. Draft 4. The schemas and the example results are written; the program isn't. For Finn (GUP-3) to build against without reading anything else. Why it is so:
 `library/decisions/0023-mcp-tools-for-a-voice-agent.md`, accepted on Casper's answers to Q-43, Q-44 and Q-45 (2026-12-28).
 
 | Part | Agreed with Finn |
@@ -9,6 +9,19 @@ Toad, 2026-12-28, for BOB-365. Draft 3; nothing is built. For Finn (GUP-3) to bu
 | "Asking poe": `ask_poe` and `poe_replies` | **Yes**, 2026-12-28 (`m_012206f0`), with both limits: 30 days, and a told reply that may come once more |
 | What draft 3 took out of `record_answer` | **Yes**, the same |
 | The 30 days of a reply, corrected after that: sooner when the program was off for 30 days (`poe_replies`) | **Yes**, 2026-12-28 (`m_23a8c11e`) |
+| What draft 4 made exact (the list below) | Sent to Finn on 2026-12-28 |
+
+**Changed since draft 3**, all found while the schemas and examples were written. No tool, status or input field is new:
+
+- **The answer is in `item.answer`**, also on `already_answered`; there is no `answer` beside `item`. `unknown_option` has `item` too. `repeated` and `stands`
+  come only with `recorded`, `repeated` also with `sent` ("The write").
+- **`projects` has two shapes, told apart by `status`:** the rows on `ok` from `progress` and `recent`, and `{ key, name }` on `unknown_project` ("Results").
+- **`progress`:** an unknown release is `unknown_ref`, and a release without a project is `failed`. `release` is always the current one, and one that you name is
+  always among `releases`.
+- **What may be null** is now written down for each tool, and `releases_closed` has a shape: `{ ref, title, at }`.
+- **8 KB is 8,192 bytes** of the JSON in UTF-8, counted once, and "about 32 KB" is 32,768. `recorded` is never cut ("Rules for every tool").
+- **`poe_replies` keeps `no_right`** in its schema, though nothing gives it today.
+- **The example results are there:** the last section has the folder.
 
 **Changed since draft 2:**
 
@@ -60,9 +73,14 @@ Toad, 2026-12-28, for BOB-365. Draft 3; nothing is built. For Finn (GUP-3) to bu
 
 - **Project:** its key (`helix`, `bobnet`); capitals don't matter. Left out, a read covers every project Guppy may read.
 - **Refs** are never unique alone: `Q-7` exists in several projects. Always keep `project` and `ref` together.
-- **Results:** `structuredContent` as below, and the same JSON as one text block.
-- **Size:** at most 8 KB of JSON for one result (`poe_replies` has its own limit). Lists are cut to `limit`, and `more` says how many were left out.
-  A cut text ends in `…`.
+- **Results:** `structuredContent` as below, and the same JSON as one text block. **Read `status` first:** it says which fields are there. The output schema that
+  the server lists can't say that: MCP wants one object there, so every field but `status` is optional in it.
+- **`projects` has two shapes.** With `ok`, from `progress` and `recent`, it has their rows (`{ project, name, … }`). With `unknown_project`, from any tool that takes
+  a project, it has the projects that Guppy may read (`{ key, name }`). The listed schema of `progress` and `recent` allows both.
+- **Null:** a field is null only where this contract says so. An empty list is `[]`.
+- **Size:** at most 8 KB for one result: 8,192 bytes of its compact JSON in UTF-8, counted once though it is sent twice (`structuredContent` and the text block).
+  Lists are cut to their limit, or shorter if they wouldn't fit, and `more` says how many were left out. A cut text ends in `…`. Two things are never cut and
+  may pass 8 KB: `recorded`, and a question's text and options (see `question`; the same for `item` from `record_answer`). `poe_replies` has its own limit.
 - **Times** are ISO 8601 in UTC. `age` is the same as words, made by code: `"3 h"`, `"2 days"`.
 - **Time to answer:** at most 8 s, then `status: "unreachable"`. The aim is under 1 s for a read. That isn't measured
   yet; the build measures it on the live board.
@@ -78,12 +96,12 @@ Toad, 2026-12-28, for BOB-365. Draft 3; nothing is built. For Finn (GUP-3) to bu
 | `recorded` | record | It is on the board (also for a repeat) | Tell him |
 | `sent` | `ask_poe` | poe has it, or gets it when it is back (also for a repeat) | Tell him, by `poe_connected` |
 | `changed` | record | Edited, or answered and undone, since the version you sent | Read `question` again, and read it back again |
-| `already_answered` | record | Somebody answered it, or marked it done, first. `answer` says what, when and how | Tell him what it says |
+| `already_answered` | record | Somebody answered it, or marked it done, first. `item.answer` says what, when and how | Tell him what it says |
 | `withdrawn` | record | Nobody needs an answer any more | Tell him |
-| `unknown_ref` | `question`, record | No such question or action in that project | |
-| `unknown_option` | record | It has no option by that key | |
+| `unknown_ref` | `question`, `progress`, record | No such question or action in that project; from `progress`, no such release | |
+| `unknown_option` | record | It has no option by that key. `item` has the options | |
 | `unknown_project` | reads, record | No project by that key, or Guppy may not read it; which of the two isn't said. `projects` has the ones it may read | Pick from `projects`, or ask him |
-| `no_right` | all | Guppy may read this project but not record on it. On a read: it may read no project at all. On `ask_poe`: it may not ask poe | Tell him; don't try again |
+| `no_right` | all | Guppy may read this project but not record on it. On a read: it may read no project at all. On `ask_poe`: it may not ask poe. `poe_replies` has it in its schema, but nothing gives it today | Tell him; don't try again |
 | `unreachable` | all | BobNet didn't answer in time; `reason` says why. **For `record_answer` and `ask_poe`: it may have been recorded, or sent** | Call again with the same `request_id` |
 | `unknown_request` | `ask_poe` | `follows` names no request that BobNet still has. Nothing was sent | Send it without `follows` |
 | `looks_secret` | `ask_poe` | The words look like a password or a key. Nothing was sent | Tell him |
@@ -188,9 +206,11 @@ Input: `{ project: string, ref: "Q-412" }`
 - `state`: `open`, `answered`, `done` (an action) or `withdrawn`.
 - `text` (4,000 characters at most) and the options are never cut here. If all of it doesn't fit in 8 KB, the context is
   cut first. If text and options alone don't fit, the result is as large as they need: this is the one exception to the
-  size limit. `context` has at most 3,000 characters.
+  size limit for a question; its context is then only `…`. `context` has at most 3,000 characters, and is null when there is none.
 - `answer`, when there is one: `{ "option": "A", "option_text": "The guided tour", "words": "…", "at": "…",
-  "via": "voice" | "dashboard" | "conversation", "through": "Guppy" | null, "undo_until": "…" | null }`.
+  "via": "voice" | "dashboard" | "conversation", "through": "Guppy" | null, "undo_until": "…" | null }`. Otherwise it is null.
+  - `option` and `option_text` are null when he chose none, and for an action. `words` is null when he said none, as with a click on the dashboard.
+  - `through` is null unless `via` is `voice`. `undo_until` is null when the answer can't be undone, or no longer.
 
 ### `progress`
 
@@ -224,8 +244,10 @@ Input: `{ project?: string, release?: "R4" }` (`release` only with `project`)
 
 - `features` and `releases` are there only with `project`: at most 12 features (not Done first) and 6 releases (closed
   ones last).
-- `release` is null when a project has no current one. With an unknown `release`: `unknown_ref`.
-- At most 3 `open` features a project.
+- `release` in the result is always the project's current one, also when you name another; it is null when there is none. The one you name is always among
+  `releases`, and `features` are its features.
+- An unknown `release` is `unknown_ref`. A `release` without `project` is `failed`, since its ref is in more than one project.
+- At most 3 `open` features a project. `step` is null for a feature with no session open now, and `next` is null when nothing comes next.
 
 ### `running`
 
@@ -245,7 +267,7 @@ Input: `{ project?: string }`
 }
 ```
 
-- At most 10. `on` and `step` are null for work outside a session.
+- At most 10. `on`, `on_title` and `step` are null for work outside a session.
 - It is what the board knows: agents started by a BobNet supervisor. poe and other sessions that a person started aren't
   in it. An agent on a laptop that went off stays listed until that laptop is back.
 
@@ -276,6 +298,8 @@ Input: `{ project?: string, hours?: 1..168 = 24 }`
 ```
 
 - At most 3 of each list a project; `more` is what was left out, all lists together. A summary is cut at 160 characters.
+- `releases_closed` has `{ "ref": "R3", "title": "Import", "at": "…" }`.
+- In `stuck`, `who` is null when it was no agent's run, such as a failed CI run, and `on` when it belongs to no feature.
 - `quiet`: projects where nothing happened, by key.
 
 ## The write
@@ -317,7 +341,9 @@ Nothing else, and nothing is added or reworded. So your read-back can say all of
 of that option from `question`, and the words. `recorded` then says the same back, for your code to compare.
 
 - `words` is what he said as his answer, not the "yes, send it".
-- An action has no options: `words` is what he said about it ("done, I installed it").
+- An action has no options: `words` is what he said about it ("done, I installed it"). `recorded.option` and `recorded.option_text` are then null, as they are
+  when you send no `option`.
+- `recorded` is never cut, so the comparison always holds.
 - Whoever asked and the project's lead get a message that Casper answered, by voice, through Guppy.
 
 **It counts as his acceptance, always.** Some criteria on a board can be ticked only on Casper's word. A voice answer is his word there, as one from the
@@ -325,13 +351,14 @@ dashboard is, from a locked phone too. Where Guppy has no right to answer, nothi
 
 **A question that isn't as you read it back.** `version` changes with every edit, answer and undo. Another one than the
 present: nothing is recorded, and `status` says which (`changed`, `already_answered`, `withdrawn`). `item` then holds the
-question as it is now, in `question`'s shape.
+question as it is now, in `question`'s shape, and so it does for `unknown_option`. An answer that is there is in `item.answer`, nowhere else.
 
 **A repeat.** The same `request_id` within 24 hours gives the first result and records nothing, also after Guppy was
 restarted, BobNet's program was, or both. `repeated` is then true. If a retry is to outlive the brain, write the `request_id` and all
 arguments down before the first call; a repeat must have the same ones. `stands` is false when he has undone that answer since: say so, and don't record it
 again by yourself. A refusal for `changed`, `already_answered`, `withdrawn`, `unknown_ref` or `unknown_option` is kept too:
-after a new read-back use a new `request_id`.
+after a new read-back use a new `request_id`. Its repeat gives the same refusal, with `item` as it was then, and doesn't say that it is one: `repeated` and
+`stands` come only with `recorded`.
 
 After `unreachable`, call again with the same `request_id` until you get another status. Until then it isn't known whether
 the answer was recorded, and Guppy has to say that.
@@ -412,7 +439,7 @@ Input: `{ told?: string[] }`: the `id`s of replies that he was told, at most 50.
 - **It returns at once** and never waits for a reply. It asks the program, not the network, so calling every few seconds costs nothing. There are no notifications.
 - **A request stays open.** poe may reply more than once; each reply is an entry of its own with the same `request_id`. Any number of requests can be open.
 - **`text` is whole, never cut**, so there is no mark for it: at most 16,384 characters, which is BobNet's limit for a message. It may have Markdown.
-- **At most 10 replies a call**, fewer when they are long (about 32 KB, but always at least one). `more` says how many are left; they come when these were told.
+- **At most 10 replies a call**, fewer when they are long (32,768 bytes, counted as in "Size", but always at least one, which alone may be larger). `more` says how many are left; they come when these were told.
 - **A reply stays until you say that it was told**, whatever was restarted, and it waits while Guppy or the program is off. The end is 30 days after poe wrote it,
   or sooner: when the program has been off for 30 days without a break, all replies that wait are gone, also one that poe wrote last week.
 - **In a rare case a told reply comes once more**, with the same `id`: when the program or the network died in the moment after `told`. None is lost. Keep the ids you
@@ -475,4 +502,8 @@ and heads-ups (they stay on your present connection as `guppy@mbp-1`; its right 
 ## Building before BobNet has it
 
 The shapes above are enough for a pretend server: a small program with an `McpServer` named `bobnet` and these eight tools, started the
-same way. BobNet's program will come with example results as JSON for both test suites.
+same way.
+
+**Example results for both test suites** are in BobNet's repo, in `packages/client/examples/voice-tools/`: one JSON file for each, at least one for every status of
+every tool. `index.json` lists them, each with its `file`, `tool`, `case`, `status`, `isError` and the `input` that it answers. A file has the `structuredContent`
+alone. The schemas that they fit are in `packages/client/src/voice-schemas.ts`. Where an example and this contract differ, tell Toad.
