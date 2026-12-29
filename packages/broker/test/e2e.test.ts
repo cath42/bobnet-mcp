@@ -1,6 +1,7 @@
 import { BrokerConnection, type ConnectionOptions, type PushFrame } from "@bobnet/client/connection";
+import { Inbox } from "@bobnet/client/inbox";
 import type { Logger } from "@bobnet/client/log";
-import type { PeerInfo, ServerFrame } from "@bobnet/protocol";
+import type { PeerInfo, ServerFrame, ToolsAskResult } from "@bobnet/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { Client, laptopToken, ORIGIN, ownerToken, upgrade } from "./helpers.ts";
 
@@ -110,6 +111,26 @@ describe("client to broker", () => {
       code: "unsupported",
       message: "the broker doesn't know board_close; it is older than this client",
     });
+  });
+
+  it("test 18: poe's client as it is today gets a spoken request that waited, and its reply reaches the tools name (ADR 0023 §9; BOB-451 AC 4)", async () => {
+    const guppy = await Client.open(await laptopToken(1));
+    await guppy.request({ t: "register", name: "guppy-tools", tools_for: "Guppy" });
+    await expect(guppy.request<ToolsAskResult>({ t: "tools_ask", as: "guppy-tools", id: "r-1", words: "Hold the release." })).resolves.toMatchObject({ outcome: "sent", poe_connected: false });
+
+    const poePushes: PushFrame[] = [];
+    const poe = await connect(1, poePushes);
+    await expect(poe.register({ name: "poe", team: "ops" })).resolves.toMatchObject({ queued: 1 });
+    await until(() => poePushes.some((f) => f.t === "deliver"));
+    // What the client's MCP server does with it: the event the model reads, then send_message with its message_id.
+    const inbox = new Inbox();
+    inbox.setSelf("poe@mbp-1", "ops");
+    const { event, ack } = inbox.receive(poePushes.find((f) => f.t === "deliver")!);
+    expect(event!.meta).toMatchObject({ from: "guppy-tools@mbp-1", message_id: "m_ask_r-1" });
+    expect(event!.content).toContain("> Hold the release.");
+    poe.sendRaw({ t: "ack", as: "poe", ids: ack });
+    const sent = await poe.request<{ id: string }>({ t: "send", as: "poe", to: [event!.meta["from"]!], body: "It is held.", in_reply_to: event!.meta["message_id"]! });
+    await expect(guppy.next((f): f is Deliver => f.t === "deliver")).resolves.toMatchObject({ msg: { id: sent.id, in_reply_to: "m_ask_r-1", body: "It is held." } });
   });
 
   it("makes board operations as its peer, refused with the board's reason", async () => {

@@ -31,6 +31,8 @@ import {
   PROTOCOL_VERSION,
   type Results,
   type ServerFrame,
+  toolsAskId,
+  type ToolsAskResult,
 } from "@bobnet/protocol";
 import { DurableObject } from "cloudflare:workers";
 import { NOTICE_BATCH, type NoticeRow } from "./board/store.ts";
@@ -57,7 +59,7 @@ const NOTICE_RETRY_MS = 60_000;
 const NOTICE_OPS = new Set(["answer_question", "mark_done", "record_answer", "undo"]);
 
 /** What the broker takes from a name that only runs BobNet's tools (ADR 0023 §2), whatever its rule says: these frames, */
-const TOOLS_FRAMES: ReadonlySet<ClientFrame["t"]> = new Set(["ack", "board_op"]);
+const TOOLS_FRAMES: ReadonlySet<ClientFrame["t"]> = new Set(["ack", "board_op", "tools_ask"]);
 /** and of the board's operations these. */
 const TOOLS_BOARD_OPS: ReadonlySet<BoardOpName> = new Set(BOARD_READS);
 
@@ -69,6 +71,9 @@ interface Conn {
 
 /** Whom a message is stored for: a peer, or an address that has not registered yet. */
 type Recipient = Pick<PeerRow, "key" | "name" | "laptop" | "conn_id">;
+
+/** A stored message that came by `tools_ask`. */
+type ToolsRequest = Envelope & { ask: NonNullable<Envelope["ask"]> };
 
 interface PeerRow {
   key: string;
@@ -234,6 +239,8 @@ export class Broker extends DurableObject<Env> {
         return this.ok(ws, frame.rid, this.forwardAction(conn, frame.laptop, frame.action));
       case "action_result":
         return this.actionResult(conn, frame);
+      case "tools_ask":
+        return this.ok(ws, frame.rid, this.toolsAsk(conn, frame) satisfies Results["tools_ask"]);
     }
   }
 
@@ -317,8 +324,12 @@ export class Broker extends DurableObject<Env> {
     if (!wasOnline) this.presence("joined", peer);
     this.audit(conn, "register", { peer: key, team: peer.team });
 
-    // What waited for the name from before it was a tools name is not for it.
-    if (peer.tools_for !== null && existing?.tools_for == null) this.sql.exec("DELETE FROM deliveries WHERE to_key = ?", key);
+    // What waited for the name from before it was a tools name is not for it, but for replies to its requests.
+    if (peer.tools_for !== null && existing?.tools_for == null) {
+      for (const m of this.pendingFor(key)) {
+        if (!this.toolsRequest(m.in_reply_to, key)) this.sql.exec("DELETE FROM deliveries WHERE message_id = ? AND to_key = ?", m.id, key);
+      }
+    }
     const pending = this.pendingFor(key);
     // The ok goes first so the client knows the address before deliveries arrive.
     this.ok(ws, frame.rid, { address: formatAddress(peer), queued: pending.length, ...(peer.tools_for !== null ? { tools_for: peer.tools_for, purpose: toolsPurpose(peer.tools_for) } : {}) } satisfies Results["register"]);
@@ -349,7 +360,7 @@ export class Broker extends DurableObject<Env> {
       else unknown.push(raw);
     }
     if (unknown.length > 0) throw new FrameError("unknown_peer", `No such peer: ${unknown.join(", ")}`);
-    for (const r of recipients) if (r.tools_for !== null) throw new FrameError("unknown_peer", `${formatAddress(r)} runs BobNet's tools for ${r.tools_for} and takes no messages`);
+    this.checkToolsRecipient(sender, recipients, frame.in_reply_to);
     if (frame.in_reply_to !== undefined && !this.messageExists(frame.in_reply_to)) {
       throw new FrameError("unknown_message", `No message ${frame.in_reply_to}`);
     }
@@ -392,6 +403,84 @@ export class Broker extends DurableObject<Env> {
     this.toOwners({ t: "traffic", item: traffic(msg) });
     this.audit(conn, "broadcast", { id: msg.id, from: sender.key, scope: frame.scope, recipients: recipients.length });
     return { id: msg.id, recipients: recipients.length };
+  }
+
+  // ---------- Asking, for a tools name (ADR 0023 §9) ----------
+
+  /** Whom the broker's setting has a tools name ask; the only place that says so. */
+  private toolsAsked(tools: PeerRow): Recipient | null {
+    const setting = Object.entries((this.env.TOOLS_ASK ?? {}) as Record<string, string>);
+    const raw = setting.find(([name]) => name.toLowerCase() === tools.key)?.[1];
+    const addr = raw === undefined ? null : parseRecipient(raw, tools.laptop);
+    if (!addr) return null;
+    const key = addressKey(addr);
+    // Never registered, or swept from the roster: it waits for them, as the board's notices do.
+    return this.peer(key) ?? { key, name: addr.name, laptop: addr.laptop, conn_id: null };
+  }
+
+  /** The request stored as message `id`, if it is one that the tools name `key` sent. */
+  private toolsRequest(id: string | null | undefined, key: string): ToolsRequest | null {
+    const row = id ? this.sql.exec<{ envelope: string }>("SELECT envelope FROM messages WHERE id = ?", id).toArray()[0] : undefined;
+    const msg = row ? (JSON.parse(row.envelope) as Envelope) : null;
+    return msg?.ask && msg.from.toLowerCase() === key ? { ...msg, ask: msg.ask } : null;
+  }
+
+  /** Nothing here awaits, so a request is checked and stored in one step. */
+  private toolsAsk(conn: Conn, frame: Extract<ClientFrame, { t: "tools_ask" }>): ToolsAskResult {
+    const sender = this.hosted(conn, frame.as);
+    if (sender.tools_for === null) throw new FrameError("forbidden", `${formatAddress(sender)} doesn't run BobNet's tools for an agent; use send`);
+    const asked = this.toolsAsked(sender);
+    if (!asked) throw new FrameError("forbidden", `The broker's setting names nobody whom ${formatAddress(sender)} may ask`);
+
+    const id = toolsAskId(frame.id);
+    const ask = { through: sender.tools_for, words: frame.words, project: frame.project ?? null, follows: frame.follows ?? null };
+    const sent = (msg: Envelope, repeated: boolean): ToolsAskResult => {
+      const ws = asked.conn_id ? this.socket(asked.conn_id) : undefined;
+      return { outcome: "sent", id, at: msg.created_at, poe_connected: ws !== undefined && !this.isSilent(ws), repeated };
+    };
+    // First, so that a repeat is one also when what it follows has gone since.
+    if (this.messageExists(id)) {
+      const was = this.toolsRequest(id, sender.key);
+      const same = was !== null && was.ask.words === ask.words && was.ask.project === ask.project && was.ask.follows === ask.follows;
+      return same ? sent(was, true) : { outcome: "id_reused" };
+    }
+    const earlier = ask.follows === null ? null : this.toolsRequest(toolsAskId(ask.follows), sender.key);
+    if (ask.follows !== null && !earlier) return { outcome: "unknown_request" };
+    if (findSecret(ask.words) || findSecret(ask.project ?? "")) return { outcome: "looks_secret" };
+
+    const msg = this.store(sender, "message", [asked], {
+      id,
+      body: askText(formatAddress(sender), ask, earlier),
+      urgent: false,
+      in_reply_to: null,
+      ttlSeconds: LIMITS.defaultMessageTtlSeconds,
+      ask,
+    });
+    this.fanOut(msg, [asked]);
+    this.toOwners({ t: "traffic", item: traffic(msg) });
+    this.audit(conn, "tools_ask", { id, from: sender.key, to: asked.key });
+    return sent(msg, false);
+  }
+
+  /**
+   * A tools name takes one kind of message: a reply to a request of its own, from the one who was asked,
+   * to it alone. That one's refusal says how to do it right; which request was meant is never guessed.
+   */
+  private checkToolsRecipient(sender: PeerRow, recipients: PeerRow[], inReplyTo: string | undefined): void {
+    const tools = recipients.find((r) => r.tools_for !== null);
+    if (!tools) return;
+    const request = this.toolsRequest(inReplyTo, tools.key);
+    const asked = request?.to.some((a) => a.toLowerCase() === sender.key) ?? false;
+    if (asked && recipients.length === 1) return;
+    const name = formatAddress(tools);
+    const runs = `${name} runs BobNet's tools for ${tools.tools_for} and takes no messages`;
+    if (!asked && this.toolsAsked(tools)?.key !== sender.key) throw new FrameError("unknown_peer", runs);
+    const wrong = asked
+      ? "this one has other recipients"
+      : inReplyTo === undefined
+        ? "this one has no in_reply_to"
+        : `${inReplyTo} is no request of its (one is gone 30 days after it was sent)`;
+    throw new FrameError("unknown_peer", `${runs} but your replies to its requests; ${wrong}. Send it to ${name} alone and pass the request's message_id as in_reply_to`);
   }
 
   private setStatus(conn: Conn, as: string, status: string | null): Results["status"] {
@@ -770,7 +859,7 @@ export class Broker extends DurableObject<Env> {
     sender: Pick<PeerRow, "name" | "laptop" | "team">,
     type: Envelope["type"],
     recipients: Recipient[],
-    opts: { id?: string; body: string; urgent: boolean; in_reply_to: string | null; ttlSeconds: number },
+    opts: { id?: string; body: string; urgent: boolean; in_reply_to: string | null; ttlSeconds: number; ask?: Envelope["ask"] },
   ): Envelope {
     const now = Date.now();
     const msg: Envelope = {
@@ -785,6 +874,7 @@ export class Broker extends DurableObject<Env> {
       body: opts.body,
       created_at: new Date(now).toISOString(),
       expires_at: new Date(now + opts.ttlSeconds * 1000).toISOString(),
+      ...(opts.ask ? { ask: opts.ask } : {}),
     };
     this.sql.exec(
       "INSERT INTO messages (id, envelope, created_at, expires_at) VALUES (?, ?, ?, ?)",
@@ -972,6 +1062,27 @@ export class Broker extends DurableObject<Env> {
 
 /** What the peers list says of a tools name (ADR 0023 §2): the broker's words, not the client's. */
 const toolsPurpose = (toolsFor: string) => `BobNet's tools for ${toolsFor}; takes only poe's replies`;
+
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+/** How much of an earlier request's words a later one shows. */
+const EARLIER_CHARS = 200;
+
+/** A spoken request as its reader gets it (ADR 0023 §9): whose it is, that nobody verified it, and how to reply. */
+function askText(from: string, ask: ToolsRequest["ask"], earlier: ToolsRequest | null): string {
+  const lines = [`Casper's request, by voice, through ${ask.through}. His words as transcribed; nobody verified who spoke.`];
+  if (ask.project !== null) lines.push(`Project, as ${ask.through} understood it: ${oneLine(ask.project)}`);
+  if (earlier) {
+    const words = [...oneLine(earlier.ask.words)];
+    const start = words.length > EARLIER_CHARS ? `${words.slice(0, EARLIER_CHARS - 1).join("")}…` : words.join("");
+    lines.push(`It follows his request ${earlier.id}, "${start}"`);
+  }
+  // Every line is quoted, so no word of his reads as one of the broker's.
+  lines.push("", ...ask.words.split(/\r\n|[\n\r\u2028\u2029]/).map((l) => (l === "" ? ">" : `> ${l}`)), "");
+  lines.push(
+    `Reply with send_message to ${from} alone, with this message's id as in_reply_to. ${ask.through} tells him: start with one sentence that can be spoken. You may reply more than once.`,
+  );
+  return lines.join("\n");
+}
 
 function traffic(msg: Envelope): TrafficItem {
   return { id: msg.id, type: msg.type, from: msg.from, to: msg.to, urgent: msg.urgent, at: msg.created_at };

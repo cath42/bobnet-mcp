@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { ActionResultFrame, addressKey, CleanupReport, CLIENT_FRAME_TYPES, ClientFrame, ErrorCode, findSecret, LaptopSnapshot, redactSecrets, parseRecipient, PROTOCOL_VERSION, RegisterFrame, WorkerSnapshot } from "../src/index.ts";
+import { ActionResultFrame, addressKey, CleanupReport, CLIENT_FRAME_TYPES, ClientFrame, Envelope, ErrorCode, findSecret, LaptopSnapshot, redactSecrets, parseRecipient, PROTOCOL_VERSION, RegisterFrame, toolsAskId, WorkerSnapshot } from "../src/index.ts";
 import { redactSecrets as redactSecretsBb51add } from "./fixtures/secrets-bb51add.ts";
 
 describe("parseRecipient", () => {
@@ -488,6 +488,21 @@ describe("ClientFrame", () => {
     expect(ClientFrame.parse({ t: "register", rid: "1", name: "Bob" })).not.toHaveProperty("tools_for");
     expect(ClientFrame.safeParse({ ...frame, tools_for: "two\nlines" }).success).toBe(false);
     expect(RegisterFrame.omit({ tools_for: true }).parse(frame)).not.toHaveProperty("tools_for");
+  });
+  it("takes a tools_ask, drops a recipient named in it, and keeps the words as they are (ADR 0023 §9)", () => {
+    const frame = { t: "tools_ask", rid: "1", as: "guppy-tools", id: "0b6e2a52-6f0e-4a0e-9d4e-1f0c1b1f7a11", words: " Hold it. " };
+    expect(ClientFrame.parse({ ...frame, to: ["Bob@mbp-1"] })).toEqual(frame);
+    expect(toolsAskId(frame.id).length).toBeLessThanOrEqual(64);
+    for (const bad of [{ words: " \n" }, { words: "x".repeat(4001) }, { id: "a b" }, { id: "x".repeat(41) }, { project: "" }, { project: "x".repeat(61) }, { follows: "" }]) {
+      expect(ClientFrame.safeParse({ ...frame, ...bad }).success, JSON.stringify(bad).slice(0, 40)).toBe(false);
+    }
+  });
+  it("an envelope's ask is optional, and an older reader drops it", () => {
+    const msg = { id: "m_ask_1", type: "message", from: "guppy-tools@mbp-1", to: ["poe@mbp-1"], team: null, laptop: "mbp-1", in_reply_to: null, urgent: false, body: "x", created_at: "a", expires_at: "b" };
+    const ask = { through: "Guppy", words: "x", project: null, follows: null };
+    expect(Envelope.parse(msg)).not.toHaveProperty("ask");
+    expect(Envelope.parse({ ...msg, ask }).ask).toEqual(ask);
+    expect(Envelope.omit({ ask: true }).parse({ ...msg, ask })).toEqual(msg);
   });
   it("lists every client frame type, for the broker to tell an unknown one", () => {
     expect(CLIENT_FRAME_TYPES).toContain("register");

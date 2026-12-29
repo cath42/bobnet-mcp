@@ -17,6 +17,9 @@
       { "name": "BOARD", "class_name": "Board" }
     ]
   },
+  // Which name that only runs tools may ask, and whom (ADR 0023 §9): the recipient is here and nowhere else.
+  // Without an entry the name asks nobody.
+  "vars": { "TOOLS_ASK": { "guppy-tools@mbp-1": "poe@mbp-1" } },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Broker"] },
     { "tag": "v2", "new_sqlite_classes": ["Board"] }

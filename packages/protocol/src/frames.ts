@@ -54,6 +54,17 @@ export const Envelope = z.object({
   body: z.string(),
   created_at: z.string(),
   expires_at: z.string(),
+  /** Only on a request that came by `tools_ask` (ADR 0023 §9): what `body` was written from. An older reader drops it. */
+  ask: z
+    .object({
+      /** The `tools_for` of the name that sent it. */
+      through: z.string(),
+      words: z.string(),
+      project: z.string().nullable(),
+      /** The request id of the earlier request it follows. */
+      follows: z.string().nullable(),
+    })
+    .optional(),
 });
 export type Envelope = z.infer<typeof Envelope>;
 
@@ -541,6 +552,29 @@ export const BoardOpFrame = z.object({
   op: BoardOp,
 });
 
+/** A request's id, its sender's own (a UUID): its message is `toolsAskId` of it, which fits `in_reply_to` and `ack`. */
+const requestId = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/);
+
+/**
+ * The one message a tools name may send (ADR 0023 §9): Casper's words, for the agent the broker's setting
+ * names for it. There is no recipient here. Sent again with the same `id` it is the same request.
+ */
+export const ToolsAskFrame = z.object({
+  t: z.literal("tools_ask"),
+  rid,
+  as: segment,
+  id: requestId,
+  /** His words as transcribed, kept as they are. */
+  words: z.string().max(4000).regex(/\S/, "words are empty"),
+  /** A label for the reader: it isn't checked against any board. */
+  project: z.string().max(60).regex(/\S/, "project is empty").optional(),
+  /** The `id` of an earlier request of this name. */
+  follows: requestId.optional(),
+});
+
+/** The message id of the request `id`. */
+export const toolsAskId = (id: string): string => `m_ask_${id}`;
+
 export const ClientFrame = z.discriminatedUnion("t", [
   RegisterFrame,
   DeregisterFrame,
@@ -557,6 +591,7 @@ export const ClientFrame = z.discriminatedUnion("t", [
   AckFrame,
   BoardOpFrame,
   AuditFrame,
+  ToolsAskFrame,
 ]);
 export type ClientFrame = z.infer<typeof ClientFrame>;
 
@@ -611,6 +646,16 @@ export type ServerFrame =
   // supervisor to verify itself: the broker alone can't act as the owner.
   | { t: "action"; id: string; to: string; by: string; token: string; action: Action };
 
+/**
+ * What became of a `tools_ask` (ADR 0023 §9). A refusal that code must tell apart is a result, and stores
+ * nothing: the id was used for another request, `follows` is no request of this name's, or the words look
+ * like a credential. A name that may not ask is the error `forbidden`.
+ */
+export type ToolsAskResult =
+  /** `at` is when it was first sent; `poe_connected` whether whom it went to is connected now, also on a repeat. */
+  | { outcome: "sent"; id: string; at: string; poe_connected: boolean; repeated: boolean }
+  | { outcome: "id_reused" | "unknown_request" | "looks_secret" };
+
 /** Results carried by `ok` frames, per request type. */
 export interface Results {
   /** `tools_for` and the `purpose` the broker gave it: only for a name registered with `tools_for`. */
@@ -628,6 +673,7 @@ export interface Results {
   /** Per operation: `BoardResults[op]`. */
   board_op: BoardResults[keyof BoardResults];
   audit: { entries: AuditEntry[]; more: boolean };
+  tools_ask: ToolsAskResult;
 }
 
 /** One row of the broker's audit, as the `audit` frame reads it. */
