@@ -330,12 +330,13 @@ export class BrokerConnection {
    */
   private giveUp(ws: WebSocket, why: string): void {
     if (ws !== this.ws) return;
+    // First, so that the reason is ours: closing a socket that isn't open yet reports its own close at once.
+    this.onClose(ws, 4000, why);
     try {
       ws.close(4000, why);
     } catch {
       // Already closing.
     }
-    this.onClose(ws, 4000, why);
   }
 
   private onClose(ws: WebSocket, code: number, reason: string): void {
