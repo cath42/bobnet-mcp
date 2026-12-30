@@ -347,6 +347,27 @@ describe("an answer by voice (BOB-446; design/BOB-365/wordings.md)", () => {
   const byVoice = (seq: number, minAgo: number) => ev(seq, minAgo, "answer_by_voice", [["state", "open", "answered"], ["answer_key", null, "a"], ["answered_via", null, "voice"], ["voice_through", null, "Guppy"]]);
   const record = (over: Record<string, unknown> = {}) => ({ ref: "Q-412", kind: "question", text: "Which tour?", state: "answered", options: [{ key: "a", text: "The guided tour" }], answer: { key: "a", words: "The tour", by: "guppy-tools@mbp-1", at: time(5), via: "voice", through: "Guppy" }, ...over });
 
+  it("'You picked' never has an option's text from a read older than that answer; one read per answer, also when it fails (BOB-365 review 1)", async () => {
+    const reads = () => sent("get").length;
+    const picked = () => text(".said > div", row("Q-412")!);
+    const give = async (minAgo: number) => { answered = [said("Q-412", minAgo, { key: "a" })]; changed("helix"); await settle(700); };
+    const at = (minAgo: number, option: string) => record({ options: [{ key: "a", text: option }], answer: { key: "a", words: "The tour", by: "guppy-tools@mbp-1", at: time(minAgo), via: "voice", through: "Guppy" } });
+    world.reads["get"] = () => ({ question: at(30, "Ship it on Monday") });
+    answered = [said("Q-412", 30, { key: "a" })];
+    const before = reads();
+    await open("#needs");
+    expect([picked(), reads() - before]).toEqual(["You picked Ship it on Monday", 1]);
+    // Taken back, the option edited under its key, and answered again; the read for it fails.
+    world.reads["get"] = () => refuse("The board is down");
+    await give(10);
+    expect([picked(), reads() - before]).toEqual(["You picked a", 2]);
+    await give(10);
+    expect([picked(), reads() - before]).toEqual(["You picked a", 2]);
+    world.reads["get"] = () => ({ question: at(5, "Don't ship before January") });
+    await give(5);
+    expect([picked(), reads() - before]).toEqual(["You picked Don't ship before January", 3]);
+  });
+
   it("an answer that he took back by voice reads as his, through Guppy, with his words; so does the undo of a correction (BOB-458)", async () => {
     const back = (seq: number, minAgo: number, of: number, reason: string | null) => ev(seq, minAgo, "undo", [["state", "answered", "open"], ["answered_via", "voice", null], ["voice_through", "Guppy", null]], { undo_of: of, reason });
     const events = [byVoice(41, 30), back(42, 20, 41, null), byVoice(43, 20), back(44, 10, 43, "Forget it")];

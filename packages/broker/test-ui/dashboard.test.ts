@@ -1414,9 +1414,14 @@ describe("the overview: needs you, working now, projects (BOB-3 #7)", () => {
       // It leaves its group at once, and the counts drop.
       expect(refs("needs-holding")).toEqual(["BOB-12", "BOB-31", "r_9"]);
       expect($("needs-n").textContent).toBe("5");
-      await answerWith([a15, gate, bug, q259], [{ project: "helix", ref: "Q-258", kind: "question", text: q258.text, key: "b", words: words.trim(), at: iso(0), via: "dashboard", undo: { seq: 77, until: iso(-2) } }]);
+      const at = iso(0);
+      await answerWith([a15, gate, bug, q259], [{ project: "helix", ref: "Q-258", kind: "question", text: q258.text, key: "b", words: words.trim(), at, via: "dashboard", undo: { seq: 77, until: iso(-2) } }]);
       const done = $("needs-answered").querySelector("li")!;
-      expect(done.querySelector(".said")!.textContent).toBe(`You picked Ship it, note the gap“${words.trim()}”`);
+      // The form's read is older than his answer: the option's text comes from a new one.
+      expect(done.querySelector(".said")!.textContent).toBe(`You picked b“${words.trim()}”`);
+      reply(pending("get")[0]!, { question: { ref: "Q-258", kind: "question", text: q258.text, options: [{ key: "b", text: "Ship it, note the gap", recommended: true }], answer: { key: "b", words: words.trim(), at, via: "dashboard" } } });
+      await settle();
+      expect($("needs-answered").querySelector(".said")!.textContent).toBe(`You picked Ship it, note the gap“${words.trim()}”`);
       expect(done.querySelector(".meta")!.textContent).toMatch(/^Bob, Helix's lead, got a messagefrom the dashboardcan be undone until (tomorrow )?\d\d:\d\dUndo$/);
       // Undo, within two minutes: the board takes back his own event.
       ($("toast").querySelector("button") as HTMLButtonElement).click();

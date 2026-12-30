@@ -1745,20 +1745,23 @@ const sentTo = (res, project) => (res?.told?.length ? `; sent to ${andList(res.t
 /**
  * A question's record, with its options, read when its form opens: "<project>/<ref>" → record, or { error }.
  * `edits`: how many edits Waits counts on it now; a record read before the last of them is read again, the old one shown meanwhile (BOB-119).
+ * `answeredAt`: the record is needed as of the answer given then; one that is read for it already isn't read for it again, also where that failed.
  */
 const questions = new Map();
-const questionReads = new Set();
-async function loadQuestion(key, ref, edits = 0) {
+const questionReads = new Set(), answersRead = new Set();
+async function loadQuestion(key, ref, edits = 0, answeredAt = null) {
   const id = `${key}/${ref}`;
   const had = questions.get(id);
-  if (questionReads.has(id) || (had && (had.error || (had.edits_seen ?? 0) >= edits))) return;
+  if (questionReads.has(id) || (answeredAt ? answersRead.has(`${id}@${answeredAt}`) : had && (had.error || (had.edits_seen ?? 0) >= edits))) return;
+  if (answeredAt) answersRead.add(`${id}@${answeredAt}`);
   questionReads.add(id);
   if (!had) questions.set(id, null);
   try {
     const q = (await boardOp({ op: "get", project: key, ref })).question;
     questions.set(id, q ? { ...q, edits_seen: edits } : { error: `${ref} isn't on the board` });
   } catch (err) {
-    questions.set(id, { error: err.message });
+    // A record that the answer form can still use isn't lost to a read for the row.
+    if (!answeredAt || !had) questions.set(id, { error: err.message });
   }
   questionReads.delete(id);
   // The options come in under the box he may be typing in: draw them now, and give him the box back.
@@ -2213,8 +2216,9 @@ const saidQuote = (a) => (a.words ? h("blockquote", null, `${byVoice(a) ? "as he
 const untilWords = (iso) => `${new Date(iso).setHours(0, 0, 0, 0) > Date.parse(midnight()) ? "tomorrow " : ""}${clock(iso)}`;
 /** One answer or done mark he gave from here or by voice (notes 43; design/BOB-365/wordings.md): the question muted, the option he picked, his words exactly. */
 function answeredItem(x) {
-  const q = questions.get(`${x.project}/${x.ref}`);
-  if (x.key && !questions.has(`${x.project}/${x.ref}`)) loadQuestion(x.project, x.ref);
+  // An option's text can be edited between two answers: only a record read since this answer has the one he picked.
+  const read = questions.get(`${x.project}/${x.ref}`), q = read?.answer?.at === x.at ? read : null;
+  if (x.key && !q) loadQuestion(x.project, x.ref, 0, x.at);
   const option = x.key ? (q?.options?.find((o) => o.key === x.key)?.text ?? x.key) : null;
   return h("li", { class: "answered", dataset: { ref: x.ref } },
     h("div", { class: "top" }, ui.badge(x.kind === "action" ? "done" : "answered"), h("span", { class: "id" }, x.ref),
