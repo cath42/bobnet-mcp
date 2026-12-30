@@ -1,6 +1,6 @@
 # BOB-365 go-live: the steps (BOB-449)
 
-Written 2026-12-30. **Nothing here has been done.** The order is ADR 0023 §8's. A step starts only when the check of the one before it holds.
+Written 2026-12-30. The order is ADR 0023 §8's. A step starts only when the check of the one before it holds.
 
 ## Two words of Casper's, both needed
 
@@ -11,6 +11,14 @@ Written 2026-12-30. **Nothing here has been done.** The order is ADR 0023 §8's.
 
 On the night of 2026-12-30 an automated permission check stopped a session that would have deployed. If it stops step 1 again, nobody works around it: Casper runs
 that one command himself, or says what to do.
+
+**Both given:** Casper to poe, 2026-12-30 07:52 CST: "1. Yes, your usage limit is now 95%, 2. Yes on all projects" (m_a1c45f4a). 1 is the go-live, 2 is Q-48, option A.
+
+## The log
+
+| Step | When (CST) | Result |
+|---|---|---|
+| 0 | 2026-12-30 07:54 | Holds. Last night's backup (c1029b8) in a local broker of 0726c7c, then v2's on the same state, then 0726c7c's again: both exports are the same as before but for the two new fields, 56 rules all `answers: false`. No `guppy-tools` seen; live is still ec87601a; `release:check`: the pin is npm's latest |
 
 ## What is live now, and what comes
 
