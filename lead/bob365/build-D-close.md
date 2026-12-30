@@ -4,7 +4,7 @@
 and no confirm step. If it was wrong, he says so: "No, I meant B" replaces the answer, "Forget it" takes it back and the question is
 open again. Both work for 24 hours, only for what was recorded by voice through Guppy, and only while it is the last word.
 
-**On v2:** b3572da..4196d49.
+**On v2:** a24c9c8..feb51c9.
 
 | Commit | What |
 |---|---|
@@ -13,8 +13,8 @@ open again. Both work for 24 hours, only for what was recorded by voice through 
 | a476442 | broker and protocol: `replaces`, `take_back_by_voice`, the notices |
 | ab122de | the program, the supervisor's line, the page's history line |
 | 4196d49 | "not built yet" taken out of the texts |
-
-**Not on v2:** 1c158a4 (luigi/work), a test of the page's history line; it goes with the next land.
+| a183cff | the three tool texts say to tell him from the result what was done (Peach, criterion 5) |
+| feb51c9 | a test of the page's history line |
 
 **What proves each criterion:** BOB-458 on the board; Luigi's list is in his handoff, bob365-D-luigi.md.
 
