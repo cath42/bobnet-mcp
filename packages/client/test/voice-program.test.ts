@@ -184,13 +184,13 @@ describe("the voice tools against a local broker (BOB-445 AC 1)", () => {
     const field = (name: string, f: string) => (tools.find((t) => t.name === name)!.inputSchema.properties![f] as { description: string }).description;
     expect(text("record_answer")).toBe(
       "Records Casper's own answer to one question, or that he did one action, on the board. Agents act on it at once. Call it only when it is clear which question he answers and what his answer is; " +
-        "if it isn't, ask him first. When he corrects an answer recorded here in the last 24 hours, name that one in replaces.",
+        "if it isn't, ask him first. When he corrects an answer recorded here in the last 24 hours, name that one in replaces. Then tell him from the result what was recorded.",
     );
     expect(text("take_back_answer")).toBe(
       "Takes back Casper's own answer to one question, or his word that he did one action, when it was recorded here in the last 24 hours. The question is open again, and whoever was told hears that it is withdrawn. " +
-        "Call it only when he says that this answer shouldn't stand. If he gives another answer to the same question instead, that is record_answer with replaces.",
+        "Call it only when he says that this answer shouldn't stand. If he gives another answer to the same question instead, that is record_answer with replaces. Then tell him from the result whether it was taken back.",
     );
-    expect(text("ask_poe")).toMatch(/Call it only when it is clear what he wants asked; if it isn't, ask him first\.$/);
+    expect(text("ask_poe")).toMatch(/Call it only when it is clear what he wants asked; if it isn't, ask him first\. Then tell him from the result whether it was sent\.$/);
     for (const [name, each] of [["record_answer", "answer"], ["take_back_answer", "take-back"], ["ask_poe", "request"]] as const) {
       expect(field(name, "request_id")).toBe(`A UUID, one for each ${each}; the same one to try again`);
       expect(field(name, "words")).toBe("His words as transcribed");

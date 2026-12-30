@@ -376,7 +376,7 @@ Input: `{ project?: string, hours?: 1..168 = 24 }`
 
 > Records Casper's own answer to one question, or that he did one action, on the board. Agents act on it at once. Call it only when it is
 > clear which question he answers and what his answer is; if it isn't, ask him first. When he corrects an answer recorded here in the last 24
-> hours, name that one in replaces.
+> hours, name that one in replaces. Then tell him from the result what was recorded.
 
 ```ts
 {
@@ -493,7 +493,7 @@ For your code, never for the model, as `record_answer`.
 
 > Takes back Casper's own answer to one question, or his word that he did one action, when it was recorded here in the last 24 hours. The question is
 > open again, and whoever was told hears that it is withdrawn. Call it only when he says that this answer shouldn't stand. If he gives another
-> answer to the same question instead, that is record_answer with replaces.
+> answer to the same question instead, that is record_answer with replaces. Then tell him from the result whether it was taken back.
 
 ```ts
 {
@@ -564,7 +564,7 @@ BobNet delivers the request and brings back the replies. What poe does with a sp
 > Sends Casper's own words to poe, the agent that looks after all his projects, and returns at once; poe's reply comes later. Only for a question
 > or request about his projects that no other tool fits. First try waiting, question, progress, running and recent. An answer to an open
 > question or a finished action is never for poe: that is record_answer. Not for small talk, nor for anything outside his projects. Call it
-> only when it is clear what he wants asked; if it isn't, ask him first.
+> only when it is clear what he wants asked; if it isn't, ask him first. Then tell him from the result whether it was sent.
 
 If you give the model a tool of your own to propose this, use this text whole, with "the tool for answers" for record_answer if yours has another name.
 

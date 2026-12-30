@@ -244,7 +244,7 @@ const TOOLS: { [T in VoiceToolName]: Tool<T> } = {
     description:
       "Records Casper's own answer to one question, or that he did one action, on the board. Agents act on it at once. " +
       "Call it only when it is clear which question he answers and what his answer is; if it isn't, ask him first. When he corrects an answer " +
-      "recorded here in the last 24 hours, name that one in replaces.",
+      "recorded here in the last 24 hours, name that one in replaces. Then tell him from the result what was recorded.",
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     async run(deps, input) {
       if ((input.version === undefined) === (input.replaces === undefined)) return { status: "failed", message: "An answer needs either version or replaces, and not both; nothing was recorded." };
@@ -290,7 +290,7 @@ const TOOLS: { [T in VoiceToolName]: Tool<T> } = {
     description:
       "Takes back Casper's own answer to one question, or his word that he did one action, when it was recorded here in the last 24 hours. The question is " +
       "open again, and whoever was told hears that it is withdrawn. Call it only when he says that this answer shouldn't stand. If he gives another " +
-      "answer to the same question instead, that is record_answer with replaces.",
+      "answer to the same question instead, that is record_answer with replaces. Then tell him from the result whether it was taken back.",
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     async run(deps, input) {
       const { key, ref, project, noRef, refused, noRight } = questionWrite(deps, input, "take back answers");
@@ -322,7 +322,7 @@ const TOOLS: { [T in VoiceToolName]: Tool<T> } = {
       "Sends Casper's own words to poe, the agent that looks after all his projects, and returns at once; poe's reply comes later. Only for a question " +
       "or request about his projects that no other tool fits. First try waiting, question, progress, running and recent. An answer to an open " +
       "question or a finished action is never for poe: that is record_answer. Not for small talk, nor for anything outside his projects. Call it " +
-      "only when it is clear what he wants asked; if it isn't, ask him first.",
+      "only when it is clear what he wants asked; if it isn't, ask him first. Then tell him from the result whether it was sent.",
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     async run(deps, input) {
       const { request_id, words, project, follows } = input;
