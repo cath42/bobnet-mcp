@@ -1004,6 +1004,25 @@ describe("taking an answer back by voice (ADR 0023 §7 tests 30 to 36; BOB-458 A
     expect(await rows()).toEqual(was);
   });
 
+  it("an answer that arrives after its correction is id_reused and writes nothing; a key that is there isn't touched (BOB-365 review 1)", async () => {
+    const { o, picard, g } = await helix();
+    const said = { project: "helix", ref: "Q-1", key: "A", words: "The tour", version: (await read(o)).version! };
+    const before = await counts();
+    await expect(voice(g, { ...fixB, replaces: "late" }, "fix")).resolves.toMatchObject({ outcome: "changed", question: { state: "open" } });
+    await expect(voice(g, said, "late")).resolves.toMatchObject({ outcome: "id_reused" });
+    expect(await counts()).toEqual(before);
+    expect((await read(o)).state).toBe("open");
+    // What he says now, as an ordinary answer, is recorded.
+    await expect(voice(g, { ...said, key: "B", words: "No, I meant none" }, "mine")).resolves.toMatchObject({ outcome: "recorded", recorded: { key: "B" } });
+
+    await picard.request({ t: "board_op", as: "Picard", key: "his", op: { op: "ask", project: "helix", text: "More?" } });
+    const rows = async () => (await keys()).filter((k) => k.key === "his" || k.key === "mine");
+    const was = await rows();
+    await expect(voice(g, { ...fixB, replaces: "his" }, "fix-2")).resolves.toMatchObject({ outcome: "already_answered" });
+    await expect(voice(g, { ...fixB, key: "A", replaces: "mine" }, "fix-3")).resolves.toMatchObject({ outcome: "recorded" });
+    expect(await rows()).toEqual(was);
+  });
+
   it("test 35: the same take-back again, over a new connection too, takes back once; stands is false after a new answer; anything else under its id, or an answer's, is id_reused", async () => {
     const { o, g, hears, quiet, saidQ, q } = await recorded();
     const gone = (await back(g, forget, "back")) as TakenBack;

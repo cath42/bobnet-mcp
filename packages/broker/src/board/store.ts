@@ -1835,8 +1835,8 @@ export class BoardStore {
    * A write with an operation key (§12): once per key. A repeat by the same actor and op answers the
    * first reply and writes nothing, so no second notice either (ADR 0009 §1); keys last a day. A refused write rolls back,
    * key and all, so its retry is refused again. An answer by voice, and its taking back, say more on a repeat, and their
-   * refusals are results, so they are kept too (ADR 0023 §3). A key that a take-back names and the board doesn't have is
-   * used up by it: that answer may still be on its way.
+   * refusals are results, so they are kept too (ADR 0023 §3). A key that a take-back or a correction names and the
+   * board doesn't have is used up by it: that answer may still be on its way.
    */
   writeOnce(caller: BoardCaller, op: Exclude<BoardOp, Op<BoardReadName>>, key: string): ReturnType<BoardStore["write"]> {
     const voice = op.op === "answer_by_voice" || op.op === "take_back_by_voice";
@@ -1852,8 +1852,9 @@ export class BoardStore {
     }
     const reply = this.write(caller, op);
     this.sql.exec("INSERT INTO op_keys (key, actor, op, at, reply) VALUES (?, ?, ?, ?, ?)", key, actor, op.op, at.toISOString(), JSON.stringify(voice ? { ...reply, sent: op } : reply));
-    if (op.op === "take_back_by_voice") {
-      this.sql.exec("INSERT INTO op_keys (key, actor, op, at, reply) VALUES (?, ?, ?, ?, '{}') ON CONFLICT DO NOTHING", op.takes_back, actor, op.op, at.toISOString());
+    const names = op.op === "take_back_by_voice" ? op.takes_back : op.op === "answer_by_voice" ? op.replaces : undefined;
+    if (names !== undefined) {
+      this.sql.exec("INSERT INTO op_keys (key, actor, op, at, reply) VALUES (?, ?, ?, ?, '{}') ON CONFLICT DO NOTHING", names, actor, op.op, at.toISOString());
     }
     return reply;
   }

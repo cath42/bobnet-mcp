@@ -172,7 +172,7 @@ The footprint is the memory that belongs to the program alone, and the steadier 
 | `unreachable` | all | BobNet didn't answer in time; `reason` says why. **For `record_answer`, `take_back_answer` and `ask_poe`: it may have been done** | Call again with the same `request_id` |
 | `unknown_request` | `ask_poe` | `follows` names no request that BobNet still has. Nothing was sent | Send it without `follows` |
 | `looks_secret` | `ask_poe` | The words look like a password or a key. Nothing was sent | Tell him |
-| `id_reused` | record, take back, `ask_poe` | That `request_id` was used for something else, or it is an answer's that was taken back before it arrived. Nothing was done now | A bug on your side, but for that last case |
+| `id_reused` | record, take back, `ask_poe` | That `request_id` was used for something else, or it is an answer's that was taken back or corrected before it arrived. Nothing was done now | A bug on your side, but for that last case |
 | `not_supported` | all | The broker is older than these tools | |
 | `failed` | all | Anything else; `message` says what | |
 
@@ -482,6 +482,8 @@ the status is the one for the question as it is, by the same table.
 - **Repeats:** the correcting call again gives its first result, as any repeat. The first call again gives its own result with `stands: false`.
 - **After `unreachable` on the first answer**, don't repeat it only to correct it: that could record what he has just taken back. Send the correction with `replaces` at once.
   If the first was recorded, it is replaced. If not, you get `changed` with an open question.
+- **The id in `replaces` is used up by the correction**, as the one in a take-back is: if the first wasn't recorded, **that id can't record any more**. An answer that is still
+  on its way is refused when it arrives, and a repeat of it is `id_reused`.
 - **A refused correction is kept under its id**, as any refusal: the next try has a new `request_id`.
 - **Whoever was told of the first answer gets one message**, which says what holds now and that the first is withdrawn.
 - **It always leaves an answer.** "Forget it", "that was for the other question" and, for an action, "no, I haven't done it" are no corrections: that is
