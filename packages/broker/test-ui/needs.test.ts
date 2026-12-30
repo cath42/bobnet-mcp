@@ -347,6 +347,18 @@ describe("an answer by voice (BOB-446; design/BOB-365/wordings.md)", () => {
   const byVoice = (seq: number, minAgo: number) => ev(seq, minAgo, "answer_by_voice", [["state", "open", "answered"], ["answer_key", null, "a"], ["answered_via", null, "voice"], ["voice_through", null, "Guppy"]]);
   const record = (over: Record<string, unknown> = {}) => ({ ref: "Q-412", kind: "question", text: "Which tour?", state: "answered", options: [{ key: "a", text: "The guided tour" }], answer: { key: "a", words: "The tour", by: "guppy-tools@mbp-1", at: time(5), via: "voice", through: "Guppy" }, ...over });
 
+  it("an answer that he took back by voice reads as his, through Guppy, with his words; so does the undo of a correction (BOB-458)", async () => {
+    const back = (seq: number, minAgo: number, of: number, reason: string | null) => ev(seq, minAgo, "undo", [["state", "answered", "open"], ["answered_via", "voice", null], ["voice_through", "Guppy", null]], { undo_of: of, reason });
+    const events = [byVoice(41, 30), back(42, 20, 41, null), byVoice(43, 20), back(44, 10, 43, "Forget it")];
+    world.reads["get"] = () => ({ question: record({ state: "open", answer: null }), history: events });
+    await open("#needs/Q-412?project=helix");
+    const his = "Casper · by voice, through Guppy";
+    expect([...view().querySelectorAll(".named-ask .events li")].map((x) => [text(".ev-who", x), text(".ev-what", x), x.querySelector(".ev-why")?.textContent ?? null])).toEqual([
+      [his, "took back his answer of 29 Dec 10:40", "“Forget it”"], [his, "answered Q-412", null], [his, "took back his answer of 29 Dec 10:30", null], [his, "answered Q-412", null],
+    ]);
+    expect(view().querySelector(".named-ask .ev-who")!.getAttribute("title")).toBe("guppy-tools@mbp-1");
+  });
+
   it("its card says how it was answered, and its history the answer, its undo and the one he gave again, read anew as the board changes", async () => {
     let question = record(), events = [ev(40, 60, "ask", [["state", null, "open"]], { actor: { kind: "agent", who: "Bob@mbp-1", role: "lead", worker: null, session: null } }), byVoice(41, 30)];
     world.reads["get"] = () => ({ question, history: events });
