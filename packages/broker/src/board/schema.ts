@@ -630,4 +630,26 @@ export const BOARD_MIGRATIONS: readonly string[] = [
   ALTER TABLE grants ADD COLUMN answers INTEGER NOT NULL DEFAULT 0 CHECK (answers IN (0, 1));
   ALTER TABLE questions ADD COLUMN voice_through TEXT CHECK (length(voice_through) > 0);
   `,
+  // 15: the end of BobNet's run w_3ef14e9c, whose start threw and whose supervisor sent no run_end (BOB-466): as that
+  // supervisor's own record has it, no tokens used. Only that run and only while open; a board without it is unchanged.
+  // The run is updated last, as the event and its changes are written only while it is open.
+  `
+  INSERT INTO events (at, project, actor_kind, actor, op, tbl, pk, ref, reason)
+  SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), project, 'board', 'migration 15', 'run_end', 'runs', pk, id, 'its supervisor sent no end for a start that threw (BOB-466)'
+  FROM runs
+  WHERE id = 'w_3ef14e9c' AND ended_at IS NULL AND project = (SELECT pk FROM projects WHERE key = 'bobnet');
+  INSERT INTO event_changes (event, field, old, new)
+  SELECT (SELECT max(seq) FROM events WHERE actor = 'migration 15'), c.field, NULL, c.new
+  FROM runs, (
+    SELECT 'ended_at' AS field, '2026-11-28T11:17:03.867Z' AS new
+    UNION ALL SELECT 'outcome', 'failed'
+    UNION ALL SELECT 'outcome_reason', 'Native CLI binary for darwin-arm64 not found. Reinstall @anthropic-ai/claude-agent-sdk without --omit=optional, or set options.pathToClaudeCodeExecutable.'
+  ) c
+  WHERE id = 'w_3ef14e9c' AND ended_at IS NULL AND project = (SELECT pk FROM projects WHERE key = 'bobnet');
+  UPDATE runs SET
+    ended_at = '2026-11-28T11:17:03.867Z',
+    outcome = 'failed',
+    outcome_reason = 'Native CLI binary for darwin-arm64 not found. Reinstall @anthropic-ai/claude-agent-sdk without --omit=optional, or set options.pathToClaudeCodeExecutable.'
+  WHERE id = 'w_3ef14e9c' AND ended_at IS NULL AND project = (SELECT pk FROM projects WHERE key = 'bobnet');
+  `,
 ];

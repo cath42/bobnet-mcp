@@ -2,6 +2,8 @@ import { type BoardCaller, type BoardCtx, type BoardOpInput, type BoardReply, ty
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import { BOARD_MIGRATIONS } from "../src/board/schema.ts";
+import { migrate } from "../src/schema.ts";
 import { exportDoc, importDoc } from "./helpers.ts";
 
 // The status read (ADR 0005 §2, BOB-37) and how a run ended (§3, BOB-38), called as the broker calls them.
@@ -412,5 +414,61 @@ describe("how a run ended (BOB-38)", () => {
     s = await stuck();
     expect(s.ci.map((c) => c.name)).toEqual(["e2e@ubu1"]);
     expect(s.settled.map((x) => x.kind === "ci" && x.entry.name).sort()).toEqual(["land", "land@mbp-2", "land@ubu1"]);
+  });
+});
+
+describe("board migration 15: the end of run w_3ef14e9c (BOB-466)", () => {
+  const STALE = "w_3ef14e9c";
+  const ERROR = "Native CLI binary for darwin-arm64 not found. Reinstall @anthropic-ai/claude-agent-sdk without --omit=optional, or set options.pathToClaudeCodeExecutable.";
+  const dump = (s: SqlStorage) => ({
+    runs: s.exec("SELECT * FROM runs ORDER BY pk").toArray(),
+    events: s.exec("SELECT * FROM events ORDER BY seq").toArray(),
+    changes: s.exec("SELECT * FROM event_changes ORDER BY rowid").toArray(),
+  });
+  /** The Board's own start on a board at 14: only 15 is left to run. What it held before and after. */
+  const migrate15 = () =>
+    runInDurableObject(board(), (_, state) =>
+      state.storage.transactionSync(() => {
+        const s = state.storage.sql;
+        s.exec("UPDATE meta SET value = '14' WHERE key = 'schema_version'");
+        const before = dump(s);
+        migrate(s, BOARD_MIGRATIONS.slice(0, 15));
+        return { before, after: dump(s), version: s.exec<{ value: string }>("SELECT value FROM meta WHERE key = 'schema_version'").one().value };
+      }),
+    );
+  const start = (project: string, id: string, started_at: string) => ok(sup("Mario", null, project, id), { op: "run_start", project, id, started_at, session: null });
+  const bobnet = () => ok(owner, { op: "create_project", key: "bobnet", name: "BobNet", prefix: "BOB" });
+
+  it("ends that run as the supervisor's record has it, with its event; another open run stays open; a second start changes nothing", async () => {
+    await bobnet();
+    await start("bobnet", STALE, "2026-11-28T11:17:03.858Z");
+    await start("bobnet", "w_live", ago(5));
+    const { before, after, version } = await migrate15();
+    expect(version).toBe("15");
+    expect(after.runs).toEqual(before.runs.map((r) => (r["id"] === STALE ? { ...r, ended_at: "2026-11-28T11:17:03.867Z", outcome: "failed", outcome_reason: ERROR } : r)));
+    expect(after.runs.map((r) => [r["id"], r["ended_at"]])).toEqual([[STALE, "2026-11-28T11:17:03.867Z"], ["w_live", null]]);
+    const event = after.events.at(-1)!;
+    expect(after.events.slice(0, -1)).toEqual(before.events);
+    expect(event).toMatchObject({ actor_kind: "board", actor: "migration 15", op: "run_end", tbl: "runs", pk: after.runs[0]!["pk"], ref: STALE });
+    expect(after.changes.slice(before.changes.length)).toEqual([
+      { event: event["seq"], field: "ended_at", old: null, new: "2026-11-28T11:17:03.867Z" },
+      { event: event["seq"], field: "outcome", old: null, new: "failed" },
+      { event: event["seq"], field: "outcome_reason", old: null, new: ERROR },
+    ]);
+    const again = await migrate15();
+    expect(again.after).toEqual(after);
+  });
+
+  it("changes nothing on a board without that run, or where it has ended", async () => {
+    const empty = await migrate15();
+    expect(empty).toMatchObject({ version: "15", after: { runs: [], events: [], changes: [] } });
+    await bobnet();
+    await start("bobnet", "w_live", ago(5));
+    const without = await migrate15();
+    expect(without.after).toEqual(without.before);
+    await start("bobnet", STALE, "2026-11-28T11:17:03.858Z");
+    await ok(sup("Mario", null, "bobnet", STALE), { op: "run_end", project: "bobnet", id: STALE, ended_at: ago(1), tokens: tokens(0), calls: 0, outcome: "lost", reason: "supervisor restarted" });
+    const ended = await migrate15();
+    expect(ended.after).toEqual(ended.before);
   });
 });

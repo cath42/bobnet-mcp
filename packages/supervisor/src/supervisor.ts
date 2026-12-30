@@ -3120,7 +3120,7 @@ export class Supervisor {
     try {
       run.start();
     } catch (err) {
-      this.runs.delete(w.id);
+      // onExit takes the run out of `runs` itself: it reports the run_end only of a run it finds there (BOB-466).
       this.onExit(w.id, { state: "failed", error: (err as Error).message });
     }
   }

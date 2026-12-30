@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BrokerError } from "@bobnet/client/connection";
-import { BoardOp, type BoardOpInput } from "@bobnet/protocol";
+import { BoardOp, type BoardOpInput, type Envelope } from "@bobnet/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseSupervisorConfig } from "../src/config.ts";
 import { Policy } from "../src/policy.ts";
@@ -213,6 +213,45 @@ describe("a run's reports", () => {
       [stopped.id, "stopped", "stopped by the orchestrator"],
     ]);
     expect(ends[1]!.reason!.length).toBeGreaterThan(0);
+  });
+
+  it("ends a run whose start throws as failed with the error, after its run_start; its slot and unread message are the next worker's (BOB-466)", async () => {
+    const broker = new FakeBroker();
+    const { queryFn, sessions } = fakeQuery();
+    let broken = true;
+    const sup = new Supervisor({
+      config: testConfig(dir, BOBNET),
+      policy: POLICY,
+      store,
+      broker,
+      queryFn: (params) => {
+        if (broken) throw new Error("Native CLI binary for darwin-arm64 not found");
+        return queryFn(params);
+      },
+      log: quiet,
+      sandboxCheck: async () => null,
+      captureDir: join(dir, "captures"),
+    });
+    await sup.start();
+    running.push(sup);
+    const created_at = new Date().toISOString();
+    const message: Envelope = { id: "m_1", type: "message", from: "Mario@mbp-1", to: ["Luigi@mbp-1"], team: null, laptop: "mbp-1", in_reply_to: null, urgent: false, body: "Read this first", created_at, expires_at: created_at };
+    store.addInbox("bobnet", "luigi", message);
+    const w = await sup.spawnJoined(spawn);
+    await until(() => ops(broker, "run_end").length === 1);
+    expect(ops(broker).map((o) => o.op.op).filter((op) => op.startsWith("run_"))).toEqual(["run_start", "run_end"]);
+    expect(ops(broker, "run_end")[0]).toMatchObject({
+      as: "Luigi",
+      ctx: { worker: w.id },
+      op: { id: w.id, tokens: ZERO_USAGE.tokens, calls: 0, outcome: "failed", reason: "Native CLI binary for darwin-arm64 not found" },
+    });
+    expect(store.worker(w.id)).toMatchObject({ state: "failed", error: "Native CLI binary for darwin-arm64 not found", ended_at: expect.any(String) });
+    expect(store.waiting("bobnet", "luigi").map((m) => m.id)).toEqual(["m_1"]);
+    broken = false;
+    const next = await sup.spawnJoined({ ...spawn, session: { ...spawn.session, label: "2" } });
+    await until(() => sessions.length === 1);
+    expect(store.worker(next.id)!.state).toBe("running");
+    expect(ops(broker, "run_end")).toHaveLength(1);
   });
 
   it("ends a run the supervisor didn't see end as lost at its next start, tokens unknown, through the outbox (ADR 0005 §3)", async () => {
