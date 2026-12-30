@@ -21,6 +21,10 @@ that one command himself, or says what to do.
 | 0 | 2026-12-30 07:54 | Holds. Last night's backup (c1029b8) in a local broker of 0726c7c, then v2's on the same state, then 0726c7c's again: both exports are the same as before but for the two new fields, 56 rules all `answers: false`. No `guppy-tools` seen; live is still ec87601a; `release:check`: the pin is npm's latest |
 | 1 | 2026-12-30 08:20 | Live: c05cd964-8be9-456f-a417-81c4c1fdf031, from 3974199 (the reviewed code; after it only the version changed). Every rule on bobnet has `answers: false`, Q-48 reads as before, both supervisors, poe and guppy stayed connected. The look at the dashboard: poe asks Casper |
 | 2 | 2026-12-30 08:21 | Holds. v2.0.0-rc.74 is pushed, on 83e2b01 (on v2, every package.json says rc.74, `tools.ts` is in it). Tagged before the look at the dashboard, on poe's word (m_e5e9f52d): the restart waits for that look |
+| 3 | 2026-12-30 08:40 | mbp-1 runs rc.74 (`list_peers`: supervisor@mbp-1 connected at 08:40:29 with 2.0.0-rc.74) |
+| 4 | 2026-12-30, read 08:53 | Holds. `board_grants bobnet`: guppy-tools, laptop mbp-1, read and `answers: true`; `guppy` still has read only |
+| 5 | 2026-12-30 08:51 | guppy-tools@mbp-1 is online with rc.74. Finn has Guppy on the real BobNet; reads take 0.05 to 0.13 s (from the session's brief, not measured here) |
+| 6 | 2026-12-30 08:53 | Open. Q-49 asked for it (the weekly limit after tonight's reset; a real question). Finn asks Casper for the spoken test |
 
 ## What is live now, and what comes
 
