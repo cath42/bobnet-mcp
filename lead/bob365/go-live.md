@@ -27,7 +27,7 @@ that one command himself, or says what to do.
 | 6 | 2026-12-30 08:53 | Open. Q-49 asked for it (the weekly limit after tonight's reset; a real question). Finn asks Casper for the spoken test |
 | 6, a fix | 2026-12-30 09:28 | BOB-466: "who is running?" counted a run from 28 November that never got its end. Toad: yes, no blocker or major. Landed as 642b7eb; the broker is live as 9fbf9421-2a90-4350-8540-1acba7d39df2, way back c05cd964. Holds: `running` gives 1 on bobnet, read three times from 09:30:53 to 09:31:43, and Guppy said so aloud (Finn, m_b47521e5). The supervisor's half waits for the release after rc.74 |
 | 6 | 2026-12-30 09:44 | **Not in full.** Casper to Finn, typed, about 09:44: "Im not doing that test" (m_0155722b); A-10 is withdrawn, and nobody asks again. Live: spoken reads (progress 09:42:45, waiting 09:43:07, Guppy's log) and one answer, Q-49 at 09:43:35 (event 50594, by voice, through Guppy). Not live: "No, I meant B", "Forget it", Undo on the dashboard, a request to poe, the look after the Mac's sleep, screenshots |
-| 7 | | Waits for Casper's word, which poe asks for: Q-48's yes was for when the spoken checks pass |
+| 7 | 2026-12-30, about 09:50 | Casper's yes, typed to Finn, who had named what each project gets and the risk of a misheard answer: "Yes, guppy doesnt "get them" though right, it just has access to query them via bobnet mcp is that right?" (m_c54e7f7b). poe sets the rules; Finn then checks each project by reads |
 
 ## What is live now, and what comes
 
