@@ -41,10 +41,10 @@ without anyone relaying it.
     result and writes nothing, for 24 hours.
   - 2c4. "No, I meant B": Guppy sends a correction that names the answer it replaces. BobNet takes that one
     back and records the new one together, and whoever was told gets one message that says which holds. For
-    24 hours, and only while that answer still stands. (Decided 2026-12-29, not built yet; ADR 0023 §3.)
+    24 hours, and only while that answer still stands. (ADR 0023 §3.)
   - 2c5. "Forget it", "that was for the other question" or "no, I haven't done it": Guppy takes the answer back.
     The question is open again, as after 5a, under the same limits as 2c4. An answer to the other question is
-    recorded after that, on its own. (Decided 2026-12-29, not built yet; ADR 0023 §3.)
+    recorded after that, on its own. (ADR 0023 §3.)
 - 2d. What he says is no answer but a request: use case 0006, asking poe.
 - 5a. Casper undoes an answer on the dashboard: his own dashboard answer within two minutes, a voice answer
   within 24 hours (Q-43). The question is open again, and whoever was told hears that it is withdrawn, with

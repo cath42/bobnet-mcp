@@ -1,6 +1,6 @@
 # BobNet's MCP tools for a voice agent: the contract
 
-Toad, 2026-12-29, for BOB-365. Draft 6. The program is written, with its schemas and example results; **the correction (`replaces`), taking back (`take_back_answer`) and draft 6's tool texts aren't in it yet**, and come in the same release. For Finn (GUP-3) to build against without reading anything else. Why it is so:
+Toad, 2026-12-29, for BOB-365. Draft 6. The program is written, with its schemas and example results. For Finn (GUP-3) to build against without reading anything else. Why it is so:
 `library/decisions/0023-mcp-tools-for-a-voice-agent.md`, accepted on Casper's answers to Q-43, Q-44 and Q-45 (2026-12-28).
 
 | Part | Agreed with Finn |
@@ -20,9 +20,9 @@ Toad, 2026-12-29, for BOB-365. Draft 6. The program is written, with its schemas
   it can't tell what he means. The texts of `record_answer` and `ask_poe`, and of the fields `request_id`, `version` and `words`, say so.
 - **`request_id` is one for each answer or request**, since one sentence can hold two.
 - **New: a correction.** `record_answer` takes `replaces`, the `request_id` of the answer that this one takes the place of, instead of `version` ("A correction").
-  So `version` is now optional in the schema, and exactly one of the two must be there. No status and no result is new. **Not in the program yet.**
+  So `version` is now optional in the schema, and exactly one of the two must be there. No status and no result is new.
 - **New: a ninth tool, `take_back_answer`**, for your code: he takes back an answer or a done mark that he gave by voice, without giving another. One new status,
-  `taken_back`. **Not in the program yet.**
+  `taken_back`.
 - **"What Guppy has to do itself" is a new list.**
 
 **Changed since draft 4.** No tool, status, input or result is different:
@@ -79,7 +79,7 @@ The entry for the list in Guppy's `brain/config.ts`, which has `homedir` and `jo
   ],
   env: { NODE_COMPILE_CACHE: join(homedir(), "Library/Caches/Guppy/bobnet-tools") }, // a folder, no secret
   tools: ["waiting", "question", "progress", "running", "recent"],
-  code: ["record_answer", "take_back_answer", "ask_poe", "poe_replies"], // take_back_answer isn't in the program yet
+  code: ["record_answer", "take_back_answer", "ask_poe", "poe_replies"],
 },
 ```
 
@@ -384,7 +384,7 @@ Input: `{ project?: string, hours?: 1..168 = 24 }`
   project: string;
   ref: string;          // "Q-412" or "A-9"
   version?: string;     // from the read that he answers. Not with replaces
-  replaces?: string;    // the request_id of the answer that this one corrects. Not with version. Not in the program yet
+  replaces?: string;    // the request_id of the answer that this one corrects. Not with version
   option?: string;      // the option's key. Never for an action
   words: string;        // his words as transcribed, 1 to 4,000 characters. Never the model's wording
 }
@@ -448,7 +448,7 @@ the answer was recorded, and Guppy has to say that.
 
 ### A correction
 
-**Not in the program yet**; it comes in the same release. "No, I meant B", right after an answer or within its 24 hours:
+"No, I meant B", right after an answer or within its 24 hours:
 
 ```json
 {
@@ -489,7 +489,7 @@ the status is the one for the question as it is, by the same table.
 
 ### `take_back_answer`
 
-**Not in the program yet**; it comes in the same release. For your code, never for the model, as `record_answer`.
+For your code, never for the model, as `record_answer`.
 
 > Takes back Casper's own answer to one question, or his word that he did one action, when it was recorded here in the last 24 hours. The question is
 > open again, and whoever was told hears that it is withdrawn. Call it only when he says that this answer shouldn't stand. If he gives another

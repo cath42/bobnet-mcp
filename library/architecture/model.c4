@@ -117,7 +117,7 @@ model {
 
     voiceTools = container 'Tools program' {
       technology 'Node.js, MCP server over stdio; packages/client/src/tools.ts, in the installed release'
-      description 'BobNet\'s tools for a voice agent (ADR 0023): five reads, record_answer, ask_poe and poe_replies; take_back_answer is decided, not built yet. Joins as guppy-tools@mbp-1, a name that takes no messages, with this Mac\'s credential; no port, writes no file, ends when a newer release is current'
+      description 'BobNet\'s tools for a voice agent (ADR 0023): five reads, record_answer, take_back_answer, ask_poe and poe_replies. Joins as guppy-tools@mbp-1, a name that takes no messages, with this Mac\'s credential; no port, writes no file, ends when a newer release is current'
     }
 
     protocol = container 'Protocol' {

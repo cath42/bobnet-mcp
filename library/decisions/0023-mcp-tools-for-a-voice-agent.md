@@ -19,7 +19,7 @@ feature: BOB-365
   a way that it repeats what I said to me and then I have to say another command to send it? Absolutely not, it should be a conversation like it is
   now". So he says it, Guppy does it and says that it did, and it asks only when it can't tell what he means. This replaces the read-back in guppy's
   Q-3, for answers and for requests to poe. What follows from it is in §6 and §7. A correction by voice (§3) comes with it, and taking an answer back by
-  voice, which poe put into BOB-365 (`m_5e588e0d`, `m_c2a7616b`). Both are decided here and not built yet.
+  voice, which poe put into BOB-365 (`m_5e588e0d`, `m_c2a7616b`). Both are decided here and built (BOB-458).
 - **Accepted doesn't mean agreed with Finn in full:** the shapes of §9's two tools go to him next. The rest he agreed (`m_e443cda7`).
 - **Draft 3** carries these answers and Finn's needs for asking poe (`lead/bob365/finn-needs-poe.md`). Draft 2 made the tools a program that
   Guppy starts, with a name of its own (`lead/bob365/rulings-1.md`). Draft 1 had them inside Guppy's brain.

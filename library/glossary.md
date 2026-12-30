@@ -123,7 +123,7 @@ name of its own that takes no messages, and can read boards, record a voice answ
 
 Casper's answer to a question, spoken to Guppy and recorded at once through the tools program, under the right to
 answer. It counts like any answer of his, shows as "by voice, through Guppy", and for 24 hours he can undo it
-on the dashboard, or correct it or take it back by voice (these two aren't built yet).
+on the dashboard, or correct it or take it back by voice.
 
 ## Waits
 
