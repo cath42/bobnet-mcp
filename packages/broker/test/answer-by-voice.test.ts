@@ -127,6 +127,52 @@ describe("the right to answer by voice (ADR 0023 §7 tests 1 to 3)", () => {
   });
 });
 
+describe("taking the right away where another rule gives it (BOB-365 review 1)", () => {
+  const AT_MBP1 = "guppy-tools@mbp-1 on helix";
+  const base = { op: "grant" as const, agent: "guppy-tools", role: "voice", read: true, items: "none" as const, fields: [] };
+  const rules = async (o: Client) => (await op(o, { op: "grants", project: "helix" })).grants;
+  const says = (name: string) => `guppy-tools may still answer for Casper by voice, through ${name}. To take that away, name that rule's laptop and project`;
+  const answer = async (o: Client, g: Client) => voice(g, { project: "helix", ref: "Q-1", words: "The tour", version: (await read(o)).version! });
+
+  it("without the laptop it is refused, names the rule that gives it and changes nothing", async () => {
+    const { o, g } = await helix();
+    const was = await rules(o), before = await counts();
+    const no = { code: "conflict", message: `Nothing changed: ${says(AT_MBP1)}` };
+    expect(await refusal(op(o, { ...base, project: "helix", answers: false }))).toEqual(no);
+    // For every project, and for another spelling of the name, the same.
+    expect(await refusal(op(o, { ...base, project: "*", agent: "Guppy-Tools", answers: false }))).toMatchObject({ code: "conflict", message: expect.stringContaining(AT_MBP1) });
+    expect([await rules(o), await counts()]).toEqual([was, before]);
+    // A rule for every laptop that doesn't give it: removing it takes nothing away either.
+    await op(o, { ...base, project: "helix" });
+    expect(await refusal(op(o, { op: "revoke", project: "helix", agent: "guppy-tools" }))).toEqual(no);
+    expect(await rules(o)).toHaveLength(was.length + 1);
+    await expect(answer(o, g)).resolves.toMatchObject({ outcome: "recorded" });
+  });
+
+  it("where two rules give it, the first to go says that the other still does; an ok without a note means that none does", async () => {
+    for (const take of ["grant", "revoke"] as const) {
+      const { o, g } = await helix();
+      await op(o, { ...base, project: "*", laptop: "*", answers: true });
+      const away = (project: string, laptop: string) => op(o, take === "revoke" ? { op: "revoke", project, agent: "guppy-tools", laptop } : { ...base, project, laptop, answers: false });
+      expect((await away("helix", "mbp-1")).note).toBe(says("guppy-tools@* on *"));
+      await expect(answer(o, g)).resolves.toMatchObject({ outcome: "recorded" });
+      expect(await away("*", "*")).not.toHaveProperty("note");
+      const a = await read(o, "A-1");
+      expect(await refusal(voice(g, { project: "helix", ref: "A-1", words: "Done", version: a.version! }))).toMatchObject({ code: "forbidden" });
+      await reset();
+    }
+  });
+
+  it("a rule for another laptop or another project is no hindrance", async () => {
+    const { o } = await helix();
+    await op(o, { op: "create_project", key: "arcade", name: "Arcade", prefix: "ARC" });
+    await op(o, { ...base, project: "helix", laptop: "mbp-2", answers: true });
+    await op(o, { ...base, project: "arcade", laptop: "mbp-1", answers: true });
+    expect(await grant(o, "helix", { answers: false })).not.toHaveProperty("note");
+    expect(await op(o, { op: "revoke", project: "helix", agent: "guppy-tools", laptop: "mbp-1" })).not.toHaveProperty("note");
+  });
+});
+
 describe("the voice answer (ADR 0023 §3, §4)", () => {
   it("is written as voice: the result, the question, its history, and one notice that says so", async () => {
     const { o, mario, picard, g } = await helix();

@@ -1379,6 +1379,9 @@ export interface BoardWritten {
   seq: number;
 }
 
+/** `note`: this rule no longer gives the right to answer by voice, but the agent still has it, through the rules it names. */
+export type BoardRuleWritten = BoardWritten & { note?: string };
+
 /**
  * Whom an answer's message went to (§7, ADR 0009 §5). `told`: every address it was sent to, the
  * project's supervisor included; empty when nobody was. `waiting`: those of them that weren't online
@@ -1466,8 +1469,8 @@ export interface BoardResults {
   close_release: BoardWritten;
   update_release: BoardWritten;
   reopen_release: BoardWritten;
-  grant: BoardWritten;
-  revoke: BoardWritten;
+  grant: BoardRuleWritten;
+  revoke: BoardRuleWritten;
   capture: BoardWritten & { duplicate: boolean; dropped: string[] };
   close_session: BoardWritten & { tasks_moved: SessionRecord["tasks_moved"]; tokens: TokenTotals };
   plan_sessions: BoardWritten;

@@ -2657,6 +2657,7 @@ export class BoardStore {
     const fields = [...new Set(op.fields)].sort();
     // `answers` left out stays as it is: an older client, or the dashboard's admin switch, doesn't know it (ADR 0023 §4).
     const answers = op.answers ?? old?.["answers"] === 1;
+    const note = op.answers === false ? this.stillAnswers(p, op, old) : null;
     const values = { role: op.role, read: op.read, items: op.items, sessions: op.sessions, questions: op.questions, admin: op.admin, ...(op.answers === undefined ? {} : { answers }) };
     let pk: number;
     const changes: Change[] = [];
@@ -2698,7 +2699,7 @@ export class BoardStore {
     const had = old ? this.grantFields(pk) : [];
     for (const f of had) if (!fields.includes(f)) (this.sql.exec("DELETE FROM grant_fields WHERE grant_pk = ? AND field = ?", pk, f), changes.push(["field", f, null]));
     for (const f of fields) if (!had.includes(f)) (this.sql.exec("INSERT INTO grant_fields (grant_pk, field) VALUES (?, ?)", pk, f), changes.push(["field", null, f]));
-    return { ref: key, seq: changes.length > 0 ? tx.event("grant", "grants", pk, key, changes) : 0 };
+    return { ref: key, seq: changes.length > 0 ? tx.event("grant", "grants", pk, key, changes) : 0, ...(note ? { note } : {}) };
   }
 
   private revoke(tx: Tx, op: Op<"revoke">): BoardWritten {
@@ -2708,11 +2709,38 @@ export class BoardStore {
     const key = `${op.agent}@${op.laptop} on ${op.project}`;
     const old = this.grantRow(p?.pk ?? null, op.agent, op.laptop);
     if (!old) throw new BoardError("invalid", `No rule for ${key}`);
+    const note = this.stillAnswers(p, op, old);
     const fields = this.grantFields(old.pk);
     this.sql.exec("DELETE FROM grant_fields WHERE grant_pk = ?", old.pk);
     this.sql.exec("DELETE FROM grants WHERE pk = ?", old.pk);
     const changes: Change[] = [["role", old.role as string, null], ["read", old.read === 1, null], ["items", old.items as string, null], ...(old["answers"] === 1 ? [["answers", true, null] as Change] : []), ...fields.map((f): Change => ["field", f, null])];
-    return { ref: key, seq: tx.event("revoke", "grants", old.pk, key, changes) };
+    return { ref: key, seq: tx.event("revoke", "grants", old.pk, key, changes), ...(note ? { note } : {}) };
+  }
+
+  /**
+   * Rules add up, so a take-away of `answers` on one rule may leave it standing through another (BOB-365 review 1): any rule
+   * for this agent whose laptop and project meet this one's. Where this rule doesn't give the right, the change would take
+   * nothing away, and is refused. Where it does, it is one of several to take, and the reply says which still give it.
+   */
+  private stillAnswers(p: ProjectRow | null, op: { agent: string; laptop: string }, old: { pk: number; answers?: SqlStorageValue } | undefined): string | null {
+    const others = this.sql
+      .exec<{ agent: string; laptop: string; project: string | null }>(
+        `SELECT g.agent, g.laptop, p.key AS project FROM grants g LEFT JOIN projects p ON p.pk = g.project
+         WHERE g.answers = 1 AND g.pk != ? AND lower(g.agent) = lower(?) AND (? = '*' OR g.laptop = '*' OR lower(g.laptop) = lower(?))
+           AND (? IS NULL OR g.project IS NULL OR g.project = ?) ORDER BY g.pk`,
+        old?.pk ?? 0,
+        op.agent,
+        op.laptop,
+        op.laptop,
+        p?.pk ?? null,
+        p?.pk ?? null,
+      )
+      .toArray();
+    if (others.length === 0) return null;
+    const names = others.map((r) => `${r.agent}@${r.laptop} on ${r.project ?? "*"}`).join(", ");
+    const says = `${op.agent} may still answer for Casper by voice, through ${names}. To take that away, name that rule's laptop and project`;
+    if (old?.answers !== 1) throw new BoardError("conflict", `Nothing changed: ${says}`);
+    return says;
   }
 
   private sessionJoin(tx: Tx, op: Op<"session_join">): BoardWritten & { created: boolean } {

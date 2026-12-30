@@ -268,6 +268,7 @@ describe("the board tools in the channel client", () => {
     // The right to answer: what it allows, yes or no and no levels (ADR 0023 §4, §6; BOB-447 AC 2).
     expect(said("board_grants")).toMatch(/answers \(true or false\) is the right to answer: a voice agent's tools name, such as guppy-tools, may record Casper's answers and done marks by voice in this project, correct and take back those it recorded in the last 24 hours, and nothing else\./);
     expect(said("board_grants")).toMatch(/Each one counts as his answer.*It needs read, and only a tools name can use it; left out of a change, it stays as it is\./);
+    expect(said("board_grants")).toMatch(/To take it away \(answers: false, or revoke\), name the laptop of the rule that gives it/);
     expect(said("board_grants")).not.toMatch(/level|record_only|counts as a rule/i);
   });
 
