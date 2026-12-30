@@ -56,12 +56,12 @@ const BOARD = "board";
 /** A drain of the answers' notices that failed is tried again this soon, by the alarm (ADR 0009 §1). */
 const NOTICE_RETRY_MS = 60_000;
 /** The writes that leave a notice (ADR 0009 §1): what the board says of whom it told is the broker's to fill in. */
-const NOTICE_OPS = new Set(["answer_question", "mark_done", "record_answer", "answer_by_voice", "undo"]);
+const NOTICE_OPS = new Set(["answer_question", "mark_done", "record_answer", "answer_by_voice", "take_back_by_voice", "undo"]);
 
 /** What the broker takes from a name that only runs BobNet's tools (ADR 0023 §2), whatever its rule says: these frames, */
 const TOOLS_FRAMES: ReadonlySet<ClientFrame["t"]> = new Set(["ack", "board_op", "tools_ask"]);
 /** and of the board's operations these. */
-const TOOLS_BOARD_OPS: ReadonlySet<BoardOpName> = new Set([...BOARD_READS, "answer_by_voice"]);
+const TOOLS_BOARD_OPS: ReadonlySet<BoardOpName> = new Set([...BOARD_READS, "answer_by_voice", "take_back_by_voice"]);
 
 interface Conn {
   connId: string;

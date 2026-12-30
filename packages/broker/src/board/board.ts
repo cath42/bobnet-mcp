@@ -45,6 +45,8 @@ export class Board extends DurableObject<Env> {
       }
       if ((await gitBlobId(op.text)) !== op.blob) return { ok: false, code: "invalid", message: `The text isn't blob ${op.blob}: its git id differs` };
     }
+    // Its key is what a repeat is known by, and what lets the answer's own be used up (ADR 0023 §3).
+    if (op.op === "take_back_by_voice" && key === undefined) return { ok: false, code: "invalid", message: "Taking an answer back by voice needs an operation key" };
     return this.answer(op.op, () => {
       if (isRead(op)) return { ok: true, result: this.store.read(caller, op), changed: null };
       const { result, changed } = this.ctx.storage.transactionSync(() =>

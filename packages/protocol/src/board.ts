@@ -482,8 +482,9 @@ export const BoardOp = z.discriminatedUnion("op", [
   }),
   /**
    * Casper's answer or done mark as he spoke it (ADR 0023 §3): from a name that runs BobNet's tools for a voice agent, and
-   * nobody else, with the `answers` right. `version` is the question's as it was read back to him; another one now writes
-   * nothing. What code must tell apart is the result's `outcome`, never an error.
+   * nobody else, with the `answers` right. `version` is the question's as he answered it; another one now writes nothing.
+   * In its place, `replaces` corrects an answer: the key under which the same name recorded it, while it stands and for 24
+   * hours. Exactly one of the two. What code must tell apart is the result's `outcome`, never an error.
    */
   z.object({
     op: z.literal("answer_by_voice"),
@@ -491,7 +492,19 @@ export const BoardOp = z.discriminatedUnion("op", [
     ref: QuestionRef,
     key: z.string().trim().min(1).max(20).optional(),
     words: z.string().trim().min(1).max(4000),
-    version: z.number().int().nonnegative(),
+    version: z.number().int().nonnegative().optional(),
+    replaces: z.string().min(1).max(40).optional(),
+  }),
+  /**
+   * He takes back, by voice, an answer or done mark that the same name recorded under the key `takes_back` (ADR 0023 §3), within
+   * the bounds of `replaces`: the question opens, as by `undo`. `words` is what he said. Always with an operation key.
+   */
+  z.object({
+    op: z.literal("take_back_by_voice"),
+    ...project,
+    ref: QuestionRef,
+    takes_back: z.string().min(1).max(40),
+    words: z.string().trim().min(1).max(4000),
   }),
   /** Casper's answer from the dashboard (§7): an option's key, his words verbatim, or both. Write-once, the owner's alone. */
   z.object({
@@ -1392,6 +1405,19 @@ export type VoiceAnswerResult = BoardWritten &
     | { outcome: "id_reused" }
   );
 
+/**
+ * What `take_back_by_voice` answers (ADR 0023 §3). `taken_back`: the question is open again, and its `version` is what a new
+ * answer needs. Else the board is as it was: `changed` is an open question, with no answer to take back. A repeat is as an
+ * answer's; `stands` is false once the question was answered again.
+ */
+export type VoiceTakeBackResult = BoardWritten &
+  (
+    | (BoardTold & { outcome: "taken_back"; question: QuestionRecord; at: string; repeated: boolean; stands: boolean })
+    | { outcome: "changed" | "already_answered" | "withdrawn"; question: QuestionRecord; repeated: boolean }
+    | { outcome: "unknown_ref"; repeated: boolean }
+    | { outcome: "id_reused" }
+  );
+
 /** An answer as `answer_by_voice` wrote it: `option` is the text of `key` as it read then, `by` the tools name. */
 export interface VoiceAnswer {
   project: string;
@@ -1451,6 +1477,7 @@ export interface BoardResults {
   edit_question: BoardWritten;
   record_answer: BoardWritten & BoardTold;
   answer_by_voice: VoiceAnswerResult;
+  take_back_by_voice: VoiceTakeBackResult;
   answer_question: BoardWritten & BoardTold;
   mark_done: BoardWritten & BoardTold;
   undo: BoardWritten & BoardTold;

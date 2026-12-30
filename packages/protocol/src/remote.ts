@@ -240,7 +240,8 @@ const HeldSession = z.looseObject({ feature: z.string(), kind: z.string(), label
  * An answer's event (ADR 0009 §3): from the board (`BobNet@board`), to the supervisor that runs its
  * project, which tells its orchestrator (§4). `by` is "owner" for Casper's answer on the dashboard,
  * else the recorder's address; `via` is "dashboard", "conversation" or "voice", the last with `through`, whom he spoke to
- * (ADR 0023 §4); `key` and `words` are what was withdrawn when `state` is withdrawn.
+ * (ADR 0023 §4); `key` and `words` are what was withdrawn when `state` is withdrawn, and `said` what he said in taking it
+ * back by voice. `replaces`: the answer that this one corrected, which is withdrawn (§3).
  * `holds.releases` is absent from an older board (ADR 0022 §4). `still_held`: the other open questions
  * that hold the items and sessions this one holds, never its releases. An older supervisor's
  * RemoteEvent refuses it (an unknown event), and it is dropped.
@@ -261,7 +262,9 @@ export const BoardAnswerEvent = z.looseObject({
   through: z.string().optional(),
   asked_by: z.string().nullable(),
   holds: z.looseObject({ items: z.array(z.string()), sessions: z.array(HeldSession), releases: z.array(z.string()).optional() }),
-  /** Withdrawn only: the criteria ticked on the answer, "LAND-3 AC 2", which stay ticked; absent when none is (ADR 0023 §4). */
+  replaces: z.looseObject({ key: z.string().nullable(), option: z.string().nullable(), words: z.string().nullable(), at: z.string() }).optional(),
+  said: z.string().optional(),
+  /** The criteria ticked on the answer withdrawn, a corrected one too, "LAND-3 AC 2", which stay ticked; absent when none is (ADR 0023 §4). */
   ticked: z.array(z.string()).optional(),
   still_held: z.array(z.looseObject({ item: z.string().optional(), session: HeldSession.optional(), by: z.array(z.string()) })),
   at: z.string(),

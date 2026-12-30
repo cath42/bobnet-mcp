@@ -1,4 +1,4 @@
-import { type BoardAnswerEvent, type BoardOpInput, BoardExportV1, type BoardResults, type QuestionRecord, type ServerFrame, type VoiceAnswerResult } from "@bobnet/protocol";
+import { type BoardAnswerEvent, type BoardOpInput, BoardExportV1, type BoardResults, type QuestionRecord, type ServerFrame, type VoiceAnswerResult, type VoiceTakeBackResult } from "@bobnet/protocol";
 import { reset, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -629,5 +629,370 @@ describe("what the voice tools' reads need (ADR 0023 §3; BOB-444)", () => {
     const row = z.object({ projects: z.array(Row) }).parse(await op(o, { op: "overview" })).projects[0]!;
     expect(row.project.key).toBe("helix");
     expect(row).not.toHaveProperty("running");
+  });
+});
+
+type Back = Omit<Extract<BoardOpInput, { op: "take_back_by_voice" }>, "op">;
+type TakenBack = Extract<VoiceTakeBackResult, { outcome: "taken_back" }>;
+const back = (g: Client, b: Back, key: string): Promise<VoiceTakeBackResult> => g.request({ t: "board_op", as: "guppy-tools", key, op: { op: "take_back_by_voice", ...b } });
+
+/** Q-1 (option A) and A-1 answered by voice under `first` and `first-a`, the notices taken by the lead, the asker and poe, the project's supervisor. */
+async function recorded() {
+  const h = await helix();
+  const poe = await Client.open(await laptopToken(1));
+  await poe.request({ t: "register", name: "poe", supervisor: true, projects: ["helix"] });
+  const saidQ: Voice = { project: "helix", ref: "Q-1", key: "A", words: "The tour", version: (await read(h.o)).version! };
+  const saidA: Voice = { project: "helix", ref: "A-1", words: "Done", version: (await read(h.o, "A-1")).version! };
+  const q = (await voice(h.g, saidQ, "first")) as Recorded;
+  const a = (await voice(h.g, saidA, "first-a")) as Recorded;
+  const hears = [h.mario, h.picard, poe];
+  const quiet = async () => {
+    for (const c of hears) expect(await c.never(deliver, 50)).toBe(true);
+  };
+  for (const c of hears) for (let i = 0; i < 2; i++) await c.next(deliver);
+  return { ...h, poe, hears, quiet, saidQ, saidA, q, a };
+}
+const later = (ms: number) => vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + ms });
+const fixB = { project: "helix", ref: "Q-1", key: "B", words: "No, I meant none", replaces: "first" } as const;
+const forget = { project: "helix", ref: "Q-1", takes_back: "first", words: "Forget it" } as const;
+const keys = () => runInDurableObject(board(), (_, state) => state.storage.sql.exec<{ key: string; op: string; actor: string; at: string; reply: string }>("SELECT * FROM op_keys ORDER BY key").toArray());
+const gatedOn = async (o: Client, picard: Client, ref: string) => {
+  await op(o, { op: "create", project: "helix", kind: "feature", type: "increment", title: "Tour", criteria: [{ text: "Casper accepts", casper_gate: true }] });
+  await op(picard, { op: "criteria", project: "helix", ref: "LAND-1", change: { action: "check", n: 1, evidence: "his answer", ruling: { ref } } }, "Picard");
+};
+const criterion = async (o: Client) => (await op(o, { op: "get", project: "helix", ref: "LAND-1" })).item!.criteria[0]!;
+
+describe("a correction by voice (ADR 0023 §7 tests 19 to 30; BOB-458 AC 1 to 4)", () => {
+  it("test 19: the new answer holds, by voice, for 24 hours of its own; the history has the undo of the first and the new one; an action stays done with the new words", async () => {
+    const { o, g, q, a } = await recorded();
+    later(60_000);
+    const fixed = (await voice(g, fixB, "fix")) as Recorded;
+    expect(fixed).toMatchObject({ outcome: "recorded", repeated: false, stands: true, recorded: { key: "B", option: "None", words: "No, I meant none", via: "voice", through: "Guppy", by: TOOLS } });
+    expect(Date.parse(fixed.undo_until) - Date.parse(fixed.recorded.at)).toBe(DAY_MS);
+    expect(fixed.recorded.at).not.toBe(q.recorded.at);
+    expect(await read(o)).toMatchObject({ state: "answered", version: fixed.seq, answer: { key: "B", words: "No, I meant none", at: fixed.recorded.at, via: "voice", through: "Guppy" } });
+    const [undo, answer] = (await history(o)).slice(-2);
+    expect(undo).toMatchObject({ op: "undo", undo_of: q.seq, at: fixed.recorded.at, actor: { who: TOOLS }, changes: expect.arrayContaining([{ field: "answer_key", old: "A", new: null }, { field: "voice_through", old: "Guppy", new: null }]) });
+    expect(answer).toMatchObject({ op: "answer_by_voice", seq: fixed.seq, at: fixed.recorded.at, actor: { who: TOOLS }, changes: expect.arrayContaining([{ field: "answer_key", old: null, new: "B" }, { field: "state", old: "open", new: "answered" }]) });
+
+    const action = (await voice(g, { project: "helix", ref: "A-1", words: "Installed, but it won't open", replaces: "first-a" }, "fix-a")) as Recorded;
+    expect(action).toMatchObject({ outcome: "recorded", recorded: { kind: "action", key: null, words: "Installed, but it won't open" } });
+    expect(await read(o, "A-1")).toMatchObject({ state: "done", answer: { words: "Installed, but it won't open", via: "voice" } });
+    expect((await history(o, "A-1")).slice(-2)).toMatchObject([{ op: "undo", undo_of: a.seq }, { op: "answer_by_voice", seq: action.seq }]);
+  });
+
+  it("test 19: when the write fails in the middle, the first answer stands and nobody is told; the same call then replaces once", async () => {
+    const { o, g, quiet, q } = await recorded();
+    const before = await counts();
+    await runInDurableObject(board(), (_, state) =>
+      void state.storage.sql.exec("CREATE TRIGGER fails BEFORE INSERT ON events WHEN NEW.op = 'answer_by_voice' BEGIN SELECT RAISE(ABORT, 'no'); END"));
+    await refusal(voice(g, fixB, "fix"));
+    expect(await counts()).toEqual(before);
+    expect(await read(o)).toMatchObject({ state: "answered", version: q.seq, answer: { key: "A", words: "The tour" } });
+    await quiet();
+    await runInDurableObject(board(), (_, state) => void state.storage.sql.exec("DROP TRIGGER fails"));
+    await expect(voice(g, fixB, "fix")).resolves.toMatchObject({ outcome: "recorded", repeated: false });
+    expect(await counts()).toEqual({ events: before.events + 2, notices: before.notices + 1 });
+  });
+
+  it("test 20: one notice to the lead, the asker and whoever was told of the first: what holds, that the first is withdrawn, and what was ticked on it", async () => {
+    const { o, picard, g, mario, poe, quiet, q } = await recorded();
+    await gatedOn(o, picard, "Q-1");
+    const riker = await agent(2, "Riker");
+    await runInDurableObject(board(), (_, state) => void state.storage.sql.exec("UPDATE projects SET lead = 'Riker@mbp-2'"));
+    const fixed = (await voice(g, fixB, "fix")) as Recorded;
+    expect(fixed.told).toEqual(["Riker@mbp-2", "Picard@mbp-1", "Mario@mbp-2", "poe@mbp-1"]);
+    for (const c of [riker, picard, mario]) {
+      expect((await c.next(deliver)).msg.body).toBe(
+        "Casper answered Q-1 (helix), by voice, through Guppy: Which tour?\nOption B: None\nHis words: No, I meant none\n" +
+          `This replaces what he said at ${q.recorded.at}, which is withdrawn.\nWithdrawn option: A\nWithdrawn words: The tour\n` +
+          "Ticked on that answer, and still ticked until someone unticks it: LAND-1 AC 1",
+      );
+    }
+    expect(JSON.parse((await poe.next(deliver)).msg.body)).toMatchObject({
+      event: "answer", seq: fixed.seq, state: "answered", key: "B", via: "voice", through: "Guppy",
+      replaces: { key: "A", option: "The guided tour", words: "The tour", at: q.recorded.at }, ticked: ["LAND-1 AC 1"],
+    });
+    await quiet();
+  });
+
+  it("test 23: with the right taken away it is refused and the first answer stands; one recorded before still gives its result", async () => {
+    const { o, g } = await recorded();
+    const a = await voice(g, { project: "helix", ref: "A-1", words: "Not yet open", replaces: "first-a" }, "fix-a");
+    await grant(o, "helix", { answers: false });
+    const before = await counts();
+    expect(await refusal(voice(g, fixB, "fix"))).toMatchObject({ code: "forbidden", message: expect.stringContaining("may not answer for Casper by voice on helix") });
+    await expect(voice(g, { project: "helix", ref: "A-1", words: "Not yet open", replaces: "first-a" }, "fix-a")).resolves.toEqual({ ...a, repeated: true });
+    expect(await counts()).toEqual(before);
+    expect((await read(o)).answer).toMatchObject({ key: "A" });
+  });
+
+  it("test 24: a correction is corrected by its own id, not by the first's; a second correction of the first is already_answered", async () => {
+    const { o, g } = await recorded();
+    await voice(g, fixB, "fix");
+    await expect(voice(g, { ...fixB, key: "A", words: "The tour after all" }, "fix-2")).resolves.toMatchObject({ outcome: "already_answered", question: { answer: { key: "B" } } });
+    later(DAY_MS - 60_000);
+    await expect(voice(g, { ...fixB, key: "A", words: "The tour after all", replaces: "fix" }, "fix-3")).resolves.toMatchObject({ outcome: "recorded", recorded: { key: "A" } });
+    expect((await read(o)).answer).toMatchObject({ key: "A", words: "The tour after all" });
+  });
+
+  it("test 25: the correcting call again, over a new connection too, replaces once; with anything else it is id_reused; the first id gives its result with stands false", async () => {
+    const { o, g, saidQ, q } = await recorded();
+    const fixed = await voice(g, fixB, "fix");
+    const before = await counts();
+    g.close();
+    const again = await Client.open(await laptopToken(1));
+    await again.request({ t: "register", name: "guppy-tools", tools_for: "Guppy" });
+    await expect(voice(again, fixB, "fix")).resolves.toEqual({ ...fixed, repeated: true });
+    const { replaces: _, ...rest } = fixB;
+    for (const other of [{ ...fixB, replaces: "first-a" }, { ...rest, version: saidQ.version! }]) await expect(voice(again, other, "fix")).resolves.toMatchObject({ outcome: "id_reused" });
+    await expect(voice(again, saidQ, "first")).resolves.toEqual({ ...q, repeated: true, stands: false });
+    expect(await counts()).toEqual(before);
+    expect((await read(o)).answer).toMatchObject({ key: "B" });
+  });
+
+  it("test 26: version and replaces both, or neither, is invalid and writes nothing", async () => {
+    const { g, saidQ } = await recorded();
+    const before = await counts();
+    const { replaces: _, ...neither } = fixB;
+    for (const bad of [{ ...fixB, version: saidQ.version! }, neither]) expect(await refusal(voice(g, bad, "fix"))).toMatchObject({ code: "invalid" });
+    expect(await counts()).toEqual(before);
+  });
+
+  it("test 27: a ruling that cited the first shows what he had said then, when it was undone and when he answered again, also with the same words; it stays ticked", async () => {
+    const { o, picard, g } = await recorded();
+    await gatedOn(o, picard, "Q-1");
+    later(60_000);
+    const fixed = (await voice(g, { ...fixB, words: "The tour" }, "fix")) as Recorded;
+    const at = fixed.recorded.at;
+    expect(await criterion(o)).toMatchObject({ state: "checked", rulings: [{ ref: "Q-1", words: "The tour", answer: { undone_at: at, again_at: at } }] });
+  });
+
+  it("test 28: the dashboard's Undo of a correction opens the question for everyone who was told; the first answer doesn't come back", async () => {
+    const { o, mario, picard, g, q } = await recorded();
+    const fixed = await voice(g, fixB, "fix");
+    for (const c of [mario, picard]) await c.next(deliver);
+    expect(await refusal(op(o, { op: "undo", project: "helix", seq: q.seq }))).toMatchObject({ code: "conflict", message: expect.stringContaining("undone already") });
+    const riker = await agent(2, "Riker");
+    await runInDurableObject(board(), (_, state) => void state.storage.sql.exec("UPDATE projects SET lead = 'Riker@mbp-2'"));
+    await op(o, { op: "undo", project: "helix", seq: fixed.seq });
+    expect(await read(o)).toMatchObject({ state: "open", answer: null });
+    for (const c of [mario, picard, riker]) expect((await c.next(deliver)).msg.body).toContain("Withdrawn option: B");
+  });
+
+  it("test 29: exported and imported, the history and the ruling are the same; an answer from before the import can't be named", async () => {
+    const { o, picard, g } = await recorded();
+    await gatedOn(o, picard, "Q-1");
+    await voice(g, fixB, "fix");
+    const seen = async (c: Client) => {
+      const events = await history(c);
+      const nth = new Map(events.map((e, i) => [e.seq, i]));
+      return { ruling: (await criterion(c)).rulings, events: events.map((e) => ({ op: e.op, at: e.at, actor: e.actor, changes: e.changes, undoes: e.undo_of === null ? null : nth.get(e.undo_of) })) };
+    };
+    const was = await seen(o);
+    const by = { kind: "owner", email: "owner@example.com" } as const;
+    const doc = await exportDoc(board(), by);
+    await reset();
+    expect(await importDoc(board(), by, doc)).toMatchObject({ ok: true });
+    const o2 = await Client.open(await ownerToken(), { origin: ORIGIN });
+    const now = await seen(o2);
+    expect({ ...now, events: now.events.filter((e) => e.op !== "import") }).toEqual(was);
+    const g2 = await Client.open(await laptopToken(1));
+    await g2.request({ t: "register", name: "guppy-tools", tools_for: "Guppy" });
+    await expect(voice(g2, { ...fixB, key: "A", replaces: "fix" }, "fix-2")).resolves.toMatchObject({ outcome: "already_answered", question: { answer: { key: "B" } } });
+  });
+});
+
+describe("what a correction and a take-back refuse alike (ADR 0023 §7 tests 21, 22, 23, 33; BOB-458 AC 4)", () => {
+  const ways = [
+    ["a correction", (g: Client, names: string, key: string, ref = "Q-1") => voice(g, { project: "helix", ref, words: "No, wait", replaces: names }, key)],
+    ["a take-back", (g: Client, names: string, key: string, ref = "Q-1") => back(g, { project: "helix", ref, words: "No, wait", takes_back: names }, key)],
+  ] as const;
+
+  it.each(ways)("tests 21, 33: %s of what isn't its own standing answer: nothing is written, nobody hears, and the outcome is the question as it is", async (_, tries) => {
+    const { o, picard, g, hears, quiet, saidQ, q } = await recorded();
+    const refused = async (names: string, key: string, outcome: string, now: object, ref = "Q-1") => {
+      const before = await counts();
+      const got = await tries(g, names, key, ref);
+      expect(got, `${names} on ${ref}`).toMatchObject({ outcome, repeated: false, question: now });
+      expect((got as { question: QuestionRecord }).question).toEqual(await read(o, ref));
+      expect(await counts()).toEqual(before);
+    };
+    const first = { state: "answered", answer: { key: "A", words: "The tour" } };
+    // The first answer goes on standing: an unknown id, another question's, a refusal's, and another tools name's.
+    await refused("nothing", "k1", "already_answered", first);
+    await refused("first-a", "k2", "already_answered", first);
+    await expect(voice(g, { ...saidQ, key: "B" }, "refusal")).resolves.toMatchObject({ outcome: "already_answered" });
+    await refused("refusal", "k3", "already_answered", first);
+    await op(o, { op: "grant", project: "helix", agent: "ada-tools", laptop: "mbp-1", role: "voice", read: true, items: "none", fields: [], answers: true });
+    const ada = await Client.open(await laptopToken(1));
+    await ada.request({ t: "register", name: "ada-tools", tools_for: "Ada" });
+    for (const other of [{ op: "answer_by_voice", project: "helix", ref: "Q-1", words: "No", replaces: "first" }, { op: "take_back_by_voice", project: "helix", ref: "Q-1", words: "No", takes_back: "first" }] as const) {
+      await expect(ada.request({ t: "board_op", as: "ada-tools", key: `ada-${other.op}`, op: other })).resolves.toMatchObject({ outcome: "already_answered", question: first });
+    }
+    await expect(tries(g, "first", "k4", "Q-99")).resolves.toMatchObject({ outcome: "unknown_ref" });
+
+    // Undone since; then answered on the dashboard; then that one undone and the question withdrawn.
+    await op(o, { op: "undo", project: "helix", seq: q.seq });
+    await refused("first", "k5", "changed", { state: "open", answer: null });
+    const typed = await op(o, { op: "answer_question", project: "helix", ref: "Q-1", key: "B" });
+    await refused("first", "k6", "already_answered", { state: "answered", answer: { key: "B", via: "dashboard" } });
+    await op(o, { op: "undo", project: "helix", seq: typed.seq });
+    await op(picard, { op: "withdraw", project: "helix", ref: "Q-1", reason: "moot" }, "Picard");
+    await refused("first", "k7", "withdrawn", { state: "withdrawn" });
+
+    // Given on the dashboard, or recorded in a conversation: no id names it, its writer's own key neither.
+    for (const [i, text] of ["Typed?", "Said?"].entries()) {
+      const { ref } = await op(picard, { op: "ask", project: "helix", text }, "Picard");
+      if (i === 0) await o.request({ t: "board_op", key: "typed", op: { op: "answer_question", project: "helix", ref: ref!, words: "Yes" } });
+      else await picard.request({ t: "board_op", as: "Picard", key: "said", op: { op: "record_answer", project: "helix", ref: ref!, words: "Yes" } });
+      await refused(i === 0 ? "typed" : "said", `k8-${i}`, "already_answered", { state: "answered", answer: { words: "Yes", via: i === 0 ? "dashboard" : "conversation" } }, ref!);
+    }
+    // What was heard is of the three undos and answers, and the two others: nothing of the refusals.
+    for (const c of hears) for (let i = 0; i < (c === hears[1] ? 4 : 5); i++) await c.next(deliver);
+    await quiet();
+  });
+
+  it("test 21: an option that isn't there is unknown_option, and the first answer stands", async () => {
+    const { o, g, quiet } = await recorded();
+    const before = await counts();
+    await expect(voice(g, { ...fixB, key: "Z" }, "fix")).resolves.toMatchObject({ outcome: "unknown_option", question: { state: "answered", answer: { key: "A" } } });
+    expect(await counts()).toEqual(before);
+    expect((await read(o)).answer).toMatchObject({ key: "A", words: "The tour" });
+    await quiet();
+  });
+
+  it.each(ways)("tests 22, 33: %s just within the 24 hours goes through; after them it is refused, and the answer that stands has the time of the one named", async (_, tries) => {
+    const { o, g, q } = await recorded();
+    later(DAY_MS - 60_000);
+    await expect(tries(g, "first-a", "k1", "A-1")).resolves.toMatchObject({ outcome: expect.stringMatching(/^(recorded|taken_back)$/) });
+    vi.useRealTimers();
+    later(DAY_MS + 60_000);
+    const before = await counts();
+    await expect(tries(g, "first", "k2")).resolves.toMatchObject({ outcome: "already_answered", question: { answer: { key: "A", at: q.recorded.at } } });
+    expect(await counts()).toEqual(before);
+    expect((await op(o, { op: "waits", since: new Date(Date.now() - 2 * DAY_MS).toISOString() })).answered.find((x) => x.ref === "Q-1")).toMatchObject({ undo: null });
+  });
+
+  it("test 22: the age is the event's, also when its key is still there", async () => {
+    const { g } = await recorded();
+    later(DAY_MS + 60_000);
+    await runInDurableObject(board(), (_, state) => void state.storage.sql.exec("UPDATE op_keys SET at = ?", new Date().toISOString()));
+    for (const [i, [, tries]] of ways.entries()) await expect(tries(g, "first", `k${i}`)).resolves.toMatchObject({ outcome: "already_answered" });
+  });
+});
+
+describe("taking an answer back by voice (ADR 0023 §7 tests 30 to 36; BOB-458 AC 4, 6)", () => {
+  it("test 31: an answer, a done mark and a correction are taken back: the question is open, its version takes a new answer, and the history has his words", async () => {
+    const { o, g, q, a } = await recorded();
+    const gone = (await back(g, forget, "back")) as TakenBack;
+    expect(gone).toMatchObject({ outcome: "taken_back", ref: "Q-1", repeated: false, stands: true, question: { state: "open", answer: null, version: gone.seq } });
+    expect(gone.question).toEqual(await read(o));
+    expect((await history(o)).at(-1)).toMatchObject({ seq: gone.seq, op: "undo", undo_of: q.seq, at: gone.at, reason: "Forget it", actor: { who: TOOLS }, changes: expect.arrayContaining([{ field: "voice_through", old: "Guppy", new: null }]) });
+    expect((await op(o, { op: "waits" })).waits.map((w) => w.ref)).toContain("Q-1");
+
+    await expect(back(g, { project: "helix", ref: "A-1", takes_back: "first-a", words: "No, I haven't done it" }, "back-a")).resolves.toMatchObject({ outcome: "taken_back", question: { kind: "action", state: "open", answer: null } });
+    expect((await history(o, "A-1")).at(-1)).toMatchObject({ op: "undo", undo_of: a.seq, reason: "No, I haven't done it" });
+
+    // Answered with the version it gave, corrected, and that taken back: the first answer doesn't come back.
+    await expect(voice(g, { project: "helix", ref: "Q-1", key: "A", words: "The tour", version: gone.question.version! }, "second")).resolves.toMatchObject({ outcome: "recorded" });
+    await voice(g, { ...fixB, replaces: "second" }, "fix");
+    await expect(back(g, { ...forget, takes_back: "second" }, "back-2")).resolves.toMatchObject({ outcome: "already_answered", question: { answer: { key: "B" } } });
+    await expect(back(g, { ...forget, takes_back: "fix" }, "back-3")).resolves.toMatchObject({ outcome: "taken_back", question: { state: "open", answer: null } });
+  });
+
+  it("test 32: one notice to whom the dashboard's Undo would tell, by voice, with what was withdrawn, his words and what was ticked; it holds up again what it held", async () => {
+    const { o, picard, g, mario, poe, quiet } = await recorded();
+    await gatedOn(o, picard, "Q-1");
+    await op(picard, { op: "ask", project: "helix", text: "And this?", options: [{ key: "A", text: "Yes" }], holds: ["LAND-1"] }, "Picard");
+    const { version } = await read(o, "Q-2");
+    await voice(g, { project: "helix", ref: "Q-2", key: "A", words: "Yes", version: version! }, "held");
+    for (const c of [mario, picard, poe]) await c.next(deliver);
+
+    const gone = (await back(g, forget, "back")) as TakenBack;
+    expect(gone.told).toEqual(["Mario@mbp-2", "Picard@mbp-1", "poe@mbp-1"]);
+    for (const c of [mario, picard]) {
+      expect((await c.next(deliver)).msg.body).toBe(
+        "Casper withdrew his answer to Q-1 (helix), by voice, through Guppy; it is open again: Which tour?\nHis words: Forget it\nWithdrawn option: A\nWithdrawn words: The tour\n" +
+          "Ticked on that answer, and still ticked until someone unticks it: LAND-1 AC 1",
+      );
+    }
+    expect(JSON.parse((await poe.next(deliver)).msg.body)).toMatchObject({ state: "withdrawn", key: "A", option: "The guided tour", words: "The tour", via: "voice", through: "Guppy", said: "Forget it", ticked: ["LAND-1 AC 1"] });
+
+    await back(g, { project: "helix", ref: "Q-2", takes_back: "held", words: "Forget that too" }, "back-2");
+    expect((await mario.next(deliver)).msg.body).toContain("Holds: LAND-1");
+    expect((await op(o, { op: "waits" })).waits.find((w) => w.ref === "Q-2")).toMatchObject({ blocking: true });
+    for (const c of [picard, poe]) await c.next(deliver);
+    await quiet();
+  });
+
+  it("tests 23, 33: with the right taken away it is refused, the answer stands, and no key is used up", async () => {
+    const { o, g } = await recorded();
+    await grant(o, "helix", { answers: false });
+    const [before, was] = [await counts(), await keys()];
+    for (const takes_back of ["first", "late"]) expect(await refusal(back(g, { ...forget, takes_back }, "back"))).toMatchObject({ code: "forbidden" });
+    expect(await counts()).toEqual(before);
+    expect(await keys()).toEqual(was);
+    expect((await read(o)).answer).toMatchObject({ key: "A" });
+  });
+
+  it("test 34: an answer that arrives after its take-back is id_reused and writes nothing; a key that is there isn't touched, another name's neither", async () => {
+    const { o, picard, g } = await helix();
+    const said = { project: "helix", ref: "Q-1", key: "A", words: "The tour", version: (await read(o)).version! };
+    const before = await counts();
+    await expect(back(g, { ...forget, takes_back: "late" }, "back")).resolves.toMatchObject({ outcome: "changed", question: { state: "open" } });
+    await expect(voice(g, said, "late")).resolves.toMatchObject({ outcome: "id_reused" });
+    // Also on a question that isn't there, and when the take-back names itself.
+    await expect(back(g, { ...forget, ref: "Q-99", takes_back: "late-2" }, "back-2")).resolves.toMatchObject({ outcome: "unknown_ref" });
+    await expect(voice(g, said, "late-2")).resolves.toMatchObject({ outcome: "id_reused" });
+    await expect(back(g, { ...forget, takes_back: "back-3" }, "back-3")).resolves.toMatchObject({ outcome: "changed" });
+    expect(await counts()).toEqual(before);
+    expect((await read(o)).state).toBe("open");
+
+    await picard.request({ t: "board_op", as: "Picard", key: "his", op: { op: "ask", project: "helix", text: "More?" } });
+    await voice(g, said, "mine");
+    const rows = async () => (await keys()).filter((k) => k.key === "his" || k.key === "mine");
+    const was = await rows();
+    await expect(back(g, { ...forget, takes_back: "his" }, "back-4")).resolves.toMatchObject({ outcome: "already_answered" });
+    await expect(back(g, { ...forget, takes_back: "mine" }, "back-5")).resolves.toMatchObject({ outcome: "taken_back" });
+    expect(await rows()).toEqual(was);
+  });
+
+  it("test 35: the same take-back again, over a new connection too, takes back once; stands is false after a new answer; anything else under its id, or an answer's, is id_reused", async () => {
+    const { o, g, hears, quiet, saidQ, q } = await recorded();
+    const gone = (await back(g, forget, "back")) as TakenBack;
+    for (const c of hears) await c.next(deliver);
+    const before = await counts();
+    g.close();
+    const again = await Client.open(await laptopToken(1));
+    await again.request({ t: "register", name: "guppy-tools", tools_for: "Guppy" });
+    await expect(back(again, forget, "back")).resolves.toEqual({ ...gone, repeated: true });
+    for (const other of [{ ...forget, words: "Never mind" }, { ...forget, takes_back: "first-a" }, { ...forget, ref: "A-1" }]) await expect(back(again, other, "back")).resolves.toMatchObject({ outcome: "id_reused" });
+    await expect(back(again, forget, "first")).resolves.toMatchObject({ outcome: "id_reused" });
+    await expect(voice(again, saidQ, "back")).resolves.toMatchObject({ outcome: "id_reused" });
+    await expect(voice(again, saidQ, "first")).resolves.toEqual({ ...q, repeated: true, stands: false });
+    expect(await counts()).toEqual(before);
+    await quiet();
+    await voice(again, { ...saidQ, version: gone.question.version! }, "second");
+    await expect(back(again, forget, "back")).resolves.toEqual({ ...gone, repeated: true, stands: false });
+    expect((await read(o)).state).toBe("answered");
+  });
+
+  it("tests 30, 36: it is refused to a name without tools_for, to the owner and without a key, and undo to a tools name; a criterion ticked on the answer stays ticked, its ruling saying when it was undone", async () => {
+    const { o, picard, g, q } = await recorded();
+    await gatedOn(o, picard, "Q-1");
+    await op(o, { op: "grant", project: "helix", agent: "Picard", role: "lead", read: true, items: "all", fields: [], questions: true, admin: true, answers: true });
+    const before = await counts();
+    const b = { op: "take_back_by_voice", ...forget } as const;
+    const no = { code: "forbidden", message: expect.stringContaining("only by a name that runs BobNet's tools") };
+    expect(await refusal(picard.request({ t: "board_op", as: "Picard", key: "k", op: b }))).toEqual(no);
+    expect(await refusal(o.request({ t: "board_op", key: "k", op: b }))).toEqual(no);
+    expect(await refusal(op(g, b, "guppy-tools"))).toMatchObject({ code: "invalid", message: expect.stringContaining("needs an operation key") });
+    expect(await refusal(op(g, { op: "undo", project: "helix", seq: q.seq }, "guppy-tools"))).toMatchObject({ code: "forbidden" });
+    expect(await counts()).toEqual(before);
+    const gone = (await back(g, forget, "back")) as TakenBack;
+    const c = await criterion(o);
+    expect(c).toMatchObject({ state: "checked", rulings: [{ ref: "Q-1", words: "The tour", answer: { undone_at: gone.at } }] });
+    expect(c.rulings![0]!.answer).not.toHaveProperty("again_at");
   });
 });

@@ -51,6 +51,7 @@ import {
   type UsagePoint,
   type UsageSeries,
   type VoiceAnswerResult,
+  type VoiceTakeBackResult,
   BOARD_SENDER,
   downsample,
   USAGE_WEIGHTS,
@@ -139,6 +140,8 @@ const THIN_READY = 2;
 type Op<K extends BoardOp["op"]> = Extract<BoardOp, { op: K }>;
 /** What a write answers: its record and event, and what the operation adds. */
 type Written = BoardResults[Exclude<BoardOp["op"], BoardReadName>];
+/** What a tools name writes for Casper as he spoke it (ADR 0023 §3). */
+type VoiceOp = Op<"answer_by_voice"> | Op<"take_back_by_voice">;
 type Value = string | number | boolean | null | undefined;
 type Change = [field: string, old: Value, now: Value];
 
@@ -1831,35 +1834,42 @@ export class BoardStore {
   /**
    * A write with an operation key (§12): once per key. A repeat by the same actor and op answers the
    * first reply and writes nothing, so no second notice either (ADR 0009 §1); keys last a day. A refused write rolls back,
-   * key and all, so its retry is refused again. An answer by voice says more on a repeat, and its refusals are
-   * results, so they are kept too (ADR 0023 §3).
+   * key and all, so its retry is refused again. An answer by voice, and its taking back, say more on a repeat, and their
+   * refusals are results, so they are kept too (ADR 0023 §3). A key that a take-back names and the board doesn't have is
+   * used up by it: that answer may still be on its way.
    */
   writeOnce(caller: BoardCaller, op: Exclude<BoardOp, Op<BoardReadName>>, key: string): ReturnType<BoardStore["write"]> {
-    if (op.op === "answer_by_voice") voiceOnly(caller);
+    const voice = op.op === "answer_by_voice" || op.op === "take_back_by_voice";
+    if (voice) voiceOnly(caller);
     const at = new Date();
     this.sql.exec("DELETE FROM op_keys WHERE at < ?", new Date(at.getTime() - OP_KEY_MS).toISOString());
     const actor = whoOf(caller);
     const had = this.sql.exec<{ actor: string; op: string; reply: string }>("SELECT actor, op, reply FROM op_keys WHERE key = ?", key).toArray()[0];
     if (had) {
-      if (op.op === "answer_by_voice" && had.actor === actor) return this.voiceAgain(op, had.op, had.reply);
+      if (voice && had.actor === actor) return this.voiceAgain(op, had.op, had.reply);
       if (had.actor !== actor || had.op !== op.op) throw new BoardError("invalid", `Operation key ${key} is another write's`);
       return JSON.parse(had.reply) as ReturnType<BoardStore["write"]>;
     }
     const reply = this.write(caller, op);
-    this.sql.exec("INSERT INTO op_keys (key, actor, op, at, reply) VALUES (?, ?, ?, ?, ?)", key, actor, op.op, at.toISOString(), JSON.stringify(op.op === "answer_by_voice" ? { ...reply, sent: op } : reply));
+    this.sql.exec("INSERT INTO op_keys (key, actor, op, at, reply) VALUES (?, ?, ?, ?, ?)", key, actor, op.op, at.toISOString(), JSON.stringify(voice ? { ...reply, sent: op } : reply));
+    if (op.op === "take_back_by_voice") {
+      this.sql.exec("INSERT INTO op_keys (key, actor, op, at, reply) VALUES (?, ?, ?, ?, '{}') ON CONFLICT DO NOTHING", op.takes_back, actor, op.op, at.toISOString());
+    }
     return reply;
   }
 
   /**
-   * An answer by voice under a key its sender has used (ADR 0023 §3): the first result, a refusal too, when everything sent
-   * is the same, with whether the answer still stands; else `id_reused`. Nothing is written.
+   * An answer by voice, or a take-back, under a key its sender has used (ADR 0023 §3): the first result, a refusal too, when
+   * everything sent is the same, with whether it is still the last word on the question; else `id_reused`. Nothing is written.
    */
-  private voiceAgain(op: Op<"answer_by_voice">, hadOp: string, kept: string): { result: VoiceAnswerResult; changed: ReturnType<BoardStore["write"]>["changed"] } {
-    const { sent, ...first } = JSON.parse(kept) as { sent?: Op<"answer_by_voice">; result: VoiceAnswerResult; changed: ReturnType<BoardStore["write"]>["changed"] };
-    const same = hadOp === op.op && sent !== undefined && (["project", "ref", "key", "words", "version"] as const).every((k) => sent[k] === op[k]);
+  private voiceAgain(op: VoiceOp, hadOp: string, kept: string): { result: VoiceAnswerResult | VoiceTakeBackResult; changed: ReturnType<BoardStore["write"]>["changed"] } {
+    type Sent = Partial<Record<"project" | "ref" | "key" | "words" | "version" | "replaces" | "takes_back", string | number | undefined>>;
+    const { sent, ...first } = JSON.parse(kept) as { sent?: Sent; result: VoiceAnswerResult | VoiceTakeBackResult; changed: ReturnType<BoardStore["write"]>["changed"] };
+    const now: Sent = op;
+    const same = hadOp === op.op && sent !== undefined && (["project", "ref", "key", "words", "version", "replaces", "takes_back"] as const).every((k) => sent[k] === now[k]);
     if (!same) return { result: { outcome: "id_reused", ref: null, seq: this.lastSeq() }, changed: null };
     if (first.result.outcome === "id_reused") return first;
-    if (first.result.outcome !== "recorded") return { ...first, result: { ...first.result, repeated: true } };
+    if (first.result.outcome !== "recorded" && first.result.outcome !== "taken_back") return { ...first, result: { ...first.result, repeated: true } };
     const q = this.question(this.project(op.project), op.ref);
     return { ...first, result: { ...first.result, repeated: true, stands: this.lastWord(q.pk) === first.result.seq } };
   }
@@ -1915,6 +1925,8 @@ export class BoardStore {
         return this.recordAnswer(tx, op);
       case "answer_by_voice":
         return this.answerByVoice(tx, op);
+      case "take_back_by_voice":
+        return this.takeBackByVoice(tx, op);
       case "answer_question":
         return this.answerQuestion(tx, op);
       case "mark_done":
@@ -3147,10 +3159,12 @@ export class BoardStore {
 
   /**
    * Casper's answer or done mark by voice (ADR 0023 §3, §4), from a tools name with the right: write-once, and only to the
-   * question as it was read back to him. What its program must tell apart is a result; a missing right is an error.
+   * question as he answered it, or in the place of the answer that `replaces` names (§3): that one is taken back and this one
+   * written, two events at one time, with one notice. What its program must tell apart is a result; a missing right is an error.
    */
   private answerByVoice(tx: Tx, op: Op<"answer_by_voice">): VoiceAnswerResult {
     const through = voiceOnly(tx.caller);
+    if ((op.version === undefined) === (op.replaces === undefined)) throw new BoardError("invalid", "An answer by voice has either the question's version or the answer it replaces, and not both");
     const p = tx.project(this.project(op.project));
     this.rules.requireRead(tx.caller, p);
     this.rules.requireFlag(tx.caller, p, "answers");
@@ -3163,10 +3177,14 @@ export class BoardStore {
       question: this.questionRecord(q.pk),
       repeated: false,
     });
-    if (q.state !== "open") return refused(q.state === "withdrawn" ? "withdrawn" : "already_answered");
-    if (this.versionOf(q.pk) !== op.version) return refused("changed");
+    const first = op.replaces === undefined ? null : this.voiceAnswer(tx, q, op.replaces);
+    if (typeof first === "string") return refused(first);
+    if (!first && q.state !== "open") return refused(q.state === "withdrawn" ? "withdrawn" : "already_answered");
+    if (!first && this.versionOf(q.pk) !== op.version) return refused("changed");
     const option = op.key === undefined ? null : this.sql.exec<{ text: string }>("SELECT text FROM question_options WHERE question = ? AND key = ?", q.pk, op.key).toArray()[0];
     if (option === undefined) return refused("unknown_option");
+    // Nothing was written until here.
+    const gone = first && this.takeBack(tx, q, first);
     const state = q.kind === "action" ? "done" : "answered";
     this.sql.exec(
       "UPDATE questions SET state = ?, answer_key = ?, answer_words = ?, answered_by = ?, answered_at = ?, answered_via = 'conversation', voice_through = ? WHERE pk = ?",
@@ -3183,7 +3201,9 @@ export class BoardStore {
     const lines = [`Casper ${state === "done" ? `marked ${q.ref} done` : `answered ${q.ref}`} (${p.key}), by voice, through ${through}: ${q.text}`];
     if (option) lines.push(`Option ${op.key}: ${option.text}`);
     lines.push(`His words: ${op.words}`);
-    const said = { state, key: op.key ?? null, option: option?.text ?? null, words: op.words, via: "voice", through } as const;
+    if (gone) lines.push(`This replaces what he said at ${first.at}, which is withdrawn.`, ...gone.lines);
+    const replaces = gone && { key: gone.key, option: gone.option, words: gone.words, at: first.at };
+    const said = { state, key: op.key ?? null, option: option?.text ?? null, words: op.words, via: "voice", through, ...(replaces ? { replaces, ticked: gone.ticked } : {}) } as const;
     return {
       outcome: "recorded",
       ref: q.ref,
@@ -3192,8 +3212,41 @@ export class BoardStore {
       undo_until: new Date(Date.parse(tx.at) + VOICE_UNDO_MS).toISOString(),
       repeated: false,
       stands: true,
-      told: this.notify(tx, p, q, seq, said, lines),
+      told: this.notify(tx, p, q, seq, said, lines, undefined, first ? this.toldOf(first.seq) : []),
     };
+  }
+
+  /**
+   * Casper takes back, by voice, what the same tools name recorded for him (ADR 0023 §3): what `undo` does for him on the
+   * dashboard, within the bounds of a correction. His words are the event's reason, and whoever is told reads them.
+   */
+  private takeBackByVoice(tx: Tx, op: Op<"take_back_by_voice">): VoiceTakeBackResult {
+    const through = voiceOnly(tx.caller);
+    const p = tx.project(this.project(op.project));
+    this.rules.requireRead(tx.caller, p);
+    this.rules.requireFlag(tx.caller, p, "answers");
+    const q = this.sql.exec<QuestionRow>("SELECT * FROM questions WHERE project = ? AND ref = ?", p.pk, op.ref).toArray()[0];
+    if (!q) return { outcome: "unknown_ref", ref: null, seq: this.lastSeq(), repeated: false };
+    const e = this.voiceAnswer(tx, q, op.takes_back);
+    if (typeof e === "string") return { outcome: e, ref: q.ref, seq: this.lastSeq(), question: this.questionRecord(q.pk), repeated: false };
+    const { seq, lines: withdrawn, key, option, words, ticked } = this.takeBack(tx, q, e, op.words);
+    const lines = [`Casper withdrew ${withdrawnWhat(q)} (${p.key}), by voice, through ${through}; it is open again: ${q.text}`, `His words: ${op.words}`, ...withdrawn];
+    const told = this.notify(tx, p, q, seq, { state: "withdrawn", key, option, words, via: "voice", through, said: op.words, ticked }, lines, undefined, this.toldOf(e.seq));
+    return { outcome: "taken_back", ref: q.ref, seq, question: this.questionRecord(q.pk), at: tx.at, repeated: false, stands: true, told };
+  }
+
+  /**
+   * The answer by voice that this tools name recorded on `q` under `key`, while it is the question's last word and at most 24
+   * hours old. Else what the question is instead, and never why `key` names nothing here (ADR 0023 §3).
+   */
+  private voiceAnswer(tx: Tx, q: QuestionRow, key: string): UndoneEvent | "changed" | "already_answered" | "withdrawn" {
+    if (q.state === "open") return "changed";
+    if (q.state === "withdrawn") return "withdrawn";
+    const had = this.sql.exec<{ reply: string }>("SELECT reply FROM op_keys WHERE key = ? AND actor = ? AND op = 'answer_by_voice'", key, whoOf(tx.caller)).toArray()[0];
+    const first = had && (JSON.parse(had.reply) as { result: VoiceAnswerResult }).result;
+    if (first?.outcome !== "recorded" || this.lastWord(q.pk) !== first.seq) return "already_answered";
+    const e = this.sql.exec<UndoneEvent>("SELECT seq, at, op, tbl, pk, ref, actor_kind, actor FROM events WHERE seq = ?", first.seq).one();
+    return Date.parse(tx.at) - Date.parse(e.at) > VOICE_UNDO_MS ? "already_answered" : e;
   }
 
   /** A question's version (ADR 0023 §3): the newest event on it that isn't a keep; 0 for one that came over without events. */
@@ -3290,24 +3343,32 @@ export class BoardStore {
     if (Date.parse(tx.at) - Date.parse(e.at) > undoMs(e.op)) {
       throw new BoardError("conflict", `Too late to undo ${q.ref}'s answer: Undo lasts ${voice ? "24 hours for an answer by voice" : "two minutes"}; ask the lead to reopen it`);
     }
+    const { seq, lines: withdrawn, key, option, words, ticked } = this.takeBack(tx, q, e);
+    const lines = [`Casper withdrew ${withdrawnWhat(q)} (${p.key})${voice ? `, given by voice, through ${q.voice_through}` : ""}; it is open again: ${q.text}`, ...withdrawn];
+    return { ref: q.ref, seq, told: this.notify(tx, p, q, seq, { state: "withdrawn", key, option, words, via: "dashboard", ticked }, lines, undefined, this.toldOf(e.seq)) };
+  }
+
+  /**
+   * Opens a question again by taking back the answer that event `e` gave it, its last word (the caller has checked), as an event
+   * that names it: for `undo`, a correction and a take-back by voice. What was withdrawn, and the lines that say so in a notice.
+   */
+  private takeBack(tx: Tx, q: QuestionRow, e: UndoneEvent, reason?: string) {
     this.sql.exec("UPDATE questions SET state = 'open', answer_key = NULL, answer_words = NULL, answered_by = NULL, answered_at = NULL, answered_via = NULL, voice_through = NULL WHERE pk = ?", q.pk);
     const changes: Change[] = [
       ["state", q.state, "open"],
       ["answer_key", q.answer_key, null],
       ["answer_words", q.answer_words, null],
-      ["answered_via", voice ? "voice" : q.answered_via, null],
+      ["answered_via", e.op === "answer_by_voice" ? "voice" : q.answered_via, null],
       ["voice_through", q.voice_through, null],
     ];
-    const seq = tx.event("undo", "questions", q.pk, q.ref, changes, undefined, e.seq);
-    const what = q.kind === "action" ? "his done mark on" : "his answer to";
-    const lines = [`Casper withdrew ${what} ${q.ref} (${p.key})${voice ? `, given by voice, through ${q.voice_through}` : ""}; it is open again: ${q.text}`];
+    const seq = tx.event("undo", "questions", q.pk, q.ref, changes, reason, e.seq);
+    const lines: string[] = [];
     if (q.answer_key !== null) lines.push(`Withdrawn option: ${q.answer_key}`);
     if (q.answer_words !== null) lines.push(`Withdrawn words: ${q.answer_words}`);
-    const ticked = this.tickedOn(q.pk, e.seq);
-    if (ticked.length > 0) lines.push(`Ticked on that answer, and still ticked until someone unticks it: ${ticked.join(", ")}`);
+    const names = this.tickedOn(q.pk, e.seq);
+    if (names.length > 0) lines.push(`Ticked on that answer, and still ticked until someone unticks it: ${names.join(", ")}`);
     const option = q.answer_key === null ? null : this.sql.exec<{ text: string }>("SELECT text FROM question_options WHERE question = ? AND key = ?", q.pk, q.answer_key).toArray()[0];
-    const said = { state: "withdrawn", key: q.answer_key, option: option?.text ?? null, words: q.answer_words, via: "dashboard", ...(ticked.length > 0 ? { ticked } : {}) } as const;
-    return { ref: q.ref, seq, told: this.notify(tx, p, q, seq, said, lines, undefined, this.toldOf(e.seq)) };
+    return { seq, lines, key: q.answer_key, option: option?.text ?? null, words: q.answer_words, ticked: names.length > 0 ? names : undefined };
   }
 
   /**
@@ -3463,6 +3524,8 @@ export class BoardStore {
       asked_by: address(q.asked_by),
       lead: address(p.lead),
       holds: { items, sessions, releases },
+      ...(said.replaces === undefined ? {} : { replaces: said.replaces }),
+      ...(said.said === undefined ? {} : { said: said.said }),
       ...(said.ticked === undefined ? {} : { ticked: said.ticked }),
       still_held: [...stillHeld.values()],
       at: tx.at,
@@ -4256,8 +4319,12 @@ interface Said {
   via: "dashboard" | "conversation" | "voice";
   /** Whom he spoke to, with `via: "voice"`. */
   through?: string;
-  /** Withdrawn: the criteria ticked on it, which stay so. */
-  ticked?: string[];
+  /** The criteria ticked on the answer withdrawn, a corrected one too, which stay so. */
+  ticked?: string[] | undefined;
+  /** The answer that this one corrects, which is withdrawn (ADR 0023 §3). */
+  replaces?: BoardAnswerEvent["replaces"];
+  /** What he said in taking an answer back by voice. */
+  said?: string;
 }
 
 /**
@@ -4395,9 +4462,12 @@ function notOpen(ref: string, state: string): BoardError {
 
 /** Whom a tools name runs BobNet's tools for; any other caller, the owner too, is refused: his answer by voice is only its to record (ADR 0023 §3). */
 function voiceOnly(caller: BoardCaller): string {
-  if (caller.kind !== "agent" || !caller.tools_for) throw new BoardError("forbidden", "An answer by voice is recorded only by a name that runs BobNet's tools for the agent he spoke to");
+  if (caller.kind !== "agent" || !caller.tools_for) throw new BoardError("forbidden", "An answer by voice is recorded, and taken back, only by a name that runs BobNet's tools for the agent he spoke to");
   return caller.tools_for;
 }
+
+/** What he withdraws, in a notice. */
+const withdrawnWhat = (q: QuestionRow): string => `${q.kind === "action" ? "his done mark on" : "his answer to"} ${q.ref}`;
 
 function ownerOnly(caller: BoardCaller, what: string): void {
   if (caller.kind !== "owner") throw new BoardError("forbidden", `${what} is Casper's gate; only the owner may`);
