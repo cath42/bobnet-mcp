@@ -22,7 +22,7 @@ import { type Edge, type LocalBroker, localBroker } from "./local-broker.ts";
 const PROGRAM = new URL("../src/tools.ts", import.meta.url).pathname;
 const FAST = new URL("./fixtures/fast-clock.mjs", import.meta.url).href;
 const quiet: Logger = { debug() {}, info() {}, warn() {}, error() {} };
-const EIGHT = ["ask_poe", "poe_replies", "progress", "question", "recent", "record_answer", "running", "waiting"];
+const NINE = ["ask_poe", "poe_replies", "progress", "question", "recent", "record_answer", "running", "take_back_answer", "waiting"];
 const LONG = "Ein sehr langer Text über „Größe“ und so weiter. ".repeat(90);
 /** Of exactly `n` characters: the board trims what ends in a space. */
 const long = (n: number, start = "") => `${`${start}${LONG}`.slice(0, n - 2)}..`;
@@ -164,16 +164,40 @@ afterAll(async () => {
 });
 
 describe("the voice tools against a local broker (BOB-445 AC 1)", () => {
-  it("lists the eight tools as the contract has them", async () => {
+  it("lists the nine tools as the contract has them", async () => {
     const { client } = await program("Guppy");
     expect(client.getServerVersion()).toMatchObject({ name: "bobnet", version: expect.stringMatching(/^\d+\.\d+\.\d+/) });
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(EIGHT);
+    expect(tools.map((t) => t.name).sort()).toEqual(NINE);
     for (const t of tools) {
-      const writes = { record_answer: { destructiveHint: true }, ask_poe: { destructiveHint: true }, poe_replies: { destructiveHint: false } }[t.name];
+      const writes = { record_answer: { destructiveHint: true }, take_back_answer: { destructiveHint: true }, ask_poe: { destructiveHint: true }, poe_replies: { destructiveHint: false } }[t.name];
       expect(t.annotations, t.name).toEqual(writes ? { readOnlyHint: false, ...writes, idempotentHint: true, openWorldHint: false } : { readOnlyHint: true, openWorldHint: false });
       expect(t.outputSchema, t.name).toMatchObject({ type: "object" });
     }
+  });
+
+  it("their texts ask for no read-back and no confirmation, and say how to correct and take back; his words as transcribed and one id each stay (BOB-458 AC 5)", async () => {
+    const { client } = await program("Guppy");
+    const { tools } = await client.listTools();
+    expect(JSON.stringify(tools)).not.toMatch(/read(ing)?[ -]?(it )?back|confirm|repeat (it|his|them)/i);
+    const text = (name: string) => tools.find((t) => t.name === name)!.description;
+    const field = (name: string, f: string) => (tools.find((t) => t.name === name)!.inputSchema.properties![f] as { description: string }).description;
+    expect(text("record_answer")).toBe(
+      "Records Casper's own answer to one question, or that he did one action, on the board. Agents act on it at once. Call it only when it is clear which question he answers and what his answer is; " +
+        "if it isn't, ask him first. When he corrects an answer recorded here in the last 24 hours, name that one in replaces.",
+    );
+    expect(text("take_back_answer")).toBe(
+      "Takes back Casper's own answer to one question, or his word that he did one action, when it was recorded here in the last 24 hours. The question is open again, and whoever was told hears that it is withdrawn. " +
+        "Call it only when he says that this answer shouldn't stand. If he gives another answer to the same question instead, that is record_answer with replaces.",
+    );
+    expect(text("ask_poe")).toMatch(/Call it only when it is clear what he wants asked; if it isn't, ask him first\.$/);
+    for (const [name, each] of [["record_answer", "answer"], ["take_back_answer", "take-back"], ["ask_poe", "request"]] as const) {
+      expect(field(name, "request_id")).toBe(`A UUID, one for each ${each}; the same one to try again`);
+      expect(field(name, "words")).toBe("His words as transcribed");
+    }
+    expect(field("record_answer", "version")).toBe("From the read that he answers; left out with replaces");
+    expect(field("record_answer", "replaces")).toBe("The request_id of the answer that this one corrects, instead of version");
+    expect(field("take_back_answer", "takes_back")).toBe("The request_id of the answer that he takes back");
   });
 
   it("reads: waiting, question, progress, running and recent, over all projects and one", async () => {
@@ -241,6 +265,119 @@ describe("the voice tools against a local broker (BOB-445 AC 1)", () => {
   });
 });
 
+describe("correcting and taking back against a local broker (ADR 0023 §7 tests 19 to 36; BOB-458 AC 1, 4, 6)", () => {
+  /** An answer or done mark recorded by `p`, with its request_id. */
+  async function given(p: Program, kind: "question" | "action" = "question") {
+    const { ref } = await own({ op: "ask", project: "helix", kind, text: "Now?", ...(kind === "question" ? { options: [{ key: "A", text: "Yes" }, { key: "B", text: "No" }] } : {}) });
+    const { item } = ok(await p.call("question", { project: "helix", ref: ref! }));
+    const on = { project: "helix", ref: ref! };
+    const args = { ...on, request_id: randomUUID(), version: item.version, words: "Yes, do it", ...(kind === "question" ? { option: "A" } : {}) };
+    const first = await p.call("record_answer", args);
+    if (first.status !== "recorded") throw new Error(first.status);
+    return { on, id: args.request_id, args, first };
+  }
+  const say = (words: string) => ({ request_id: randomUUID(), words });
+
+  it("record_answer with replaces: the new one holds, for a question and an action, and is replaced in turn; the id's capitals don't matter", async () => {
+    const p = await program("Guppy");
+    const { on, id, args } = await given(p);
+    const b = { ...on, ...say("No, I meant B"), option: "B" };
+    const fixed = await p.call("record_answer", { ...b, replaces: id.toUpperCase() });
+    expect(fixed).toMatchObject({ status: "recorded", repeated: false, stands: true, recorded: { option: "B", option_text: "No", words: "No, I meant B", via: "voice", through: "Guppy" } });
+    const { undo_until, recorded } = fixed as Extract<typeof fixed, { status: "recorded" }>;
+    expect(ok(await p.call("question", on)).item).toMatchObject({ state: "answered", answer: { option: "B", at: recorded.at, undo_until } });
+    expect(await p.call("record_answer", args)).toMatchObject({ status: "recorded", recorded: { option: "A" }, repeated: true, stands: false });
+    expect(await p.call("record_answer", { ...on, ...say("A after all"), option: "A", replaces: b.request_id })).toMatchObject({ status: "recorded", recorded: { option: "A" } });
+    expect(await events(on.ref)).toHaveLength(3);
+
+    const act = await given(p, "action");
+    expect(await p.call("record_answer", { ...act.on, ...say("Done, but it was slow"), replaces: act.id })).toMatchObject({ status: "recorded", recorded: { kind: "action", option: null, words: "Done, but it was slow" } });
+    expect(ok(await p.call("question", act.on)).item).toMatchObject({ state: "done", answer: { words: "Done, but it was slow" } });
+    expect(p.noise).toEqual([]);
+  });
+
+  it("take_back_answer: open again, for a question and an action, with the version that a new answer needs; words of his aren't logged", async () => {
+    const p = await program("Guppy");
+    const { on, id } = await given(p);
+    const gone = await p.call("take_back_answer", { ...on, ...say("Forget the giraffe"), takes_back: id.toUpperCase() });
+    if (gone.status !== "taken_back") throw new Error(gone.status);
+    expect(gone).toMatchObject({ repeated: false, stands: true, item: { ref: on.ref, state: "open", answer: null } });
+    expect(ok(await p.call("question", on)).item).toEqual(gone.item);
+    expect(await p.call("record_answer", { ...on, ...say("B then"), option: "B", version: gone.item.version })).toMatchObject({ status: "recorded" });
+    const act = await given(p, "action");
+    expect(await p.call("take_back_answer", { ...act.on, ...say("No, I haven't done it"), takes_back: act.id })).toMatchObject({ status: "taken_back", item: { kind: "action", state: "open" } });
+    expect(JSON.stringify(p.log)).not.toContain("giraffe");
+  });
+
+  it("each refusal says why, for both, and the board stays as it is", async () => {
+    const p = await program("Guppy");
+    const both = async (o: { project: string; ref: string }, id: string) => [
+      await p.call("record_answer", { ...o, ...say("No"), replaces: id }),
+      await p.call("take_back_answer", { ...o, ...say("No"), takes_back: id }),
+    ];
+    const { on, id, first, args } = await given(p);
+    const seq = async () => (await own({ op: "get", project: "helix", ref: on.ref })).question!.version;
+    const was = await seq();
+    for (const bad of [{ ...args, replaces: id }, { ...on, ...say("No") }]) {
+      expect(await p.call("record_answer", bad)).toEqual({ status: "failed", message: "An answer needs either version or replaces, and not both; nothing was recorded." });
+    }
+    for (const option of ["Z", "a key that is far too long for one"]) expect(await p.call("record_answer", { ...on, ...say("No"), option, replaces: id })).toMatchObject({ status: "unknown_option", item: { state: "answered", answer: { option: "A" } } });
+    for (const r of await both(on, randomUUID())) expect(r).toMatchObject({ status: "already_answered", item: { answer: { option: "A", at: first.recorded.at } } });
+    for (const r of await both({ ...on, ref: "Q-999" }, id)) expect(r).toEqual({ status: "unknown_ref", message: "Helix has no Q-999." });
+    for (const r of await both({ ...on, project: "nowhere" }, id)) expect(r).toMatchObject({ status: "unknown_project" });
+    expect(await p.call("take_back_answer", { ...on, request_id: id, words: "No", takes_back: id })).toEqual({ status: "id_reused", message: "This request_id was used for something else; nothing was taken back now." });
+    await grant("helix", "Guppy", false);
+    try {
+      const [record, back] = await both(on, id);
+      expect(record).toEqual({ status: "no_right", message: "Guppy may read Helix but not record answers on it." });
+      expect(back).toEqual({ status: "no_right", message: "Guppy may read Helix but not take back answers on it." });
+    } finally {
+      await grant("helix", "Guppy", true);
+    }
+    expect(await seq()).toBe(was);
+
+    // He undid it, then answered on the dashboard.
+    await own({ op: "undo", project: "helix", seq: was! });
+    const open = await both(on, id);
+    expect(open[0]).toMatchObject({ status: "changed", message: `${on.ref} is open: there is no answer to replace.`, item: { state: "open" } });
+    expect(open[1]).toMatchObject({ status: "changed", message: `${on.ref} is open: there is no answer to take back.`, item: { state: "open" } });
+    await own({ op: "answer_question", project: "helix", ref: on.ref, key: "B" });
+    for (const r of await both(on, id)) expect(r).toMatchObject({ status: "already_answered", message: `${on.ref} was answered already, on the dashboard.`, item: { answer: { option: "B", via: "dashboard" } } });
+  });
+
+  it("the same request again from a new process, after the first was killed in the middle of the write: replaces once, takes back once (tests 25, 35; AC 2, 6)", async () => {
+    const edge = await broker.edge();
+    const undone = async (ref: string) => (await own({ op: "get", project: "helix", ref, history: true })).history!.filter((e) => e.op === "undo").length;
+    const cases = await (async () => {
+      const p = await program("Bea");
+      const [one, two] = [await given(p), await given(p)];
+      await p.client.close();
+      await p.ended;
+      return [
+        { tool: "record_answer", ref: one.on.ref, args: { ...one.on, ...say("No, B"), option: "B", replaces: one.id }, status: "recorded" },
+        { tool: "take_back_answer", ref: two.on.ref, args: { ...two.on, ...say("Forget it"), takes_back: two.id }, status: "taken_back" },
+      ] as const;
+    })();
+    for (const { tool, ref, args, status } of cases) {
+      const first = await program("Bea", { url: edge.url });
+      edge.holdAnswers();
+      const lost = first.client.callTool({ name: tool, arguments: args }).catch(() => "killed");
+      await until(async () => (await undone(ref)) === 1);
+      process.kill(first.pid, "SIGKILL");
+      await first.ended;
+      expect(await lost).toBe("killed");
+      edge.heal();
+      const second = await program("Bea", { url: edge.url });
+      expect(await second.call(tool, args)).toMatchObject({ status, repeated: true, stands: true });
+      expect(await second.call(tool, { ...args, words: "Something else" })).toMatchObject({ status: "id_reused" });
+      expect(await undone(ref)).toBe(1);
+      expect(await events(ref)).toHaveLength(tool === "record_answer" ? 2 : 1);
+      await second.client.close();
+      await second.ended;
+    }
+  }, 90_000);
+});
+
 describe("the same request_id (ADR 0023 §7 test 4, BOB-445 AC 2)", () => {
   it("records once, also from a new process after the first was killed in the middle of the write", async () => {
     const edge = await broker.edge();
@@ -299,10 +436,10 @@ describe("results' sizes (ADR 0023 §7 test 10, BOB-445 AC 3)", () => {
 describe("an unknown project (ADR 0023 §7 test 11, BOB-445 AC 4)", () => {
   it("and one that may not be read end the same way on every tool, with the readable ones", async () => {
     const p = await program("Guppy");
-    const calls: Array<[VoiceToolName, Record<string, unknown>]> = [["waiting", {}], ["question", { ref: "Q-1" }], ["progress", {}], ["progress", { release: "R1" }], ["running", {}], ["recent", {}], ["record_answer", { ref: "Q-1", version: "1", words: "Yes" }]];
+    const calls: Array<[VoiceToolName, Record<string, unknown>]> = [["waiting", {}], ["question", { ref: "Q-1" }], ["progress", {}], ["progress", { release: "R1" }], ["running", {}], ["recent", {}], ["record_answer", { request_id: randomUUID(), ref: "Q-1", version: "1", words: "Yes" }], ["take_back_answer", { request_id: randomUUID(), ref: "Q-1", takes_back: randomUUID(), words: "No" }]];
     for (const [tool, args] of calls) {
       for (const project of ["quiz", "nowhere", "no such project!"]) {
-        const result = await p.call(tool, { ...args, project, ...(tool === "record_answer" ? { request_id: randomUUID() } : {}) });
+        const result = await p.call(tool, { ...args, project });
         expect(result, `${tool} ${project}`).toEqual({ status: "unknown_project", message: `No project "${project}" that Guppy may read.`, projects: [{ key: "arcade", name: "Arcade" }, { key: "helix", name: "Helix" }] });
       }
     }
@@ -310,7 +447,7 @@ describe("an unknown project (ADR 0023 §7 test 11, BOB-445 AC 4)", () => {
 
   it("is no_right for an agent that may read none", async () => {
     const p = await program("Nobody");
-    for (const [tool, args] of [["waiting", {}], ["question", { project: "helix", ref: "Q-1" }], ["progress", {}], ["running", {}], ["recent", {}], ["record_answer", { request_id: randomUUID(), project: "helix", ref: "Q-1", version: "1", words: "Yes" }]] as const) {
+    for (const [tool, args] of [["waiting", {}], ["question", { project: "helix", ref: "Q-1" }], ["progress", {}], ["running", {}], ["recent", {}], ["record_answer", { request_id: randomUUID(), project: "helix", ref: "Q-1", version: "1", words: "Yes" }], ["take_back_answer", { request_id: randomUUID(), project: "helix", ref: "Q-1", takes_back: randomUUID(), words: "No" }]] as const) {
       expect(await p.call(tool, args), tool).toEqual({ status: "no_right", message: "Nobody may not read any project." });
     }
   });
@@ -324,9 +461,9 @@ describe("the program as a process (ADR 0023 §7 test 12, BOB-445 AC 5)", () => 
 
   it("lists its tools without a broker, and says that its settings can't be read", async () => {
     const away = await program("Guppy", { url: "ws://127.0.0.1:9/v1/ws", joined: false });
-    expect((await away.client.listTools()).tools.map((t) => t.name).sort()).toEqual(EIGHT);
+    expect((await away.client.listTools()).tools.map((t) => t.name).sort()).toEqual(NINE);
     const none = await program("Guppy", { env: { BOBNET_CONFIG: "/nonexistent" }, joined: false });
-    expect((await none.client.listTools()).tools).toHaveLength(8);
+    expect((await none.client.listTools()).tools).toHaveLength(9);
     expect(await none.call("waiting", {})).toMatchObject({ status: "unreachable", reason: "settings" });
     expect(none.noise).toEqual([]);
   });

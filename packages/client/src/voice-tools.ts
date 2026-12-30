@@ -1,4 +1,4 @@
-import { type BoardResults, ProjectKey, type ProjectRecord, QuestionRef, ReleaseRef, type ToolsAskFrame, type ToolsAskResult } from "@bobnet/protocol";
+import { type BoardResults, ProjectKey, type ProjectRecord, type QuestionRecord, QuestionRef, ReleaseRef, type ToolsAskFrame, type ToolsAskResult } from "@bobnet/protocol";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { z } from "zod";
 import { BrokerError } from "./connection.ts";
@@ -120,17 +120,49 @@ async function questionNow(deps: VoiceDeps, project: string, ref: string) {
 
 const HOW = { voice: "by voice", dashboard: "on the dashboard", conversation: "in a conversation" } as const;
 
-/** Why an answer wasn't recorded, and the question as it is now. */
-function refusedAnswer(status: "changed" | "already_answered" | "withdrawn" | "unknown_option", item: QuestionItem, input: VoiceInput<"record_answer">): VoiceResult<"record_answer"> {
+type NotWritten = "changed" | "already_answered" | "withdrawn" | "unknown_option";
+
+/** Why an answer wasn't recorded, or taken back, and the question as it is now. */
+function refusedAnswer<S extends NotWritten>(status: S, item: QuestionItem, input: { version?: string | undefined; option?: string | undefined; takes_back?: string }) {
   const done = item.kind === "action" ? "marked done" : "answered";
   const answer = item.answer;
   const message = {
-    changed: `${item.ref} has changed since version ${cut(input.version, 20)}.`,
+    changed: input.version === undefined ? `${item.ref} is open: there is no answer to ${input.takes_back === undefined ? "replace" : "take back"}.` : `${item.ref} has changed since version ${cut(input.version, 20)}.`,
     already_answered: `${item.ref} was ${done} already${answer ? `, ${HOW[answer.via]}` : ""}${answer?.through ? `, through ${answer.through}` : ""}.`,
     withdrawn: `${item.ref} was withdrawn.`,
     unknown_option: item.kind === "action" ? `${item.ref} is an action: it has no options.` : `${item.ref} has no option ${cut((input.option ?? "").trim(), 20) || "without a key"}.`,
   }[status];
   return { status, message, item };
+}
+
+/** What the two writes on a question share: its project and ref as the board knows them, and how each says why nothing was written. */
+function questionWrite(deps: VoiceDeps, input: { project: string; ref: string; version?: string | undefined; option?: string | undefined; takes_back?: string }, may: string) {
+  const key = input.project.trim().toLowerCase();
+  const ref = input.ref.trim().toUpperCase();
+  const project = async () => {
+    const known = await mayRead(deps);
+    const p = known.find((k) => k.key === key);
+    if (!p) throw new Refused(unknownProject(deps, input.project, known));
+    return p;
+  };
+  return {
+    key,
+    ref,
+    project,
+    /** What can't be a ref is one that isn't there: the board would refuse the call itself. */
+    noRef: async () => (ProjectKey.safeParse(key).success && QuestionRef.safeParse(ref).success ? null : unknownRef(await project(), cut(ref, 20) || "question without a ref")),
+    refused: async <S extends NotWritten>(status: S, question?: QuestionRecord) => {
+      const [p, now] = await Promise.all([project(), questionNow(deps, key, ref)]);
+      return refusedAnswer(status, questionItem(question ?? now.question!, p, now.waits, Date.now()), input);
+    },
+    /** The board's own refusal: a project that isn't known, or no right. Anything else is thrown on. */
+    noRight: async (err: unknown) => {
+      if (!(err instanceof BrokerError) || (err.code !== "forbidden" && err.code !== "invalid")) throw err;
+      const p = await project();
+      if (err.code === "invalid") throw err;
+      return { status: "no_right" as const, message: `${deps.agent} may read ${shortName(p)} but not ${may} on it.` };
+    },
+  };
 }
 
 const TOOLS: { [T in VoiceToolName]: Tool<T> } = {
@@ -215,38 +247,29 @@ const TOOLS: { [T in VoiceToolName]: Tool<T> } = {
       "recorded here in the last 24 hours, name that one in replaces.",
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     async run(deps, input) {
-      const key = input.project.trim().toLowerCase();
-      const ref = input.ref.trim().toUpperCase();
+      if ((input.version === undefined) === (input.replaces === undefined)) return { status: "failed", message: "An answer needs either version or replaces, and not both; nothing was recorded." };
+      const { key, ref, project, noRef, refused, noRight } = questionWrite(deps, input, "record answers");
       const option = input.option?.trim();
-      const project = async () => {
-        const known = await mayRead(deps);
-        const p = known.find((k) => k.key === key);
-        if (!p) throw new Refused(unknownProject(deps, input.project, known));
-        return p;
-      };
-      const refused = async (status: Parameters<typeof refusedAnswer>[0], question?: BoardResults["get"]["question"]) => {
-        const [p, now] = await Promise.all([project(), questionNow(deps, key, ref)]);
-        return refusedAnswer(status, questionItem(question ?? now.question!, p, now.waits, Date.now()), input);
-      };
-      // What can't be a ref or an option's key is one that isn't there: the board would refuse the call itself.
-      if (!ProjectKey.safeParse(key).success || !QuestionRef.safeParse(ref).success) return unknownRef(await project(), cut(ref, 20) || "question without a ref");
-      const version = /^(0|[1-9]\d{0,14})$/.test(input.version) ? Number(input.version) : Number.MAX_SAFE_INTEGER;
+      const none = await noRef();
+      if (none) return none;
+      const version = input.version === undefined ? undefined : /^(0|[1-9]\d{0,14})$/.test(input.version) ? Number(input.version) : Number.MAX_SAFE_INTEGER;
+      // Nor is an option's key that can't be one sent.
       if (option !== undefined && (option === "" || option.length > 20)) {
         await project();
         const { question } = await questionNow(deps, key, ref);
         if (!question) return unknownRef(await project(), ref);
         const { state } = question;
-        return refused(state === "withdrawn" ? "withdrawn" : state !== "open" ? "already_answered" : question.version !== version ? "changed" : "unknown_option", question);
+        if (state === "withdrawn") return refused("withdrawn", question);
+        if (version === undefined) return refused(state === "open" ? "changed" : "unknown_option", question);
+        return refused(state !== "open" ? "already_answered" : question.version !== version ? "changed" : "unknown_option", question);
       }
       let r: BoardResults["answer_by_voice"];
       try {
         // A UUID is the same in capitals; the board's key wouldn't be.
-        r = await deps.op({ op: "answer_by_voice", project: key, ref, ...(option === undefined ? {} : { key: option }), words: input.words, version }, input.request_id.toLowerCase());
+        const on = version === undefined ? { replaces: input.replaces!.toLowerCase() } : { version };
+        r = await deps.op({ op: "answer_by_voice", project: key, ref, ...(option === undefined ? {} : { key: option }), words: input.words, ...on }, input.request_id.toLowerCase());
       } catch (err) {
-        if (!(err instanceof BrokerError) || (err.code !== "forbidden" && err.code !== "invalid")) throw err;
-        const p = await project();
-        if (err.code === "invalid") throw err;
-        return { status: "no_right", message: `${deps.agent} may read ${shortName(p)} but not record answers on it.` };
+        return noRight(err);
       }
       switch (r.outcome) {
         case "recorded": {
@@ -255,6 +278,37 @@ const TOOLS: { [T in VoiceToolName]: Tool<T> } = {
         }
         case "id_reused":
           return { status: "id_reused", message: "This request_id was used for something else; nothing was recorded now." };
+        case "unknown_ref":
+          return unknownRef(await project(), ref);
+        default:
+          return refused(r.outcome, r.question);
+      }
+    },
+  },
+
+  take_back_answer: {
+    description:
+      "Takes back Casper's own answer to one question, or his word that he did one action, when it was recorded here in the last 24 hours. The question is " +
+      "open again, and whoever was told hears that it is withdrawn. Call it only when he says that this answer shouldn't stand. If he gives another " +
+      "answer to the same question instead, that is record_answer with replaces.",
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    async run(deps, input) {
+      const { key, ref, project, noRef, refused, noRight } = questionWrite(deps, input, "take back answers");
+      const none = await noRef();
+      if (none) return none;
+      let r: BoardResults["take_back_by_voice"];
+      try {
+        r = await deps.op({ op: "take_back_by_voice", project: key, ref, takes_back: input.takes_back.toLowerCase(), words: input.words }, input.request_id.toLowerCase());
+      } catch (err) {
+        return noRight(err);
+      }
+      switch (r.outcome) {
+        case "taken_back": {
+          const [p, now] = await Promise.all([project(), allWaits(deps, key, UNDO_LOOKBACK_MS)]);
+          return { status: "taken_back", at: r.at, item: questionItem(r.question, p, now, Date.now()), repeated: r.repeated, stands: r.stands };
+        }
+        case "id_reused":
+          return { status: "id_reused", message: "This request_id was used for something else; nothing was taken back now." };
         case "unknown_ref":
           return unknownRef(await project(), ref);
         default:
@@ -328,6 +382,7 @@ async function everyPage(deps: VoiceDeps, list: { project: string; of: "releases
 /** What an `unreachable` write may have done all the same: its answer was lost, also when the name was taken before it was sent again. */
 const MAYBE: Partial<Record<VoiceToolName, string>> = {
   record_answer: " The answer may have been recorded: call again with the same request_id.",
+  take_back_answer: " The answer may have been taken back: call again with the same request_id.",
   ask_poe: " The request may have been sent: call again with the same request_id.",
 };
 /** Failures after which a call may be made again as it is; what it wrote is then known by its id. */

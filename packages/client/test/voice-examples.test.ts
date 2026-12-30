@@ -43,6 +43,10 @@ describe("the voice tools' example results", () => {
     expect(VOICE_SCHEMAS[e.tool].input.safeParse(e.input).success).toBe(true);
   });
 
+  it("speak of no read-back and no confirmation (BOB-458 AC 5)", () => {
+    for (const file of readdirSync(dir)) expect(readFileSync(new URL(file, dir), "utf8"), file).not.toMatch(/read(ing)?[ -]?(it )?back|confirm/i);
+  });
+
   it("say what their input asked for, and nothing that contradicts it", () => {
     for (const e of index) {
       const result = inProgram(e);

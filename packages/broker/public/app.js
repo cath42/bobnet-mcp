@@ -2332,14 +2332,18 @@ async function loadAsk(key, ref) {
   scheduleRender();
 }
 const ASK_ACT = { ask: "asked", supervisor_ask: "asked", question_edited: "edited", keep: "kept", withdraw: "withdrawn" };
-/** An ask's events in the form of a feature's History. An answer by voice is Casper's, whoever wrote it: his words (ADR 0023 §6). */
+/**
+ * An ask's events in the form of a feature's History. An answer by voice is Casper's, whoever wrote it: his words (ADR 0023 §6).
+ * So is the undo of one that a tools name wrote, a take-back or a correction by voice: only there does an agent take back an answer (§3).
+ */
 function askHistory(id, ref, events) {
   const bySeq = new Map(events.map((e) => [e.seq, e])), undone = new Set(events.map((e) => e.undo_of).filter(Boolean));
   const now = (e, field) => e.changes.find((c) => c.field === field)?.new ?? null;
-  const what = (e) => (e.op === "undo" ? changeLines(e, bySeq.get(e.undo_of))
+  const spoken = (e) => (e.op === "undo" && e.actor.kind === "agent" ? e.changes.find((c) => c.field === "voice_through")?.old ?? null : null);
+  const what = (e) => (e.op === "undo" ? spoken(e) ? `took back his ${bySeq.get(e.undo_of) ? `answer of ${stamp(bySeq.get(e.undo_of).at)}` : "answer"}` : changeLines(e, bySeq.get(e.undo_of))
     : ASK_ACT[e.op] ?? `${e.op === "record_answer" ? "recorded: " : ""}${now(e, "state") === "done" ? `marked ${ref} done` : `answered ${ref}`}`);
   return details(`asked:${id}`, null, ui.summary("History"), h("ol", { class: "events" }, [...events].reverse().map((e) => {
-    const how = byVoice({ via: now(e, "answered_via"), through: now(e, "voice_through") });
+    const how = spoken(e) ? byVoice({ via: "voice", through: spoken(e) }) : byVoice({ via: now(e, "answered_via"), through: now(e, "voice_through") });
     return h("li", { class: undone.has(e.seq) ? "undone" : null, dataset: { seq: e.seq } },
       h("div", { class: "ev-h" }, h("span", { class: "ev-at", title: new Date(e.at).toString() }, stamp(e.at)),
         h("span", { class: "ev-who", title: how ? e.actor.who : null }, how ? `Casper · ${how}` : actorWho(e.actor))),

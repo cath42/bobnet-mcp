@@ -215,7 +215,7 @@ export const BOARD_TOOLS: BoardTool[] = [
     name: "board_grants",
     description:
       "Read the project's rules: who may write what. With change (an admin's), set one agent's rule {agent, role, read, items, fields, sessions?, questions?, admin?, answers?, laptop?}, or revoke: {agent, revoke: true}. " +
-      "answers (true or false) is the right to answer: a voice agent's tools name, such as guppy-tools, may record Casper's answers and done marks by voice in this project, and nothing else. " +
+      "answers (true or false) is the right to answer: a voice agent's tools name, such as guppy-tools, may record Casper's answers and done marks by voice in this project, correct and take back those it recorded in the last 24 hours, and nothing else. " +
       "Each one counts as his answer, as one from the dashboard does. It needs read, and only a tools name can use it; left out of a change, it stays as it is.",
     shape: { project: projectArg, change: fields.optional() },
     run: async (deps, a) => {

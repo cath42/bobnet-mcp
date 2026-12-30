@@ -55,7 +55,7 @@ describe("what is taken from a tools name (ADR 0023 §7 test 2)", () => {
     expect((await o.request<Dashboard>({ t: "dashboard" })).updates).toEqual([]);
   });
 
-  it("test 2: of the board's operations only the reads and answer_by_voice are taken, also when its rule would allow the others (BOB-442 AC 2)", async () => {
+  it("test 2: of the board's operations only the reads, answer_by_voice and take_back_by_voice are taken, also when its rule would allow the others (BOB-442 AC 2)", async () => {
     const o = await owner();
     await o.request({ t: "board_op", op: { op: "create_project", key: "helix", name: "Helix", prefix: "LAND" } });
     await o.request({ t: "board_op", op: { op: "grant", project: "helix", agent: "guppy-tools", role: "lead", read: true, items: "all", fields: ["status", "content", "criteria"], sessions: true, questions: true, admin: true, answers: true } });
@@ -63,6 +63,7 @@ describe("what is taken from a tools name (ADR 0023 §7 test 2)", () => {
     await expect(g.request({ t: "board_op", as: "guppy-tools", op: { op: "waits" } })).resolves.toBeDefined();
     await expect(g.request({ t: "board_op", as: "guppy-tools", op: { op: "list", project: "helix", of: "backlog" } })).resolves.toBeDefined();
     await expect(g.request({ t: "board_op", as: "guppy-tools", op: { op: "answer_by_voice", project: "helix", ref: "Q-1", words: "Yes", version: 1 } })).resolves.toMatchObject({ outcome: "unknown_ref" });
+    await expect(g.request({ t: "board_op", as: "guppy-tools", key: "k", op: { op: "take_back_by_voice", project: "helix", ref: "Q-1", takes_back: "x", words: "No" } })).resolves.toMatchObject({ outcome: "unknown_ref" });
 
     const item = { project: "helix", ref: "LAND-1" };
     const writes = [

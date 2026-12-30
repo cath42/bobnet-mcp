@@ -197,6 +197,17 @@ describe("the forwarded text of an answer by voice and of its undo (ADR 0023 §4
     expect(boardAnswerText({ ...ANSWER, ticked: ["LAND-56 AC 2"] } as never)).toBe(boardAnswerText(ANSWER as never));
   });
 
+  it("a correction says what holds, then what is withdrawn and what was ticked on it, in one line; a take-back by voice has his words (ADR 0023 §7 tests 20, 32; BOB-458 AC 3)", () => {
+    const replaces = { key: "reject", option: "Another round", words: "No", at: "2026-12-28T21:14:03.120Z" };
+    expect(boardAnswerText({ ...VOICE, holds: NONE, replaces, ticked: ["LAND-56 AC 2"] } as never)).toBe(
+      'Casper answered helix Q-282, by voice, through Guppy (accept: Accept the prototype, "Ship it"). It replaces what he said before (reject: Another round, "No"), which is withdrawn. ' +
+        "Ticked on that answer, and still ticked until someone unticks it: LAND-56 AC 2. It held nothing on the board.",
+    );
+    expect(boardAnswerText({ ...VOICE, holds: NONE, state: "withdrawn", said: "Forget it" } as never)).toBe(
+      'Casper withdrew his answer to helix Q-282, by voice, through Guppy (accept: Accept the prototype, "Ship it"); it is open again. He said "Forget it".',
+    );
+  });
+
   it("an older notice, without through or ticked, reads as it did, parsed as the supervisor parses it", () => {
     const parsed = (x: object) => boardAnswerText(BoardAnswerEvent.parse(x));
     expect(Object.keys(ANSWER)).not.toEqual(expect.arrayContaining(["through"]));

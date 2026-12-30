@@ -193,6 +193,8 @@ describe("a call that can't be made", () => {
     expect(await callVoiceTool(fails(new BrokerError("bad_frame", "his secret words")), "record_answer", record)).toEqual({ status: "failed", message: "BobNet refused this (bad_frame)." });
     expect(await callVoiceTool(fails(new TypeError("his secret words")), "record_answer", record)).toMatchObject({ status: "failed" });
     expect(await callVoiceTool(fails(new BrokerError("timeout", "x")), "record_answer", record)).toMatchObject({ message: expect.stringContaining("may have been recorded") });
+    const { version: _, ...rest } = record;
+    expect(await callVoiceTool(fails(new BrokerError("timeout", "x")), "take_back_answer", { ...rest, takes_back: record.request_id })).toMatchObject({ status: "unreachable", message: expect.stringContaining("may have been taken back") });
     expect(JSON.stringify(logged)).not.toContain("secret");
   });
 
