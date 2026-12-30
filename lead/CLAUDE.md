@@ -29,6 +29,8 @@ it, even if you queued first. Put this in the brief of every worker that lands.
 While helix builds, the Mac's browser and heavy runs are helix's (Casper, 2026-12-26, via poe m_ec314c59): don't ask Bob for
 a window on the Mac. Work without a browser there, and batch the browser checks for when Bob says that helix is between
 runs. Lands and deploys go on after helix's. Put this in the brief of every worker that would open a browser.
+The broker's `pnpm test` is a browser run too: `test-ui/viewers.test.ts` launches headless Chromium. On the Mac, leave that file out,
+or run the single files you need; the land runs all of it on ubu1.
 
 **After R10, BobNet stops for the time being** (Casper, 2026-12-26, via poe m_ec314c59): no R12, R11 or other
 next-release work once R10 closes, until he says so. R10 still ends at the release gate with him.
