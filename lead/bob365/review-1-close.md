@@ -16,7 +16,7 @@
 - BOB-460 (major): "You picked ..." could show the option's old text after the option was reworded and he answered again. Now the text comes only from a read made since that answer.
 - BOB-461 (minors): the name guppy-tools registers only as a tools name; a correction uses up the id that it replaces, so the first answer can't arrive after it.
 
-**In the backlog:** BOB-462 (page), BOB-463 (rulings), BOB-464 (program), and one from the fixes: a guppy-tools rule that doesn't give the right
+**In the backlog:** BOB-462 (page), BOB-463 (rulings), BOB-464 (program), and BOB-465 from the fixes: a guppy-tools rule that doesn't give the right
 can't be revoked while another rule does (way round: set that rule empty).
 
 **Not checked, so for the live session (BOB-449):** migration 14 on a copy of the live board; export and import with voice answers by a run of our own; the live
