@@ -19,8 +19,8 @@ that one command himself, or says what to do.
 | Step | When (CST) | Result |
 |---|---|---|
 | 0 | 2026-12-30 07:54 | Holds. Last night's backup (c1029b8) in a local broker of 0726c7c, then v2's on the same state, then 0726c7c's again: both exports are the same as before but for the two new fields, 56 rules all `answers: false`. No `guppy-tools` seen; live is still ec87601a; `release:check`: the pin is npm's latest |
-| 1 | 2026-12-30 08:20 | Live: c05cd964-8be9-456f-a417-81c4c1fdf031, from 3974199 (the reviewed code; after it only the version changed). Every rule on bobnet has `answers: false`, Q-48 reads as before, both supervisors, poe and guppy stayed connected. The look at the dashboard: asked poe |
-| 2 | 2026-12-30 | The version commit is landed, 83e2b01. The tag waits for the look at the dashboard |
+| 1 | 2026-12-30 08:20 | Live: c05cd964-8be9-456f-a417-81c4c1fdf031, from 3974199 (the reviewed code; after it only the version changed). Every rule on bobnet has `answers: false`, Q-48 reads as before, both supervisors, poe and guppy stayed connected. The look at the dashboard: poe asks Casper |
+| 2 | 2026-12-30 08:21 | Holds. v2.0.0-rc.74 is pushed, on 83e2b01 (on v2, every package.json says rc.74, `tools.ts` is in it). Tagged before the look at the dashboard, on poe's word (m_e5e9f52d): the restart waits for that look |
 
 ## What is live now, and what comes
 
