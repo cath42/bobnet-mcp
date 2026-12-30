@@ -1,7 +1,7 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, renameSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -64,10 +64,10 @@ interface Program {
 const envFor = (url: string) => ({ BOBNET_URL: url, BOBNET_ACCESS_CLIENT_ID: "mbp-1", BOBNET_ACCESS_CLIENT_SECRET: "s", BOBNET_CONFIG: "/nonexistent" });
 
 /** Starts the program for `agent`, as an MCP client does, and waits until it has joined unless `joined` is false; each result is checked as Guppy's client would, and more strictly. */
-async function program(agent: string, o: { url?: string; env?: Record<string, string>; fast?: boolean; path?: string; joined?: boolean } = {}): Promise<Program> {
+async function program(agent: string, o: { url?: string; env?: Record<string, string>; fast?: boolean; node?: string[]; path?: string; joined?: boolean } = {}): Promise<Program> {
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: [...(o.fast ? ["--import", FAST] : []), o.path ?? PROGRAM, "--for", agent],
+    args: [...(o.fast ? ["--import", FAST] : []), ...(o.node ?? []), o.path ?? PROGRAM, "--for", agent],
     env: { HOME: tmpdir(), PATH: process.env["PATH"]!, ...(o.env ?? envFor(o.url ?? main.url)) },
     stderr: "pipe",
   });
@@ -818,22 +818,38 @@ describe("poe's replies (ADR 0023 §7 test 17, BOB-452 AC 3)", () => {
   }, 120_000);
 });
 
-describe("the figures (BOB-445 AC 6)", () => {
-  it("are printed: each read's time against the local broker, and the program's memory", async () => {
-    const p = await program("Guppy");
-    ok(await p.call("running", {}));
+/** What `ps` and, on a Mac, `footprint` say of a process: `ps` falls when macOS moves pages out, the footprint doesn't. */
+function memory(pid: number): string {
+  const ps = `${(Number(execFileSync("ps", ["-o", "rss=", "-p", String(pid)], { encoding: "utf8" })) / 1024).toFixed(0)} MB by ps`;
+  if (process.platform !== "darwin") return ps;
+  const footprint = /Footprint: (.+?) \(/.exec(execFileSync("footprint", ["-p", String(pid)], { encoding: "utf8" }))?.[1];
+  return `${ps}, footprint ${footprint ?? "not read"}`;
+}
+
+describe("the figures (BOB-445 AC 6, BOB-457 AC 2)", () => {
+  // Started as the contract's entry does ("The two settings"). Node writes the compile cache when the program ends, so the aim, under
+  // 100 MB by ps, is for the second start. It is printed and not asserted: ps moves with the machine, and a land mustn't fail on that.
+  it("are printed: each read's time against the local broker, and the program's memory, without and with the compile cache", async () => {
+    const cache = mkdtempSync(join(tmpdir(), "voice-cache-"));
+    cleanup.push(() => rmSync(cache, { recursive: true, force: true }));
     const reads: Array<[VoiceToolName, Record<string, unknown>]> = [["waiting", {}], ["waiting", { limit: 10 }], ["question", { project: "helix", ref: "Q-1" }], ["progress", {}], ["progress", { project: "helix" }], ["running", {}], ["recent", {}]];
-    for (const [tool, args] of reads) {
-      const ms: number[] = [];
-      for (let i = 0; i < 20; i++) {
-        const from = performance.now();
-        ok(await p.call(tool, args));
-        ms.push(performance.now() - from);
+    for (const start of ["first", "second"]) {
+      const p = await program("Guppy", { node: ["--max-semi-space-size=2"], env: { ...envFor(main.url), NODE_COMPILE_CACHE: cache } });
+      ok(await p.call("running", {}));
+      for (const [tool, args] of reads) {
+        const ms: number[] = [];
+        for (let i = 0; i < 20; i++) {
+          const from = performance.now();
+          ok(await p.call(tool, args));
+          ms.push(performance.now() - from);
+        }
+        ms.sort((a, b) => a - b);
+        if (start === "second") console.log(`${tool} ${JSON.stringify(args)}: median ${ms[10]!.toFixed(1)} ms, slowest ${ms[19]!.toFixed(1)} ms`);
       }
-      ms.sort((a, b) => a - b);
-      console.log(`${tool} ${JSON.stringify(args)}: median ${ms[10]!.toFixed(1)} ms, slowest ${ms[19]!.toFixed(1)} ms`);
+      console.log(`memory after ${reads.length * 20 + 1} calls, ${start} start: ${memory(p.pid)}`);
+      await p.client.close(); // closes its stdin, and waits for its end
+      expect(readdirSync(cache), "the compile cache").not.toEqual([]);
     }
-    console.log(`memory after ${reads.length * 20 + 1} calls: ${(Number(execFileSync("ps", ["-o", "rss=", "-p", String(p.pid)], { encoding: "utf8" })) / 1024).toFixed(0)} MB`);
   }, 60_000);
 });
 
