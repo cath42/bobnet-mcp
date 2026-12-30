@@ -70,9 +70,8 @@ describe("test 14: a request goes to poe and nobody else (BOB-451 AC 1)", () => 
 
   it("is refused from a name without tools_for, and from a tools name that the setting doesn't have", async () => {
     const poe = await agent(1, "poe");
-    // The setting's own name, but registered as an ordinary one.
-    const plain = await agent(1, "guppy-tools");
-    expect(await refusal(ask(plain))).toEqual({ code: "forbidden", message: `${TOOLS} doesn't run BobNet's tools for an agent; use send` });
+    const plain = await agent(1, "guppy");
+    expect(await refusal(ask(plain, {}, "guppy"))).toEqual({ code: "forbidden", message: `guppy@mbp-1 doesn't run BobNet's tools for an agent; use send` });
     const other = await tools("other-tools");
     expect(await refusal(ask(other, {}, "other-tools"))).toMatchObject({ code: "forbidden", message: expect.stringContaining("other-tools@mbp-1 may ask") });
     // The same name on another laptop is another name.

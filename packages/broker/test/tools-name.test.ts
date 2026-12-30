@@ -143,12 +143,12 @@ describe("a tools name is out of messages, broadcasts and presence (ADR 0023 §7
   });
 
   it("what waited for the name from before it was a tools name isn't delivered to it", async () => {
-    const plain = await agent(1, "guppy-tools");
+    const plain = await agent(1, "other-tools");
     plain.close();
     const bob = await agent(1, "Bob");
-    await bob.request({ t: "send", as: "Bob", to: ["guppy-tools"], body: "hi" });
+    await bob.request({ t: "send", as: "Bob", to: ["other-tools"], body: "hi" });
     const g = await Client.open(await laptopToken(1));
-    await expect(g.request({ t: "register", name: "guppy-tools", tools_for: "Guppy" })).resolves.toMatchObject({ queued: 0 });
+    await expect(g.request({ t: "register", name: "other-tools", tools_for: "Guppy" })).resolves.toMatchObject({ queued: 0 });
     expect(await g.never(isDeliver)).toBe(true);
   });
 });
@@ -169,13 +169,29 @@ describe("how a tools name shows (BOB-441 AC 3)", () => {
     expect(d.peers.find((p) => p.address === TOOLS)).toMatchObject({ tools_for: "Guppy", purpose: PURPOSE });
   });
 
-  it("the name registered again without tools_for is an ordinary one", async () => {
-    (await tools()).close();
-    const g = await agent(1, "guppy-tools");
+  it("a name that TOOLS_ASK has is refused without tools_for, on its own connection too, and stays a tools name (BOB-365 review 1)", async () => {
+    const message = `${TOOLS} is kept for a program that only runs BobNet's tools (the broker's TOOLS_ASK setting), so it can't be registered as an ordinary name: register it with tools_for, or take another name`;
+    const fresh = await Client.open(await laptopToken(1));
+    expect(await refusal(fresh.request({ t: "register", name: "guppy-tools" }))).toEqual({ code: "forbidden", message });
+    const g = await tools();
+    expect(await refusal(g.request({ t: "register", name: "guppy-tools" }))).toEqual({ code: "forbidden", message });
+    expect(await refusal(g.request({ t: "register", name: "Guppy-Tools" }))).toMatchObject({ code: "forbidden" });
     await agent(1, "Bob");
-    await expect(g.request({ t: "send", as: "guppy-tools", to: ["Bob"], body: "hi" })).resolves.toMatchObject({ delivered_to: ["Bob@mbp-1"] });
+    expect(await refusal(g.request({ t: "send", as: "guppy-tools", to: ["Bob"], body: "hi" }))).toMatchObject({ code: "forbidden" });
     const { peers } = await g.request<{ peers: PeerInfo[] }>({ t: "peers" });
-    expect(peers.find((p) => p.address === TOOLS)).not.toHaveProperty("tools_for");
+    expect(peers.find((p) => p.address === TOOLS)).toMatchObject({ tools_for: "Guppy", online: true });
+  });
+
+  it("another tools name registered again without tools_for is an ordinary one, as is the setting's name on another laptop", async () => {
+    const t = await Client.open(await laptopToken(1));
+    await t.request({ t: "register", name: "other-tools", tools_for: "Guppy" });
+    t.close();
+    const g = await agent(1, "other-tools");
+    await agent(1, "Bob");
+    await expect(g.request({ t: "send", as: "other-tools", to: ["Bob"], body: "hi" })).resolves.toMatchObject({ delivered_to: ["Bob@mbp-1"] });
+    const { peers } = await g.request<{ peers: PeerInfo[] }>({ t: "peers" });
+    expect(peers.find((p) => p.name === "other-tools")).not.toHaveProperty("tools_for");
+    await agent(2, "guppy-tools");
   });
 });
 

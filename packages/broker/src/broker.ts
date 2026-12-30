@@ -263,6 +263,9 @@ export class Broker extends DurableObject<Env> {
     if (frame.tools_for !== undefined && frame.supervisor) throw new FrameError("bad_frame", "A supervisor's name can't be one that only runs tools (tools_for)");
     const laptop = conn.identity.laptop;
     const key = addressKey({ name: frame.name, laptop });
+    if (frame.tools_for === undefined && this.toolsSetting(key) !== undefined) {
+      throw new FrameError("forbidden", `${frame.name}@${laptop} is kept for a program that only runs BobNet's tools (the broker's TOOLS_ASK setting), so it can't be registered as an ordinary name: register it with tools_for, or take another name`);
+    }
     const existing = this.peer(key);
     const pinned = this.supervisorOf(laptop);
     const pinnedConn = pinned && pinned !== frame.name ? this.peer(addressKey({ name: pinned, laptop }))?.conn_id : null;
@@ -407,10 +410,14 @@ export class Broker extends DurableObject<Env> {
 
   // ---------- Asking, for a tools name (ADR 0023 §9) ----------
 
+  /** What the broker's setting has for a name: whom it asks. A name it has only ever runs tools. */
+  private toolsSetting(key: string): string | undefined {
+    return Object.entries((this.env.TOOLS_ASK ?? {}) as Record<string, string>).find(([name]) => name.toLowerCase() === key)?.[1];
+  }
+
   /** Whom the broker's setting has a tools name ask; the only place that says so. */
   private toolsAsked(tools: PeerRow): Recipient | null {
-    const setting = Object.entries((this.env.TOOLS_ASK ?? {}) as Record<string, string>);
-    const raw = setting.find(([name]) => name.toLowerCase() === tools.key)?.[1];
+    const raw = this.toolsSetting(tools.key);
     const addr = raw === undefined ? null : parseRecipient(raw, tools.laptop);
     if (!addr) return null;
     const key = addressKey(addr);
