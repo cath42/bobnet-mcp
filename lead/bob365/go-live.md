@@ -25,6 +25,7 @@ that one command himself, or says what to do.
 | 4 | 2026-12-30, read 08:53 | Holds. `board_grants bobnet`: guppy-tools, laptop mbp-1, read and `answers: true`; `guppy` still has read only |
 | 5 | 2026-12-30 08:51 | guppy-tools@mbp-1 is online with rc.74. Finn has Guppy on the real BobNet; reads take 0.05 to 0.13 s (from the session's brief, not measured here) |
 | 6 | 2026-12-30 08:53 | Open. Q-49 asked for it (the weekly limit after tonight's reset; a real question). Finn asks Casper for the spoken test |
+| 6, a fix | 2026-12-30 09:28 | BOB-466: "who is running?" counted a run from 28 November that never got its end. Toad: yes, no blocker or major. Landed as 642b7eb; the broker is live as 9fbf9421-2a90-4350-8540-1acba7d39df2, way back c05cd964. Open: the check that the run has its end. The supervisor's half waits for the release after rc.74 |
 
 ## What is live now, and what comes
 
