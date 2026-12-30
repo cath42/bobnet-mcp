@@ -1,0 +1,4 @@
+{
+  "status": "failed",
+  "message": "An answer needs either version or replaces, and not both; nothing was recorded."
+}

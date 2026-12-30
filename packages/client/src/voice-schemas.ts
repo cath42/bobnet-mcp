@@ -30,16 +30,25 @@ const inputs = {
   running: z.object({ project: oneOrAll }),
   recent: z.object({ project: oneOrAll, hours: z.number().int().min(1).max(168).default(24) }),
   record_answer: z.object({
-    request_id: requestId.describe("A UUID, one for each read-back he confirmed; the same one to try again"),
+    request_id: requestId.describe("A UUID, one for each answer; the same one to try again"),
     project,
     ref: z.string().describe("Q-412, or A-9 for an action"),
-    version: z.string().describe("From the read that was read back"),
+    // Exactly one of these two. The program judges that: a refusal by the schema has no status.
+    version: z.string().describe("From the read that he answers; left out with replaces").optional(),
+    replaces: requestId.describe("The request_id of the answer that this one corrects, instead of version").optional(),
     option: z.string().min(1).describe("The option's key; never for an action").optional(),
     words: words.describe("His words as transcribed"),
   }),
+  take_back_answer: z.object({
+    request_id: requestId.describe("A UUID, one for each take-back; the same one to try again"),
+    project,
+    ref: z.string().describe("Q-412, or A-9 for an action"),
+    takes_back: requestId.describe("The request_id of the answer that he takes back"),
+    words: words.describe("His words as transcribed"),
+  }),
   ask_poe: z.object({
-    request_id: requestId.describe("A UUID, one for each read-back he confirmed; the same one to try again"),
-    words: words.describe("His words as transcribed, the ones read back"),
+    request_id: requestId.describe("A UUID, one for each request; the same one to try again"),
+    words: words.describe("His words as transcribed"),
     project: z.string().max(60).regex(/\S/, "project is empty").describe("The project as understood, key or name: a label for poe").optional(),
     follows: requestId.describe("The request_id of an earlier request that this one belongs to").optional(),
   }),
@@ -144,7 +153,7 @@ const Recent = z.strictObject({
   more: count,
 });
 
-/** What was recorded, whole, for the caller to compare with what was read back. */
+/** What was recorded, whole, for the caller to tell him from. */
 const Recorded = z.strictObject({
   project: ProjectKey,
   ref: QuestionRef,
@@ -230,6 +239,20 @@ const results = {
     NotSupported,
     Failed,
   ]),
+  take_back_answer: z.discriminatedUnion("status", [
+    /** `item` is open again; its `version` is what a new answer needs. */
+    z.strictObject({ status: z.literal("taken_back"), at: time, item: Question, repeated: z.boolean(), stands: z.boolean() }),
+    refusedWith("changed"),
+    refusedWith("already_answered"),
+    refusedWith("withdrawn"),
+    bare("unknown_ref"),
+    bare("id_reused"),
+    UnknownProject,
+    NoRight,
+    Unreachable,
+    NotSupported,
+    Failed,
+  ]),
   ask_poe: z.discriminatedUnion("status", [
     z.strictObject({ status: z.literal("sent"), request_id: requestId, message_id: text, at: time, poe_connected: z.boolean(), repeated: z.boolean() }),
     bare("unknown_request"),
@@ -280,12 +303,13 @@ export const VOICE_SCHEMAS = {
   running: { input: inputs.running, output: listed(results.running), result: results.running },
   recent: { input: inputs.recent, output: listed(results.recent), result: results.recent },
   record_answer: { input: inputs.record_answer, output: listed(results.record_answer), result: results.record_answer },
+  take_back_answer: { input: inputs.take_back_answer, output: listed(results.take_back_answer), result: results.take_back_answer },
   ask_poe: { input: inputs.ask_poe, output: listed(results.ask_poe), result: results.ask_poe },
   poe_replies: { input: inputs.poe_replies, output: listed(results.poe_replies), result: results.poe_replies },
 };
 
 /** A result's `isError`: true for everything but what was asked for. */
-export const isErrorStatus = (status: VoiceStatus): boolean => status !== "ok" && status !== "recorded" && status !== "sent";
+export const isErrorStatus = (status: VoiceStatus): boolean => status !== "ok" && status !== "recorded" && status !== "taken_back" && status !== "sent";
 
 export const resultBytes = (result: unknown): number => Buffer.byteLength(JSON.stringify(result), "utf8");
 

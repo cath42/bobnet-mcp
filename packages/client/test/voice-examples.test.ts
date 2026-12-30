@@ -47,7 +47,7 @@ describe("the voice tools' example results", () => {
     for (const e of index) {
       const result = inProgram(e);
       if ("recorded" in result) {
-        const { request_id, version, option = null, words, ...asked } = e.input as Record<string, string>;
+        const { request_id, version, replaces, option = null, words, ...asked } = e.input as Record<string, string>;
         expect(result.recorded, e.file).toMatchObject({ ...asked, option, words: words!.trim() });
         expect(Date.parse(result.undo_until) - Date.parse(result.recorded.at), e.file).toBe(24 * 3600_000);
       }
@@ -59,7 +59,7 @@ describe("the voice tools' example results", () => {
         const { item } = result;
         expect([item.project, item.ref], e.file).toEqual([e.input["project"], e.input["ref"]]);
         expect(item.answer !== null, e.file).toBe(item.state === "answered" || item.state === "done");
-        if (result.status === "changed" || result.status === "unknown_option") expect(item.state, e.file).toBe("open");
+        if (["changed", "unknown_option", "taken_back"].includes(result.status)) expect(item.state, e.file).toBe("open");
         if (result.status === "changed") expect(item.version, e.file).not.toBe(e.input["version"]);
       }
     }

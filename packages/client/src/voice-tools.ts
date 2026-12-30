@@ -211,7 +211,8 @@ const TOOLS: { [T in VoiceToolName]: Tool<T> } = {
   record_answer: {
     description:
       "Records Casper's own answer to one question, or that he did one action, on the board. Agents act on it at once. " +
-      "Call it only after he heard the exact answer read back and confirmed it.",
+      "Call it only when it is clear which question he answers and what his answer is; if it isn't, ask him first. When he corrects an answer " +
+      "recorded here in the last 24 hours, name that one in replaces.",
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     async run(deps, input) {
       const key = input.project.trim().toLowerCase();
@@ -267,7 +268,7 @@ const TOOLS: { [T in VoiceToolName]: Tool<T> } = {
       "Sends Casper's own words to poe, the agent that looks after all his projects, and returns at once; poe's reply comes later. Only for a question " +
       "or request about his projects that no other tool fits. First try waiting, question, progress, running and recent. An answer to an open " +
       "question or a finished action is never for poe: that is record_answer. Not for small talk, nor for anything outside his projects. Call it " +
-      "only after he heard his words read back and confirmed them.",
+      "only when it is clear what he wants asked; if it isn't, ask him first.",
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     async run(deps, input) {
       const { request_id, words, project, follows } = input;

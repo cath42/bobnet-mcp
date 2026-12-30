@@ -20,7 +20,7 @@
   {
     "file": "waiting.ok-cut.json",
     "tool": "waiting",
-    "case": "a question with its text and an option cut: read it with question before a read-back",
+    "case": "a question with its text and an option cut: question has it whole",
     "status": "ok",
     "isError": false,
     "input": {
@@ -684,9 +684,53 @@
     }
   },
   {
+    "file": "record_answer.recorded-correction.json",
+    "tool": "record_answer",
+    "case": "a correction, by replaces: the first answer is withdrawn and this one holds",
+    "status": "recorded",
+    "isError": false,
+    "input": {
+      "request_id": "7c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "replaces": "1c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "option": "B",
+      "words": "No, I meant the empty one."
+    }
+  },
+  {
+    "file": "record_answer.recorded-correction-action.json",
+    "tool": "record_answer",
+    "case": "a correction of what he said about an action: it stays done",
+    "status": "recorded",
+    "isError": false,
+    "input": {
+      "request_id": "bc1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "A-31",
+      "replaces": "3c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "words": "I installed it, but it did not open."
+    }
+  },
+  {
+    "file": "record_answer.recorded-repeated-replaced.json",
+    "tool": "record_answer",
+    "case": "the first request_id again after the correction: its own result, and stands is false",
+    "status": "recorded",
+    "isError": false,
+    "input": {
+      "request_id": "1c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "version": "51230",
+      "option": "A",
+      "words": "The tour, but keep it short."
+    }
+  },
+  {
     "file": "record_answer.changed-edited.json",
     "tool": "record_answer",
-    "case": "option B reads another way now: read it back again",
+    "case": "option B reads another way now: tell him what the question says",
     "status": "changed",
     "isError": true,
     "input": {
@@ -711,6 +755,21 @@
       "version": "51230",
       "option": "B",
       "words": "The empty one."
+    }
+  },
+  {
+    "file": "record_answer.changed-correction.json",
+    "tool": "record_answer",
+    "case": "a correction of an answer that he undid, or that was never recorded: the question is open",
+    "status": "changed",
+    "isError": true,
+    "input": {
+      "request_id": "7c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "replaces": "1c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "option": "B",
+      "words": "No, I meant the empty one."
     }
   },
   {
@@ -758,6 +817,36 @@
     }
   },
   {
+    "file": "record_answer.already-answered-correction-elsewhere.json",
+    "tool": "record_answer",
+    "case": "a correction after he undid that answer and answered on the dashboard: item.answer.at isn't the recorded.at of the one named",
+    "status": "already_answered",
+    "isError": true,
+    "input": {
+      "request_id": "7c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "replaces": "1c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "option": "B",
+      "words": "No, I meant the empty one."
+    }
+  },
+  {
+    "file": "record_answer.already-answered-correction-too-late.json",
+    "tool": "record_answer",
+    "case": "a correction after more than 24 hours: item.answer.at is the recorded.at of the one named, and undo_until is null",
+    "status": "already_answered",
+    "isError": true,
+    "input": {
+      "request_id": "7c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "replaces": "1c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "option": "B",
+      "words": "No, I meant the empty one."
+    }
+  },
+  {
     "file": "record_answer.withdrawn.json",
     "tool": "record_answer",
     "case": "nobody needs the answer any more",
@@ -794,7 +883,7 @@
     "status": "unknown_ref",
     "isError": true,
     "input": {
-      "request_id": "7c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "request_id": "ac1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
       "project": "helix",
       "ref": "Q-999",
       "version": "51230",
@@ -920,6 +1009,274 @@
       "version": "51230",
       "option": "A",
       "words": "The tour, but keep it short."
+    }
+  },
+  {
+    "file": "record_answer.failed-version-and-replaces.json",
+    "tool": "record_answer",
+    "case": "version and replaces both",
+    "status": "failed",
+    "isError": true,
+    "input": {
+      "request_id": "8c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "version": "51230",
+      "replaces": "1c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "option": "B",
+      "words": "No, I meant the empty one."
+    }
+  },
+  {
+    "file": "record_answer.failed-neither.json",
+    "tool": "record_answer",
+    "case": "neither version nor replaces",
+    "status": "failed",
+    "isError": true,
+    "input": {
+      "request_id": "8c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "option": "B",
+      "words": "No, I meant the empty one."
+    }
+  },
+  {
+    "file": "take_back_answer.taken-back.json",
+    "tool": "take_back_answer",
+    "case": "his answer is withdrawn and the question is open again; item.version is what a new answer needs",
+    "status": "taken_back",
+    "isError": false,
+    "input": {
+      "request_id": "dc1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "takes_back": "1c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "words": "No, forget it."
+    }
+  },
+  {
+    "file": "take_back_answer.taken-back-action.json",
+    "tool": "take_back_answer",
+    "case": "an action that he said he did: it is open again",
+    "status": "taken_back",
+    "isError": false,
+    "input": {
+      "request_id": "ec1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "A-31",
+      "takes_back": "3c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "words": "No, I haven't done it."
+    }
+  },
+  {
+    "file": "take_back_answer.taken-back-repeated.json",
+    "tool": "take_back_answer",
+    "case": "the same request_id again: the first result, and nothing new is written",
+    "status": "taken_back",
+    "isError": false,
+    "input": {
+      "request_id": "dc1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "takes_back": "1c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "words": "No, forget it."
+    }
+  },
+  {
+    "file": "take_back_answer.taken-back-repeated-answered.json",
+    "tool": "take_back_answer",
+    "case": "the same request_id after the question was answered again: item is as it was then, and stands is false",
+    "status": "taken_back",
+    "isError": false,
+    "input": {
+      "request_id": "dc1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "takes_back": "1c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "words": "No, forget it."
+    }
+  },
+  {
+    "file": "take_back_answer.changed.json",
+    "tool": "take_back_answer",
+    "case": "no answer stands: he undid it already, or it was never recorded; that id can't record any more",
+    "status": "changed",
+    "isError": true,
+    "input": {
+      "request_id": "dc1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "takes_back": "1c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "words": "No, forget it."
+    }
+  },
+  {
+    "file": "take_back_answer.already-answered-elsewhere.json",
+    "tool": "take_back_answer",
+    "case": "another answer stands: item.answer.at isn't the recorded.at of the one named",
+    "status": "already_answered",
+    "isError": true,
+    "input": {
+      "request_id": "dc1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "takes_back": "1c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "words": "No, forget it."
+    }
+  },
+  {
+    "file": "take_back_answer.already-answered-too-late.json",
+    "tool": "take_back_answer",
+    "case": "more than 24 hours old: item.answer.at is the recorded.at of the one named, and undo_until is null",
+    "status": "already_answered",
+    "isError": true,
+    "input": {
+      "request_id": "dc1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "takes_back": "1c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "words": "No, forget it."
+    }
+  },
+  {
+    "file": "take_back_answer.withdrawn.json",
+    "tool": "take_back_answer",
+    "case": "nobody needs an answer any more",
+    "status": "withdrawn",
+    "isError": true,
+    "input": {
+      "request_id": "dc1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-398",
+      "takes_back": "5c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "words": "No, forget it."
+    }
+  },
+  {
+    "file": "take_back_answer.unknown-ref.json",
+    "tool": "take_back_answer",
+    "case": "no such question in that project",
+    "status": "unknown_ref",
+    "isError": true,
+    "input": {
+      "request_id": "dc1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-999",
+      "takes_back": "1c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "words": "No, forget it."
+    }
+  },
+  {
+    "file": "take_back_answer.id-reused.json",
+    "tool": "take_back_answer",
+    "case": "that request_id was used for something else, a record_answer's among them",
+    "status": "id_reused",
+    "isError": true,
+    "input": {
+      "request_id": "1c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "takes_back": "1c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "words": "No, forget it."
+    }
+  },
+  {
+    "file": "take_back_answer.unknown-project.json",
+    "tool": "take_back_answer",
+    "case": "no project by that key, or one that Guppy may not read: the same result",
+    "status": "unknown_project",
+    "isError": true,
+    "input": {
+      "request_id": "dc1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "land",
+      "ref": "Q-412",
+      "takes_back": "1c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "words": "No, forget it."
+    }
+  },
+  {
+    "file": "take_back_answer.no-right.json",
+    "tool": "take_back_answer",
+    "case": "the right to answer was taken away: the answer still stands",
+    "status": "no_right",
+    "isError": true,
+    "input": {
+      "request_id": "dc1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "takes_back": "1c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "words": "No, forget it."
+    }
+  },
+  {
+    "file": "take_back_answer.unreachable-offline.json",
+    "tool": "take_back_answer",
+    "case": "no connection, or no answer in 8 s; it may have been done",
+    "status": "unreachable",
+    "isError": true,
+    "input": {
+      "request_id": "dc1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "takes_back": "1c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "words": "No, forget it."
+    }
+  },
+  {
+    "file": "take_back_answer.unreachable-name-taken.json",
+    "tool": "take_back_answer",
+    "case": "another program is on BobNet under the name",
+    "status": "unreachable",
+    "isError": true,
+    "input": {
+      "request_id": "dc1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "takes_back": "1c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "words": "No, forget it."
+    }
+  },
+  {
+    "file": "take_back_answer.unreachable-settings.json",
+    "tool": "take_back_answer",
+    "case": "the settings or the credential can't be read; not tried again before a restart",
+    "status": "unreachable",
+    "isError": true,
+    "input": {
+      "request_id": "dc1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "takes_back": "1c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "words": "No, forget it."
+    }
+  },
+  {
+    "file": "take_back_answer.not-supported.json",
+    "tool": "take_back_answer",
+    "case": "the broker is older than the tools",
+    "status": "not_supported",
+    "isError": true,
+    "input": {
+      "request_id": "dc1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "takes_back": "1c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "words": "No, forget it."
+    }
+  },
+  {
+    "file": "take_back_answer.failed.json",
+    "tool": "take_back_answer",
+    "case": "anything else",
+    "status": "failed",
+    "isError": true,
+    "input": {
+      "request_id": "dc1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "project": "helix",
+      "ref": "Q-412",
+      "takes_back": "1c1f0f52-7a43-4a86-9b1e-5d2f6f3f0a10",
+      "words": "No, forget it."
     }
   },
   {

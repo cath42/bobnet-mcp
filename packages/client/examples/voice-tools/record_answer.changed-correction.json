@@ -1,0 +1,36 @@
+{
+  "status": "changed",
+  "message": "Q-412 is open: there is no answer to replace.",
+  "item": {
+    "project": "helix",
+    "project_name": "Helix",
+    "ref": "Q-412",
+    "kind": "question",
+    "version": "51360",
+    "state": "open",
+    "text": "Which start page should new users see?",
+    "context": "Three of five testers left the empty dashboard within a minute. All five finished the tour, but two said that it was long.",
+    "options": [
+      {
+        "key": "A",
+        "text": "The guided tour",
+        "recommended": true
+      },
+      {
+        "key": "B",
+        "text": "The empty dashboard",
+        "recommended": false
+      }
+    ],
+    "asked_by": "Bob@mbp-1",
+    "asked_at": "2026-12-28T17:02:00.000Z",
+    "age": "4 h",
+    "holds": [
+      "LAND-311",
+      "session LAND-311 build 2"
+    ],
+    "holds_work": true,
+    "urgent": false,
+    "answer": null
+  }
+}
