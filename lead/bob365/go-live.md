@@ -19,12 +19,14 @@ that one command himself, or says what to do.
 | Step | When (CST) | Result |
 |---|---|---|
 | 0 | 2026-12-30 07:54 | Holds. Last night's backup (c1029b8) in a local broker of 0726c7c, then v2's on the same state, then 0726c7c's again: both exports are the same as before but for the two new fields, 56 rules all `answers: false`. No `guppy-tools` seen; live is still ec87601a; `release:check`: the pin is npm's latest |
+| 1 | 2026-12-30 08:20 | Live: c05cd964-8be9-456f-a417-81c4c1fdf031, from 3974199 (the reviewed code; after it only the version changed). Every rule on bobnet has `answers: false`, Q-48 reads as before, both supervisors, poe and guppy stayed connected. The look at the dashboard: asked poe |
+| 2 | 2026-12-30 | The version commit is landed, 83e2b01. The tag waits for the look at the dashboard |
 
 ## What is live now, and what comes
 
 | | Now | After |
 |---|---|---|
-| Broker | version `ec87601a-379b-4c92-b865-13c86f93f209`, from 0726c7c, 2026-12-27 18:46 CST | v2 with BOB-365 |
+| Broker | (until 08:20) version `ec87601a-379b-4c92-b865-13c86f93f209`, from 0726c7c, 2026-12-27 18:46 CST | v2 with BOB-365 |
 | mbp-1 | 2.0.0-rc.73 | 2.0.0-rc.74 |
 | ubu1 | 2.0.0-rc.73 | stays: it doesn't run Guppy. It gets rc.74 or the next one when poe likes |
 | Rule for `guppy-tools` | none | read and answer, mbp-1 only |
