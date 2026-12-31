@@ -1,0 +1,43 @@
+/* Where poe is, and the flip (BOB-456). To go into style.css, after the week. Every value is tokens.css's. */
+
+/* Quiet: one line at the foot of the Overview's band. */
+.poe-l { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 2px var(--s3); margin-top: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--band-line); }
+.poe-t { min-width: 0; font: var(--t-small); color: var(--on-band-2); } .poe-t > b { display: block; font: var(--t-strong); color: var(--on-band); }
+.poe-t > .nb + .nb::before { content: "· "; } .poe-t a { position: relative; font-weight: 600; } .poe-t a::after { content: ""; position: absolute; inset: -13px -6px; } .poe-t a .i { width: 15px; height: 15px; vertical-align: -3px; }
+.poe-l > .poe-no { grid-column: 2 / -1; color: var(--on-band-2); } .poe-l > .btns { grid-column: 3; }
+.poe-l > .btns.two { grid-column: 2 / -1; margin-top: var(--s2); }
+.poe-l .btns { display: flex; flex-wrap: wrap; gap: var(--s2); }
+@media (min-width: 760px) { .poe-l > .btns.two { grid-column: 3; margin: 0; } .poe-t > b { display: inline; margin-right: var(--s3); } }
+
+/* A card in its place: a flip runs or has just ended, or no poe is up. */
+.poe-c { min-width: 0; border-radius: var(--r-l); background: var(--surface); box-shadow: var(--e2); overflow: hidden; }
+.poe-h { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 var(--s3); padding: var(--s4) var(--s4) 0; }
+.poe-h h2 { font: 700 var(--z-dialog)/1.2 var(--font); letter-spacing: -.015em; } .poe-h p { grid-column: 2; margin: 2px 0 0; font: var(--t-small); color: var(--muted); }
+.poe-b { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); padding: var(--s3) var(--s4) var(--s4); overflow-wrap: anywhere; } .poe-b > p { margin: 0; max-width: 72ch; text-wrap: pretty; }
+/* Loud: its head is filled. Only while no poe is up. */
+.poe-c.loud > .poe-h { padding-bottom: var(--s3); background: var(--bad-solid); color: var(--on-fill); } .poe-c.loud > .poe-h :is(h2, p) { color: inherit; } .poe-c.loud > .poe-h .mk { background: var(--on-fill); color: var(--bad-solid); }
+.poe-c.loud > .poe-b { padding-top: var(--s4); } .poe-b .why { font: var(--t-strong); }
+:root { --bad-solid: #b92a26; }
+
+/* The ways on: a button for each machine that can take poe, a line for one that can't. */
+.poe-w { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; } .poe-w > :is(button, .btn) { min-height: 48px; }
+.poe-no { display: flex; gap: var(--s2); align-items: flex-start; font: var(--t-small); color: var(--muted); min-width: 0; } .poe-no > .i { width: 17px; height: 17px; margin-top: 1px; } .poe-no > span { min-width: 0; overflow-wrap: anywhere; }
+.poe-w > .poe-no { flex: 1 0 100%; padding: 10px 12px; border-radius: var(--r-m); background: var(--sunk); }
+@media (max-width: 479px) { .poe-w > :is(button, .btn) { flex: 1 1 auto; } }
+
+/* What he must know of the old one: it couldn't be stopped, or not all was saved. */
+.poe-a { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; padding: var(--s3); border-radius: var(--r-m); background: var(--you-tint); color: var(--text); font: var(--t-body); } .poe-a > .mk { margin-top: 1px; } .poe-a > :not(.mk) { grid-column: 2; margin: 0; } .poe-a b { color: var(--you); }
+.poe-q { margin: 0; padding-left: 12px; border-left: 3px solid var(--line-2); }
+
+/* The steps of a flip. */
+.poe-s { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); } .poe-s > li { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 0 var(--s3); align-items: center; font: var(--t-body); color: var(--muted); }
+.poe-s > li > p { grid-column: 2; margin: 0; font: var(--t-small); color: var(--muted); } .poe-s > li[data-st="now"] > b { font: var(--t-strong); color: var(--text); } .poe-s > li > b { font: var(--t-body); } .poe-s > li[data-st="done"] > b { color: var(--text); }
+.poe-s > li:not(:last-child)::after { content: ""; position: absolute; left: 13px; top: 31px; bottom: calc(-1 * var(--s3) + 3px); width: 2px; background: var(--line); } .poe-s > li[data-st="done"]:not(:last-child)::after { background: var(--done-fill); }
+.poe-k { padding: var(--s3); border-radius: var(--r-m); background: var(--sunk); font: var(--t-small); } .poe-k b { color: var(--text); font-weight: 650; }
+@media (min-width: 760px) {
+  .poe-h, .poe-b { padding-inline: var(--s5); }
+  .poe-s { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--s5); } .poe-s > li { align-content: start; } .poe-s > li:not(:last-child)::after { left: 34px; right: calc(-1 * var(--s5) + 6px); top: 13px; bottom: auto; width: auto; height: 2px; z-index: 0; } .poe-s > li { grid-template-rows: 28px auto auto; } .poe-s > li > b { grid-column: 1 / -1; margin-top: 6px; } .poe-s > li > p { grid-column: 1 / -1; }
+}
+
+/* The question: each line with its icon. */
+dialog .poe-i { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 0 var(--s3); } dialog .poe-i > .i { color: var(--muted); margin-top: 1px; }

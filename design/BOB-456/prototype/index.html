@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#0a262d" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0c2329" media="(prefers-color-scheme: dark)">
+  <title>BobNet prototype: flip poe</title>
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="components.css">
+  <link rel="stylesheet" href="poe.css">
+  <link rel="stylesheet" href="switcher.css">
+  <script type="module" src="page.js"></script>
+</head>
+<body>
+  <header>
+    <h1><a href="#overview">BobNet</a></h1>
+    <nav id="tabs" class="menu" aria-label="Menu">
+      <a href="#overview" aria-current="page">Overview</a>
+      <a href="#agents">Agents</a>
+      <a href="#needs">Needs you <span class="count">3</span></a>
+      <a href="#usage">Usage</a>
+    </nav>
+    <button type="button" class="capture-btn" id="capture-open">Capture</button>
+    <a id="conn" class="conn" href="#laptops" data-state="live">live</a>
+  </header>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <main id="view" class="wide"></main>
+  <dialog id="confirm" aria-labelledby="confirm-h" aria-describedby="confirm-d"></dialog>
+  <div id="switch" class="sw" role="group" aria-label="Prototype: the states"></div>
+</body>
+</html>
