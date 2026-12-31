@@ -7,7 +7,9 @@ do the same from either one.
 
 **Reused:** leads, dashboard actions with Casper's verified sign-in, the request and reply path between supervisors, Remote Control, session resume, the config operation. **New:** one record with its flip, one operation (`tool`), one rule for a cut-off machine.
 
-## Proposed cuts, for Mario to rule on
+## The cuts
+
+Mario ruled on 2026-12-31: 1, 2 and 3 yes, and criterion 3 read narrowly; both additions stay. Cut 4 waits for poe's word on whether it needs a connector.
 
 | # | Cut | What it would cost | Why |
 |---|---|---|---|
@@ -89,7 +91,7 @@ Each lands and is reviewed alone. The sizes are hours of an agent's session, est
 |---|---|---|---|---|
 | 1 | **The record and the flip:** the `POE` setting, both tables, the frames, the stages with their limits on the alarm, who may register as poe | protocol, broker | Deploy, **migration** | 2.5 |
 | 2 | **poe's address:** any laptop's `poe` to the live one, the queue moves with it, Guppy's reply, Casper's answers and the board's notices straight to poe | protocol, broker, supervisor (tells poe no second time) | Deploy, release | 2 |
-| 3 | **The supervisor runs poe:** `follow_poe`, the full tools for that lead, the check, start and stop, the brief, `up` and `down`, back after a restart, acks once taken, left out of idle | protocol, client, supervisor | Release | 4 |
+| 3 | **The supervisor runs poe:** `follow_poe`, the full tools for that lead, the check, start and stop, the brief, `up` and `down`, back after a restart, acks once taken, left out of idle, the time of poe's newest pushed state in its reports | protocol, client, supervisor | Release | 4 |
 | 4 | **Cut off:** the 2 minutes, the hook, the interrupt, the end on return | client, supervisor | Release | 1.5 |
 | 5 | **The `tool` operation:** `laptop` on every tool, answers in parts, terms and audit, leads from afar, `policy.yaml`, context size, http only reads | protocol, supervisor | Release | 3.5 |
 | 6 | **Two real supervisors on one Mac:** the local tests of the table, and the rehearsal's script | supervisor (tests) | | 2 |

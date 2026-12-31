@@ -72,10 +72,16 @@ poe: {
 }
 ```
 
-- `machines` are the ones that may ever have poe: mbp-1 and ubu2. ubu1 isn't in it. `can` false with `why` ("poe isn't set up here"): show it, no tap.
+- `live` stays as it was through `checking`, `saving` and `waiting`, and moves to the new machine at `starting`. So before that, it tells whether there is an old poe to stop.
+- `live.is` is `starting` only while a flip runs. After `start_failed` and `not_up` it is `down`, after `lost` it is `unreachable`; back after a restart is `returning`.
+- `live.why` is a finished sentence, as `flip.reason` is.
+- `live.state_at` is the time of poe's newest pushed state, as its supervisor last reported it. It stays while the machine is `unreachable`, for the confirmation; null if never reported. `flip.state_at` is what the new poe really read, and may be a little newer.
+- `machines` are the ones that may ever have poe: mbp-1 and ubu2. ubu1 isn't in it. `can` says whether poe is set up there, as last known, and `online`
+  whether it is connected: they are apart, and either one false means no tap. `why` is a finished sentence for what stands in the way, setup first; null when nothing does.
 - `machines[].projects` are the board projects that run there. While that machine is off they stand still, wherever poe is. Worth a line in the confirmation.
 - `remote_url` opens poe's session in the Claude app. A new poe is a new session, so the old link is dead after a flip.
-- mbp-1 offline: it may be asleep or off. **After a restart it is back only once somebody signs in on it** (its supervisor starts at sign-in). Say it there.
+- mbp-1 offline: it may be asleep or off. **After a restart it is back only once somebody signs in on it** (its supervisor starts at sign-in). The broker puts that sentence into `machines[].why` of a Mac that is offline, by the
+  platform its supervisor reported, so the page needs no machine's name.
 
 ## Write
 
