@@ -1,4 +1,7 @@
-# R11 "MCP for Guppy": built and live, waits for Casper's approval (2026-12-31)
+# R11 "MCP for Guppy": approved by Casper and closed (2026-12-31)
+
+> **Approved** on Q-50, option A, with his words in R11's goal on the board. What this page says below about uses still to be seen (BOB-469), the
+> 24-hour window and any date is overtaken by them: uses aren't tracked, he reports bugs; the window goes (BOB-470); the board's order is the plan.
 
 Its one feature, BOB-365, is Done (68 of 68 criteria) and live since 30 December. Open it:
 https://bobnet-broker.casper-cth.workers.dev/#feature/bobnet/BOB-365
