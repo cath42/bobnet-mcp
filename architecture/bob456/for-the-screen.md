@@ -15,7 +15,7 @@ Toad. The states are firm, the wording is yours. Why it is so: ADR 0024. "Machin
 | `live.is` | Means | What he can do |
 |---|---|---|
 | (`live` is null) | Never flipped yet: poe is still the session that he started by hand | Start poe on a machine |
-| `up` | Running, its machine connected | Flip, or start again on the same machine (it saves first) |
+| `up` | Running, its machine connected. `why` is null, or names a usage limit that it waits for | Flip, or start again on the same machine (it saves first) |
 | `starting` | A flip is starting it | Wait |
 | `returning` | Its supervisor restarted (an upgrade, a reboot) and is bringing the same poe back by itself | Wait, or flip |
 | `down` | Its machine is connected, poe isn't running. `why`: it crashed, was stopped on the dashboard, or didn't start | Start again there, or flip |
@@ -27,7 +27,7 @@ Toad. The states are firm, the wording is yours. Why it is so: ADR 0024. "Machin
 |---|---|---|---|
 | `checking` | The new machine checks his sign-in and whether it can run poe. The old poe works on | 20 s | |
 | `saving` | The old poe commits, pushes and stops. Messages to poe wait from here on | 2 min 30 s | |
-| `waiting` | Instead of `saving`: the old machine can't be reached. BobNet waits until its poe can do nothing any more | 2 min 30 s, 0 if it has been away longer | `waits_until` |
+| `waiting` | Instead of `saving`, or 10 s after it began: the old machine can't be reached or doesn't answer. BobNet waits until its poe can do nothing any more. It stays `waiting` if that machine comes back meanwhile | 2 min 30 s; less, down to 0, only if BobNet saw it leave. Count to `waits_until` | `waits_until` |
 | `starting` | The new poe starts and reads its state | to `ends_by` | `old`, `state_at` when known |
 | `done` | poe said that it is live | | `line`, its own words |
 | `failed` | See below | | `code`, `reason`, `poe_left` |
@@ -46,11 +46,10 @@ poe is up.** That second one is the loud one (criterion 6).
 | `offline` | true | ubu2's supervisor isn't connected, last seen 09:12 |
 | `no_answer` | true | ubu2 didn't answer in 20 s |
 | `not_verified` | true | Your sign-in couldn't be verified on ubu2: reload the page |
-| `cannot_run` | true | ubu2 has no poe role; its folder is missing; a usage limit holds until 15:00; its supervisor is restarting |
+| `cannot_run` | true | ubu2 has no poe role; its folder is missing; its BobNet release is too old; its supervisor is restarting |
 | `by_hand` | true | A poe that was started by hand still runs on mbp-1: end it there first (only before the first flip) |
-| `start_failed` | false | poe ended while starting: not signed in to Claude on ubu2 |
-| `not_up` | false | poe didn't say that it is live within 5 minutes. It may still come; if it does, the flip becomes `done` |
-| `lost` | false | ubu2 went offline while poe was starting |
+| `start_failed` | false | poe ended while starting: not signed in to Claude on ubu2; a usage limit holds until 15:00 |
+| `not_up` | false | poe didn't say that it is live within 5 minutes; ubu2 went offline while poe was starting. It may still come; if it does, the flip becomes `done` |
 
 With `poe_left` true because the old machine was off all along, `live.is` still says `unreachable`: then nothing was stopped, but no poe is up either. **So take the
 loudness from `live.is`, not from `poe_left` alone.**
@@ -73,7 +72,7 @@ poe: {
 ```
 
 - `live` stays as it was through `checking`, `saving` and `waiting`, and moves to the new machine at `starting`. So before that, it tells whether there is an old poe to stop.
-- `live.is` is `starting` only while a flip runs. After `start_failed` and `not_up` it is `down`, after `lost` it is `unreachable`; back after a restart is `returning`.
+- `live.is` is `starting` only while a flip runs. After `start_failed` and `not_up` it is `down`, or `unreachable` if that machine is offline; back after a restart is `returning`.
 - `live.why` is a finished sentence, as `flip.reason` is.
 - `live.state_at` is the time of poe's newest pushed state, as its supervisor last reported it. It stays while the machine is `unreachable`, for the confirmation; null if never reported. `flip.state_at` is what the new poe really read, and may be a little newer.
 - `machines` are the ones that may ever have poe: mbp-1 and ubu2. ubu1 isn't in it. `can` says whether poe is set up there, as last known, and `online`
