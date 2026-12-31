@@ -1,8 +1,10 @@
 # 14. Flip poe between machines (BOB-456)
 
-**State:** Draft, approved. Release R13 "R4.3 Flip poe between machines": Casper approved its scope and
-place on 2026-12-28 (Q-46, below) and said to continue on 2026-12-31 (Q-50). Design session 1 is open. The
-criteria live on the board (BOB-456).
+**State:** Ready, approved, designed. Release R13 "R4.3 Flip poe between machines": Casper approved its
+scope and place on 2026-12-28 (Q-46, below) and said to continue on 2026-12-31 (Q-50). The criteria live
+on the board (BOB-456). Design: ADR 0024, `architecture/bob456/design.md` and `design/BOB-456/spec.md`.
+Tasks: BOB-471 to BOB-476 (slices 1 to 6, Ready), BOB-477 (dashboard, Draft until Casper's verdict on the
+prototype), BOB-478 (going live), BOB-479 (rehearsal, needs ubu2).
 
 ## Casper's answers (2026-12-28, about 22:30 CST, to poe; recorded verbatim on the board by Mario)
 
@@ -74,28 +76,27 @@ limits.
 - say which projects stand still, and start nothing for them;
 - say how old its state is, if mbp-1 went down before it had saved.
 
-## Open points for the design (Toad; Daisy for the screen)
+## The open points, as ADR 0024 answers them
 
-1. **Which poe is live, and who keeps that.** A mbp-1 that runs but is cut off from BobNet can't be told.
-   What may its poe still do there?
-2. **Security: how the other machines know** that it is poe, and the live one, whatever machine it runs
-   on, and what a stolen or broken-into ubu2 could do. Whether poe on ubu2 has poe's rights is settled
-   (Q-47): it has. The design brings Casper only a real security choice, never rights per machine.
-3. **poe's address.** Leads write to `poe@mbp-1`; poe's admin rule on the board is bound to mbp-1; and
-   Guppy's requests go to `poe@mbp-1` by a broker setting that changes only with a deploy (ADR 0023 §9).
-4. **Work the old poe started.** ADR 0007 §8 has no takeover: a worker answers only to the supervisor that
-   started it. The new poe needs it (part of BOB-334).
-5. **Starting a lead remotely** in the present request form (BOB-349).
-6. **Hand edits.** The rights to change config and to upgrade can be granted only by hand on each machine
-   (ADR 0021). List Casper's edits early, so that they are done before the rehearsal.
-7. **How poe starts.** On mbp-1 today poe is a session started by hand, not by the supervisor. What
-   happens to poe when its own supervisor restarts or is upgraded?
-8. **After a reboot of mbp-1,** does its supervisor start before someone signs in? (Not checked.) If not,
-   the answer is a flip to ubu2, and the screen should say so.
-9. **The tap's proof on ubu2:** its supervisor must accept Casper's dashboard actions (ADR 0003).
-10. **What poe keeps only on mbp-1** today (handoffs, its own memory, scratch), and where each goes.
+1. **Which poe is live:** the broker keeps one record (§1); a poe cut off for 2 minutes can only read, and
+   the broker waits 2 minutes 30 s before it names another (§4).
+2. **Security:** a machine with `follow_poe: true` takes orders only from the supervisor the record names,
+   with its term (§6); a broken-into ubu2 has all poe's rights only while poe is live on it, and a flip
+   away ends that (Consequences).
+3. **poe's address:** every message to the name `poe`, at any machine, reaches the live one, and the board's
+   rule becomes `poe` on any laptop (§5).
+4. **Work the old poe started:** the live poe is every machine's own orchestrator, so no takeover is needed
+   (§6); work started the old way before the first flip is let end first.
+5. **Starting a lead remotely:** the same operation between supervisors starts leads (§6).
+6. **Hand edits:** `follow_poe` is set only by hand (§6); Casper's list is in `design.md`, "By hand: Casper".
+7. **How poe starts:** the supervisor runs it as a lead and starts it again after its own restart (§2, §7).
+8. **After a reboot of mbp-1:** its supervisor starts only when Casper signs in; until then, flip to ubu2,
+   and the screen says so (§8).
+9. **The tap's proof on ubu2:** its supervisor verifies the tap before anything stops (§3).
+10. **What poe kept only on mbp-1:** its memory moves into git and it works from git and the board (`design.md`,
+    "By hand: poe"; §6 for another machine's work).
 
-BOB-334, BOB-349 and BOB-354 (tell poe after a crash) touch this; the design says which it takes in.
+Taken in: BOB-334 and BOB-349, whole (BOB-475). BOB-354 was already built.
 
 ## What comes before what
 
