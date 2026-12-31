@@ -1,6 +1,6 @@
 /* Only the prototype's: the bar that steps through the states. Not to be built. */
-.sw { position: fixed; z-index: 30; inset: auto 0 0; display: grid; grid-template-columns: 52px minmax(0, 1fr) 52px; gap: 8px; align-items: center; padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px)); background: #3b1d6e; color: #fff; }
-.sw button { padding: 0; min-height: 44px; background: rgb(255 255 255 / .16); color: #fff; box-shadow: none; } .sw button:hover { background: rgb(255 255 255 / .28); }
-.sw select { min-height: 44px; padding-block: 6px; background-color: #fff; color: #1d1038; text-align: center; text-align-last: center; font-weight: 600; background-image: linear-gradient(45deg, transparent 50%, #1d1038 50%), linear-gradient(-45deg, transparent 50%, #1d1038 50%); }
+.proto-bar { position: fixed; z-index: 30; inset: auto 0 0; display: grid; grid-template-columns: 52px minmax(0, 1fr) 52px; gap: 8px; align-items: center; padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px)); background: #3b1d6e; color: #fff; }
+.proto-bar button { padding: 0; min-height: 44px; background: rgb(255 255 255 / .16); color: #fff; box-shadow: none; } .proto-bar button:hover { background: rgb(255 255 255 / .28); }
+.proto-bar select { min-height: 44px; padding-block: 6px; background-color: #fff; color: #1d1038; text-align: center; text-align-last: center; font-weight: 600; background-image: linear-gradient(45deg, transparent 50%, #1d1038 50%), linear-gradient(-45deg, transparent 50%, #1d1038 50%); }
 main { padding-bottom: 150px; } .toast { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
-@media (min-width: 760px) { .sw { inset: auto auto 16px 50%; translate: -50% 0; width: 520px; border-radius: 14px; padding: 8px; } .toast { bottom: 90px; } }
+@media (min-width: 760px) { .proto-bar { inset: auto auto 16px 50%; translate: -50% 0; width: 520px; border-radius: 14px; padding: 8px; } .toast { bottom: 90px; } }

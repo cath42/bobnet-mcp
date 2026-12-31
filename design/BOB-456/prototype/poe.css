@@ -3,12 +3,14 @@
 /* Quiet: one line at the foot of the Overview's band. */
 .poe-l { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 2px var(--s3); margin-top: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--band-line); }
 .poe-t { min-width: 0; font: var(--t-small); color: var(--on-band-2); } .poe-t > b { display: block; font: var(--t-strong); color: var(--on-band); }
-.poe-t > .nb + .nb::before { content: "· "; } .poe-t a { position: relative; font-weight: 600; } .poe-t a::after { content: ""; position: absolute; inset: -13px -6px; } .poe-t a .i { width: 15px; height: 15px; vertical-align: -3px; }
+.poe-t > .nb { display: block; }
+/* The link in a line of text: 44 px to tap, its arrow on the line. */
+.poe-in { position: relative; font-weight: 600; white-space: nowrap; } .poe-in::after { content: ""; position: absolute; inset: -14px -6px; } .poe-in > .i { display: inline-block; width: 15px; height: 15px; margin-left: 4px; vertical-align: -2px; }
 .poe-t > .poe-y { margin: 2px 0 0; color: var(--ob-you); }
 .poe-l > .poe-no { grid-column: 2 / -1; color: var(--on-band-2); } .poe-l > .btns { grid-column: 3; }
-.poe-l > .btns.two { grid-column: 2 / -1; margin-top: var(--s2); }
+.poe-l > .btns.two { grid-column: 2 / -1; margin-top: var(--s2); } .poe-l > .btns + .poe-no { margin-top: var(--s2); }
 .poe-l .btns { display: flex; flex-wrap: wrap; gap: var(--s2); }
-@media (min-width: 760px) { .poe-l > .btns.two { grid-column: 3; margin: 0; } .poe-t > b { display: inline; margin-right: var(--s3); } }
+@media (min-width: 760px) { .poe-l > .btns.two { grid-column: 3; margin: 0; } .poe-t > b { display: inline; margin-right: var(--s3); } .poe-t > .nb { display: inline; } .poe-t > .nb + .nb::before { content: "· "; } }
 
 /* A card in its place: a flip runs or has just ended, or no poe is up. */
 .poe-c { min-width: 0; border-radius: var(--r-l); background: var(--surface); box-shadow: var(--e2); overflow: hidden; }
@@ -22,7 +24,7 @@
 
 /* The ways on: a button for each machine that can take poe, a line for one that can't. */
 .poe-w { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; } .poe-w > :is(button, .btn) { min-height: 48px; }
-.poe-no { display: flex; gap: var(--s2); align-items: flex-start; font: var(--t-small); color: var(--muted); min-width: 0; } .poe-no > .i { width: 17px; height: 17px; margin-top: 1px; } .poe-no > span { min-width: 0; overflow-wrap: anywhere; }
+.poe-no { margin: 0; display: flex; gap: var(--s2); align-items: flex-start; font: var(--t-small); color: var(--muted); min-width: 0; } .poe-no > .i { width: 17px; height: 17px; margin-top: 1px; } .poe-no > span { min-width: 0; overflow-wrap: anywhere; }
 .poe-w > .poe-no { flex: 1 0 100%; padding: 10px 12px; border-radius: var(--r-m); background: var(--sunk); }
 @media (max-width: 479px) { .poe-w > :is(button, .btn) { flex: 1 1 auto; } }
 

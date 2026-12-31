@@ -58,7 +58,7 @@ export function poeOn({ h, ui, clock, WD, ask, sending = () => false }) {
     const ms = poe.machines.filter(only), can = ms.filter(able).sort((a, b) => (b.laptop === first) - (a.laptop === first));
     return h("div", { class: "poe-w" }, extra, can.map((m, i) => go(poe, m.laptop, i || extra ? "" : "primary")), ms.filter((m) => !able(m)).map((m) => cannot(m, now)));
   }
-  const inClaude = (url, cls = null, words = "Open in Claude") => h("a", { class: cls, "data-fk": "poe/claude", href: url, target: "_blank", rel: "noopener" }, words, cls ? null : "\u00a0", ui.icon("out"));
+  const inClaude = (url, cls = null, words = "Open in Claude") => h("a", { class: cls ?? "poe-in", "data-fk": "poe/claude", href: url, target: "_blank", rel: "noopener" }, words, ui.icon("out"));
 
   // ---------- quiet: the line in the band ----------
 
@@ -73,7 +73,7 @@ export function poeOn({ h, ui, clock, WD, ask, sending = () => false }) {
       [h("div", { class: "btns two" }, machines.filter(able).map((m) => go(poe, m.laptop))), machines.filter((m) => !able(m)).map((m) => cannot(m, now))]);
     const other = machines.find((m) => m.laptop !== live.laptop), here = it(poe, live.laptop);
     // Nothing else to flip to: then the one tap is starting it again where it is.
-    const act = [other && able(other) ? h("div", { class: "btns" }, go(poe, other.laptop)) : what === "up" && here && able(here) ? h("div", { class: "btns" }, go(poe, here.laptop)) : null, other && !able(other) ? cannot(other, now) : null];
+    const act = [other && able(other) ? h("div", { class: "btns" }, go(poe, other.laptop)) : what === "up" && here && able(here) ? h("div", { class: "btns two" }, go(poe, here.laptop)) : null, other && !able(other) ? cannot(other, now) : null];
     if (what === "blink") return row("other", `${live.laptop} doesn’t answer`, `for ${lengthOf(since(live.since_contact, now))}; poe is on it`, act);
     if (what === "back") return row("other", `poe is coming back on ${live.laptop}`, `by itself, since ${when(live.since, now)}`, act);
     return row(live.why ? "slot" : "running", `poe is up on ${live.laptop}`, [h("span", { class: "nb" }, `since ${when(live.since, now)}`), " ", live.remote_url ? h("span", { class: "nb" }, inClaude(live.remote_url)) : null, live.why ? h("p", { class: "poe-y" }, live.why) : null], act);
