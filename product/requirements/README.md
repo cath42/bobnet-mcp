@@ -4,6 +4,15 @@ What BobNet must do, one file per capability: who needs it, the criteria and the
 what must not break. Peach owns these; Casper decides what BobNet is for, its release scope and
 the order of releases.
 
+## Standing rules
+
+- **The board's order is the plan: no calendar dates as plans or deadlines.** Casper (Q-50, 2026-12-31):
+  "the date is irrelevant, its just prioritization dont start using dates to plan work, they will most
+  certainly change".
+- **Use cases aren't tracked; Casper reports bugs** (a report becomes a board bug). Casper (Q-50,
+  2026-12-31): "no need to check off any use cases, as I said before, I will start using it and report back
+  bugs, no need to invent use cases and track them".
+
 ## The central backlog system
 
 **Agreed by Casper, 2026-11-13** ("yes"), capabilities 1–4 and 6–9 for release 1. Start a session
@@ -50,7 +59,7 @@ has the largest board (~700 task files, 3 releases, ~29 features). Picard's writ
 | 11 | One orchestrator across laptops (BOB-44) | [remote-orchestration.md](remote-orchestration.md) | Draft, questions with Casper |
 | 12 | The dashboard, use case first (BOB-121) | [dashboard-redesign.md](dashboard-redesign.md) | Agreed (Q-13), build waves in [../bob121-waves.md](../bob121-waves.md) |
 | 13 | MCP for Guppy (BOB-365): hear how projects stand, answer by voice, ask poe | [mcp-for-guppy.md](mcp-for-guppy.md) | Agreed (Q-43), build waits on Guppy |
-| 14 | Flip poe between machines (BOB-456) | [poe-flip.md](poe-flip.md) | Draft, scope approved (Q-46); design by 8 January |
+| 14 | Flip poe between machines (BOB-456) | [poe-flip.md](poe-flip.md) | Draft, scope approved (Q-46), in design |
 
 State: Open (questions before criteria), Draft (being written), Agreed (Casper agreed it), Deferred.
 

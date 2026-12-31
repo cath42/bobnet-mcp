@@ -1,14 +1,15 @@
 # 14. Flip poe between machines (BOB-456)
 
 **State:** Draft, approved. Release R13 "R4.3 Flip poe between machines": Casper approved its scope and
-place on 2026-12-28 (Q-46, below). Nothing starts before the design session is opened. The criteria live
-on the board (BOB-456).
+place on 2026-12-28 (Q-46, below) and said to continue on 2026-12-31 (Q-50). Design session 1 is open. The
+criteria live on the board (BOB-456).
 
 ## Casper's answers (2026-12-28, about 22:30 CST, to poe; recorded verbatim on the board by Mario)
 
 - **Q-46, scope and place, option A:** "46 yes appeoved". This scope, in a release of its own after MCP for
-  Guppy (R11). If R11 isn't finished by Friday 8 January, R11 pauses and this goes first, so that the
-  trip is covered.
+  Guppy (R11).
+- **Q-50, 2026-12-31, on the dashboard:** "Yes you can continue on the flip machines feature, the date is
+  irrelevant, its just prioritization dont start using dates to plan work, they will most certainly change".
 - **Q-47, what poe on ubu2 may do, no option taken; he rejected the question:** "47 the question makes no
   sense, its Poe his access and authorization is the same no matter what machine he runs on".
   poe's reading, passed on with it: poe's rights go with poe, not with the machine, as a standing rule.
@@ -50,7 +51,7 @@ on the real machines.
 | `supervisor.yaml` is poe's, but for the keys that touch security | Casper, 2026-11-22; ADR 0021 |
 | No file reads between machines: poe talks to the agents there | Casper, Q-7, 2026-11-16 |
 | poe's access and authorization are the same on whatever machine it runs | Casper, Q-47, 2026-12-28 |
-| This scope; one live poe; R11 pauses on 8 January if it isn't finished | Casper, Q-46 (A), 2026-12-28 |
+| This scope; one live poe | Casper, Q-46 (A), 2026-12-28 |
 
 The earlier rulings were given for poe on mbp-1. By Q-47 they hold for poe on ubu2 as well, with the same
 limits.
@@ -96,24 +97,9 @@ limits.
 
 BOB-334, BOB-349 and BOB-354 (tell poe after a crash) touch this; the design says which it takes in.
 
-## Dates
+## What comes before what
 
-| By | What | Who |
-|---|---|---|
-| Fri 8 January | ubu2 set up: logins, its BobNet credential, a supervisor that is online; it stays on and online at home | Casper |
-| Fri 8 January | The design starts, at the latest; better Mon 4 January | Mario |
-| Thu 14 January | Built and reviewed | Mario |
-| Fri 15 January | Live on all three machines, with Casper's hand edits | poe, Casper |
-| Sat 16 January | First rehearsal, mbp-1 really off | Casper, poe |
-| Wed 20 January | Fixes and the second rehearsal done | all |
-| Fri 22 January | He travels | |
-
-**Why 8 January.** BOB-44, the nearest in kind, took from 17 to 22 November from design to its last build,
-with four rounds of fixes on its first part. So six days for design, build and review. What has cost
-weeks is the live part: BOB-190's builds ended on 30 November and its real checks on 25 December, after
-ubu1 was set up; BOB-158's real use came 20 days after its build. So the live part gets five days here, with
-room for one failed rehearsal. A start on Monday 4 January would leave room for a second one.
-
-**The risk, and his ruling.** R11 can't close before Guppy's side is built, since its criteria ask for
-spoken checks through Guppy. If it is still open on 8 January, R11 pauses and this release goes first
-(Q-46, A).
+1. ubu2 set up: logins, its BobNet credential, a supervisor that is online; it stays on and online at home
+   (Casper).
+2. The flip built, reviewed and live on all three machines, with Casper's hand edits on each (poe, Casper).
+3. The rehearsal with Casper on the real machines, mbp-1 really off in it; what fails is fixed and run again.

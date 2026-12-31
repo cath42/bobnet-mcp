@@ -23,6 +23,9 @@ Through MCP tools BobNet exposes:
 5. It is a conversation: he says it, Guppy does it and says that it did, and it asks only when it
    can't tell what he means. No read-back and no confirm step, in the tool texts too.
 
+**To go (BOB-470):** the 24-hour window above. Casper (Q-50, 2026-12-31): "Keep it simple, its questions and
+answers, voice answers do not change anything". Until that chore lands, the above is what runs.
+
 ## How it is met (ADR 0023, accepted)
 
 - The tools are a program that BobNet installs with its release and Guppy starts over stdio, like any
