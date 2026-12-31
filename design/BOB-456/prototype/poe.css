@@ -4,6 +4,7 @@
 .poe-l { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 2px var(--s3); margin-top: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--band-line); }
 .poe-t { min-width: 0; font: var(--t-small); color: var(--on-band-2); } .poe-t > b { display: block; font: var(--t-strong); color: var(--on-band); }
 .poe-t > .nb + .nb::before { content: "· "; } .poe-t a { position: relative; font-weight: 600; } .poe-t a::after { content: ""; position: absolute; inset: -13px -6px; } .poe-t a .i { width: 15px; height: 15px; vertical-align: -3px; }
+.poe-t > .poe-y { margin: 2px 0 0; color: var(--ob-you); }
 .poe-l > .poe-no { grid-column: 2 / -1; color: var(--on-band-2); } .poe-l > .btns { grid-column: 3; }
 .poe-l > .btns.two { grid-column: 2 / -1; margin-top: var(--s2); }
 .poe-l .btns { display: flex; flex-wrap: wrap; gap: var(--s2); }

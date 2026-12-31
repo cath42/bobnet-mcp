@@ -11,7 +11,7 @@ const { chromium } = await import(join(here, "../../../packages/broker/node_modu
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
 const server = createServer(async (q, r) => { const p = new URL(q.url, "http://x").pathname; try { const b = await readFile(join(pub, p === "/" ? "index.html" : p)); r.writeHead(200, { "content-type": types[extname(p) || ".html"] ?? "text/plain" }).end(b); } catch { r.writeHead(404).end(); } }).listen(0);
 const base = `http://localhost:${server.address().port}/`, W = { 390: [390, 844, true], 1024: [1024, 768, true], 1440: [1440, 900, false] };
-const wide = ["up", "running", "failed"], states = ["up", "running", "done", "off-done", "failed", "crashed", "off", "off-running", "stayed", "cannot", "back", "blink", "first", "late", "older"];
+const wide = ["up", "running", "failed"], states = ["up", "running", "done", "off-done", "failed", "crashed", "off", "off-running", "stayed", "cannot", "limit", "back", "blink", "first", "late", "older"];
 const browser = await chromium.launch(), bad = [];
 try {
   for (const [w, [width, height, touch]] of Object.entries(W)) for (const dark of [false, true]) {

@@ -3,7 +3,7 @@ export const NOW = new Date(2027, 0, 22, 14, 5, 0).getTime();
 const MIN = 60_000, H = 60 * MIN, D = 24 * H, iso = (ms) => new Date(NOW - ms).toISOString();
 
 const mbp = { laptop: "mbp-1", online: true, last_seen: iso(0), can: true, why: null, projects: ["Helix", "BobNet", "Vitals", "Guppy"] };
-const mbpOff = { ...mbp, online: false, last_seen: iso(3 * H + 3 * MIN), can: false, why: "After a restart it is back only once somebody signs in on it." };
+const mbpOff = { ...mbp, online: false, last_seen: iso(3 * H + 3 * MIN), why: "After a restart it is back only once somebody signs in on it." };
 const ubu = { laptop: "ubu2", online: true, last_seen: iso(0), can: true, why: null, projects: [] };
 const link = "#claude";
 const live = (o = {}) => ({ laptop: "mbp-1", is: "up", since: iso(3 * D + 5 * H + 53 * MIN), since_contact: null, why: null, state_at: iso(12 * MIN), remote_url: link, ...o });
@@ -26,8 +26,9 @@ export const STATES = [
   ["off-running", "mbp-1 off: the flip runs", poe(awayLive, flip({ stage: "starting", asked_at: iso(40_000), stage_at: iso(25_000), ends_by: iso(-260_000), old: "not_stopped", state_at: iso(3 * H + 17 * MIN) }), [mbpOff, ubu]), { off: true }],
   ["stayed", "Failed, poe goes on", poe(live(), flip({ stage: "failed", old: null, state_at: null, code: "no_answer", reason: "ubu2 didn’t answer in 20 seconds.", poe_left: true }))],
   ["cannot", "ubu2 can’t take poe", poe(live(), null, [mbp, { ...ubu, can: false, why: "poe isn’t set up here." }])],
+  ["limit", "Up, waits for a limit", poe(live({ why: "poe waits for the usage limit, until 15:00." }))],
   ["back", "Coming back by itself", poe(live({ is: "returning", since: iso(MIN), remote_url: null }))],
-  ["blink", "mbp-1 out of reach, 1 min", poe(live({ is: "unreachable", since: iso(MIN), since_contact: iso(MIN + 10_000), remote_url: null }), null, [{ ...mbp, online: false, last_seen: iso(MIN + 10_000), can: false }, ubu])],
+  ["blink", "mbp-1 out of reach, 1 min", poe(live({ is: "unreachable", since: iso(MIN), since_contact: iso(MIN + 10_000), remote_url: null }), null, [{ ...mbp, online: false, last_seen: iso(MIN + 10_000) }, ubu])],
   ["first", "First use: started by hand", poe(null)],
   ["late", "The page is cut off", poe(live()), { late: "at 13:58" }],
   ["older", "An older BobNet: nothing", null],

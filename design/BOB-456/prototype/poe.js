@@ -37,6 +37,8 @@ export function poeOn({ h, ui, clock, WD, ask, sending = () => false }) {
     const fresh = flip && since(flip.stage_at, now) < (["not_stopped", "not_saved"].includes(flip.old) && flip.stage === "done" ? AFTER_WARN : AFTER);
     if (!live) return fresh && flip.stage === "failed" ? "stayed" : "hand";
     if (live.is === "up") return !fresh ? "up" : flip.stage === "done" ? "done" : "stayed";
+    // The flip that just failed left none up: loud at once, also while its machine is only just out of reach.
+    if (flip?.stage === "failed" && flip.poe_left === false && fresh) return "loud";
     if (live.is === "starting") return "back";
     if (live.is === "returning") return since(live.since, now) < BACK ? "back" : "loud";
     if (live.is === "unreachable" && live.since_contact && since(live.since_contact, now) < BLINK) return "blink";
@@ -74,7 +76,7 @@ export function poeOn({ h, ui, clock, WD, ask, sending = () => false }) {
     const act = [other && able(other) ? h("div", { class: "btns" }, go(poe, other.laptop)) : what === "up" && here && able(here) ? h("div", { class: "btns" }, go(poe, here.laptop)) : null, other && !able(other) ? cannot(other, now) : null];
     if (what === "blink") return row("other", `${live.laptop} doesn’t answer`, `for ${lengthOf(since(live.since_contact, now))}; poe is on it`, act);
     if (what === "back") return row("other", `poe is coming back on ${live.laptop}`, `by itself, since ${when(live.since, now)}`, act);
-    return row("running", `poe is up on ${live.laptop}`, [h("span", { class: "nb" }, `since ${when(live.since, now)}`), " ", live.remote_url ? h("span", { class: "nb" }, inClaude(live.remote_url)) : null], act);
+    return row(live.why ? "slot" : "running", `poe is up on ${live.laptop}`, [h("span", { class: "nb" }, `since ${when(live.since, now)}`), " ", live.remote_url ? h("span", { class: "nb" }, inClaude(live.remote_url)) : null, live.why ? h("p", { class: "poe-y" }, live.why) : null], act);
   }
 
   // ---------- the card ----------
@@ -97,7 +99,7 @@ export function poeOn({ h, ui, clock, WD, ask, sending = () => false }) {
     return card("", "running", again || none ? `Starting poe on ${to}` : `Flipping poe to ${to}`, left(flip.ends_by, now),
       h("ol", { class: "poe-s" },
         step(st(0), `Check ${to}`, live?.is === "up" ? `Can it take poe? The poe on ${from} works on meanwhile.` : "Can it take poe?"),
-        none ? null : away ? step(mid, stage === "starting" ? `The poe on ${from} couldn’t be stopped` : `Wait until the poe on ${from} can do nothing`, flip.waits_until ? `${from} can’t be reached. Until ${clock(flip.waits_until)} at the latest.` : `${from} can’t be reached.`)
+        none ? null : away ? step(mid, stage === "starting" ? `The poe on ${from} couldn’t be stopped` : `Wait until the poe on ${from} can do nothing`, flip.waits_until ? `${from} doesn’t answer. Until ${clock(flip.waits_until)} at the latest.` : `${from} doesn’t answer.`)
           : step(mid, stage === "starting" ? `The poe on ${from} ${old === "not_saved" ? "stopped" : "saved and stopped"}` : `The poe on ${from} saves and stops`, "At most 2 min 30 s."),
         step(st(3), `Start poe on ${to}`, "It reads its state, and says when it is up.")),
       stage === "starting" ? oldSay(flip, now, now) : null,
@@ -108,6 +110,7 @@ export function poeOn({ h, ui, clock, WD, ask, sending = () => false }) {
     const { flip, live } = poe, off = poe.machines.filter((m) => !m.online && m.laptop !== live.laptop && m.projects.length);
     return card("", "done", `poe is up on ${live.laptop}`, `since ${when(live.since, now)}, after ${lengthOf(Date.parse(flip.stage_at) - Date.parse(flip.asked_at), true)}`,
       oldSay(flip, Date.parse(flip.stage_at), now),
+      live.why ? h("p", { class: "why" }, live.why) : null,
       flip.line ? h("blockquote", { class: "poe-q" }, flip.line) : null,
       off.map((m) => p(`${and(m.projects)} ${m.projects.length > 1 ? "stand" : "stands"} still until ${m.laptop} is back.`)),
       live.remote_url ? null : p("Its link to the Claude app hasn’t come yet."),

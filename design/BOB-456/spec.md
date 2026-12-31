@@ -2,7 +2,7 @@
 
 For Luigi. The states, fields and failures are Toad's (`architecture/bob456/for-the-screen.md`, ADR 0024); this says what stands on the screen. Criteria 1, 2, 4, 5 and 6.
 
-- `prototype/`: static, invented data, **ready to deploy as it is**. The purple bar at the foot steps through 15 states (`?s=crashed` opens one). A flip confirmed there runs, 12 times as fast.
+- `prototype/`: static, invented data, **ready to deploy as it is**. The purple bar at the foot steps through 16 states (`?s=crashed` opens one). A flip confirmed there runs, 12 times as fast.
 - To build from: **`poe.js`** and **`poe.css`**. They use `pieces.js`, `icons.js` and `ages.js` as they are. Never built: `page.js`, `sample.js`, `switcher.css`; the other files are copies of `public/`.
 - `tools/check.mjs`: every state's words, without a browser. `tools/shots.mjs`: `shots/` and the checks.
 
@@ -23,6 +23,7 @@ It isn't repeated in Problems. A machine that stopped reporting stays there as t
 | State | When | Look | Says |
 |---|---|---|---|
 | up | `live.is` up | line | **poe is up on mbp-1** · since Tue 08:12 · Open in Claude · [Flip to ubu2] |
+| up, with `live.why` | a usage limit that poe waits for | line, grey clock | the same, and `why` under it in amber. On the done card too |
 | blink | `unreachable`, for less than 2 min | line, grey | **mbp-1 doesn't answer** for 1 min; poe is on it · [Flip to ubu2] |
 | back | `returning`, for less than 5 min; `starting` with no flip | line, grey | **poe is coming back on mbp-1** by itself, since 14:04 · [Flip to ubu2] |
 | hand | `live` null | line, grey | **poe was started by hand** BobNet can't see where it runs. Start it from here to flip it later. · [Start on mbp-1] [Start on ubu2] |
@@ -30,7 +31,7 @@ It isn't repeated in Problems. A machine that stopped reporting stays there as t
 | running | `flip.stage` is one of the four | card, blue | below |
 | done | `done`, `live.is` up, for 1 h | card, green | below |
 | stayed | `failed`, `live.is` up (or `live` null), for 1 h | card, white, red cross | **poe stayed on mbp-1** · the flip to ubu2 failed at 14:04. Nothing was stopped. · `reason` · [Try ubu2 again] · the link |
-| **loud** | `down`; `unreachable` from 2 min on; `returning` from 5 min on | card, **its head filled red** | **No poe is up** · since when, how long · why · the ways on |
+| **loud** | `down`; `unreachable` from 2 min on, at once after a flip that failed with `poe_left` false; `returning` from 5 min on | card, **its head filled red** | **No poe is up** · since when, how long · why · the ways on |
 
 - The done card stays 24 h instead of 1 h when `old` is `not_stopped` or `not_saved`: he may look late. Then the line. Nothing to close.
 - While the page is cut off no card shows either: a card's facts are "now". The line stands instead, dated.
@@ -59,7 +60,7 @@ The question's lines, each with its icon (`asked()` has every variant):
 Title "Flipping poe to ubu2" ("Starting poe on mbp-1" when none was up, or it is the same machine), with **how long still**: "at most 4 min more", from `ends_by`, rounded up; under a minute "less than 1 min more"; past it "any moment now". Then the steps, down on a phone, across from 760 px:
 
 1. Check ubu2
-2. The poe on mbp-1 saves and stops. Or, for `waiting`: "Wait until the poe on mbp-1 can do nothing", with `waits_until`. Left out when no poe was running.
+2. The poe on mbp-1 saves and stops. Or, for `waiting`: "Wait until the poe on mbp-1 can do nothing", with `waits_until`; `saving` can turn into it after 10 s, and only this step's words change. Left out when no poe was running.
 3. Start poe on ubu2
 
 Then "**You can lock your phone.** This goes on without it. Messages to poe wait until it is up." There is no cancel. The minutes count without a frame: the page draws again when the words change, as the week's line does.
